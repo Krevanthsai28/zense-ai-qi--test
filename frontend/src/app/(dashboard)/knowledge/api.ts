@@ -2098,7 +2098,7 @@ type LLMUserStoryAcExtraction = {
 };
 
 type LLMUserStoryRuleRelationExtraction = {
-  storyToRule: Array<{ storyRef: string; ruleRef: string; confidence?: number; evidence?: string }>;
+  storyToCapability: Array<{ storyRef: string; capabilityRef: string; confidence?: number; evidence?: string }>;
   acToRule: Array<{ acRef: string; ruleRef: string; confidence?: number; evidence?: string }>;
 };
 
@@ -2408,35 +2408,41 @@ async function extractUserStoryRuleRelationsWithLLM(
   context?: {
     userStories?: Array<{ id: string; label: string }>;
     acceptanceCriteria?: Array<{ id: string; label: string }>;
+    businessCapabilities?: Array<{ id: string; label: string }>;
     businessRules?: Array<{ id: string; label: string }>;
   },
 ): Promise<LLMUserStoryRuleRelationExtraction> {
   const content = (item.content ?? '').trim();
   if (content.length < 20) {
-    return { storyToRule: [], acToRule: [] };
+    return { storyToCapability: [], acToRule: [] };
   }
 
   const normalizeLinkList = (
     values: unknown,
-    mode: 'story' | 'ac',
-  ): Array<{ storyRef?: string; acRef?: string; ruleRef: string; confidence?: number; evidence?: string }> => {
+    mode: 'story_capability' | 'ac_rule',
+  ): Array<{ storyRef?: string; acRef?: string; capabilityRef?: string; ruleRef?: string; confidence?: number; evidence?: string }> => {
     if (!Array.isArray(values)) return [];
-    const out: Array<{ storyRef?: string; acRef?: string; ruleRef: string; confidence?: number; evidence?: string }> = [];
+    const out: Array<{ storyRef?: string; acRef?: string; capabilityRef?: string; ruleRef?: string; confidence?: number; evidence?: string }> = [];
     const seen = new Set<string>();
 
     for (const value of values) {
       if (!value || typeof value !== 'object') continue;
       const record = value as Record<string, unknown>;
-      const storyRefRaw = mode === 'story'
+      const storyRefRaw = mode === 'story_capability'
         ? asString(record.storyRef) ?? asString(record.story) ?? asString(record.userStory)
         : undefined;
-      const acRefRaw = mode === 'ac'
+      const acRefRaw = mode === 'ac_rule'
         ? asString(record.acRef) ?? asString(record.acceptanceCriteria) ?? asString(record.acceptanceCriterion)
         : undefined;
       const storyRef = storyRefRaw ?? undefined;
       const acRef = acRefRaw ?? undefined;
+      const capabilityRef = (asString(record.capabilityRef) ?? asString(record.businessCapability) ?? asString(record.capability)) ?? undefined;
       const ruleRef = (asString(record.ruleRef) ?? asString(record.businessRule) ?? asString(record.rule)) ?? undefined;
-      if (!ruleRef || (mode === 'story' && !storyRef) || (mode === 'ac' && !acRef)) continue;
+
+      if (
+        (mode === 'story_capability' && (!storyRef || !capabilityRef))
+        || (mode === 'ac_rule' && (!acRef || !ruleRef))
+      ) continue;
 
       const confidenceRaw = record.confidence;
       const confidence =
@@ -2445,14 +2451,14 @@ async function extractUserStoryRuleRelationsWithLLM(
           : undefined;
       const evidence = asString(record.evidence) ?? undefined;
 
-      const key = mode === 'story'
-        ? `${normalizeCompact(storyRef)}|${normalizeCompact(ruleRef)}`
+      const key = mode === 'story_capability'
+        ? `${normalizeCompact(storyRef)}|${normalizeCompact(capabilityRef)}`
         : `${normalizeCompact(acRef)}|${normalizeCompact(ruleRef)}`;
       if (!key || seen.has(key)) continue;
       seen.add(key);
 
-      out.push(mode === 'story'
-        ? { storyRef, ruleRef, confidence, evidence }
+      out.push(mode === 'story_capability'
+        ? { storyRef, capabilityRef, confidence, evidence }
         : { acRef, ruleRef, confidence, evidence });
     }
 
@@ -2467,12 +2473,12 @@ async function extractUserStoryRuleRelationsWithLLM(
         {
           role: 'system',
           content:
-            'You extract ONLY user-story to business-rule relations for a knowledge graph. Return STRICT JSON only. No markdown, no prose.\n\n'
+            'You extract ONLY user-story to business-capability and acceptance-criteria to business-rule relations for a knowledge graph. Return STRICT JSON only. No markdown, no prose.\n\n'
             + 'Output schema:\n'
-            + '{"storyToRule":[{"storyRef":"string","ruleRef":"string","confidence":0.0,"evidence":"string"}],"acToRule":[{"acRef":"string","ruleRef":"string","confidence":0.0,"evidence":"string"}]}\n\n'
+            + '{"storyToCapability":[{"storyRef":"string","capabilityRef":"string","confidence":0.0,"evidence":"string"}],"acToRule":[{"acRef":"string","ruleRef":"string","confidence":0.0,"evidence":"string"}]}\n\n'
             + 'Rules:\n'
             + '- Infer ONLY these directed relations:\n'
-            + '  UserStory -> IMPLEMENTS -> BusinessRule\n'
+            + '  UserStory -> IMPLEMENTS -> BusinessCapability\n'
             + '  AcceptanceCriteria -> BINDS_TO -> BusinessRule\n'
             + '- Use provided existing node IDs/labels when possible.\n'
             + '- If relation is unclear, return empty arrays.\n'
@@ -2486,6 +2492,7 @@ async function extractUserStoryRuleRelationsWithLLM(
             'Existing graph candidates (prefer these IDs/labels when linking):',
             `UserStories: ${JSON.stringify((context?.userStories ?? []).slice(0, 80))}`,
             `AcceptanceCriteria: ${JSON.stringify((context?.acceptanceCriteria ?? []).slice(0, 120))}`,
+            `BusinessCapabilities: ${JSON.stringify((context?.businessCapabilities ?? []).slice(0, 120))}`,
             `BusinessRules: ${JSON.stringify((context?.businessRules ?? []).slice(0, 120))}`,
             '',
             'Document content:',
@@ -2498,24 +2505,24 @@ async function extractUserStoryRuleRelationsWithLLM(
     });
 
     const parsed = parseJsonObjectFromText(result.content) as Record<string, unknown> | null;
-    if (!parsed) return { storyToRule: [], acToRule: [] };
+    if (!parsed) return { storyToCapability: [], acToRule: [] };
 
-    const storyLinksRaw = normalizeLinkList(parsed.storyToRule, 'story');
-    const acLinksRaw = normalizeLinkList(parsed.acToRule, 'ac');
+    const storyLinksRaw = normalizeLinkList(parsed.storyToCapability, 'story_capability');
+    const acLinksRaw = normalizeLinkList(parsed.acToRule, 'ac_rule');
 
     return {
-      storyToRule: storyLinksRaw
+      storyToCapability: storyLinksRaw
         .map((link) => ({
           storyRef: asString(link.storyRef) ?? '',
-          ruleRef: link.ruleRef,
+          capabilityRef: asString(link.capabilityRef) ?? '',
           confidence: link.confidence,
           evidence: link.evidence,
         }))
-        .filter((link) => Boolean(link.storyRef) && Boolean(link.ruleRef)),
+        .filter((link) => Boolean(link.storyRef) && Boolean(link.capabilityRef)),
       acToRule: acLinksRaw
         .map((link) => ({
           acRef: asString(link.acRef) ?? '',
-          ruleRef: link.ruleRef,
+          ruleRef: asString(link.ruleRef) ?? '',
           confidence: link.confidence,
           evidence: link.evidence,
         }))
@@ -2526,7 +2533,7 @@ async function extractUserStoryRuleRelationsWithLLM(
       itemId: item.id,
       error: error instanceof Error ? error.message : String(error),
     });
-    return { storyToRule: [], acToRule: [] };
+    return { storyToCapability: [], acToRule: [] };
   }
 }
 
@@ -4459,7 +4466,7 @@ const ENTERPRISE_EDGE_RULES: EnterpriseEdgeRule[] = [
 
   // Story Structure
   { sourceType: 'user_story', relation: 'HAS_AC', targetType: 'acceptance_criteria' },
-  { sourceType: 'user_story', relation: 'IMPLEMENTS', targetType: 'business_rule' },
+  { sourceType: 'user_story', relation: 'IMPLEMENTS', targetType: 'business_capability' },
 
   // AC Binding (with confidence score)
   { sourceType: 'acceptance_criteria', relation: 'BINDS_TO', targetType: 'business_rule' },
@@ -4819,6 +4826,9 @@ async function appendUserStoryMappingOnly(
 ): Promise<void> {
   const llmStoryAc = await extractUserStoryAndAcWithLLM(item);
   const extractedFromItem = extractEnterpriseNodesFromItem(item);
+  const businessCapabilityNames = Array.from(
+    new Set((extractedFromItem.get('business_capability') ?? []).filter(Boolean)),
+  );
   const businessRuleNames = Array.from(
     new Set((extractedFromItem.get('business_rule') ?? []).filter(Boolean)),
   );
@@ -5152,25 +5162,32 @@ async function appendUserStoryMappingOnly(
     }
   }
 
+  const existingBusinessCapabilityNodes = graph.nodes.filter(
+    (node) => node.type === 'business_capability',
+  );
   const existingBusinessRuleNodes = graph.nodes.filter(
     (node) => node.type === 'business_rule',
   );
+  const mappedBusinessCapabilityIds = new Set<string>();
   const mappedBusinessRuleIds = new Set<string>();
+  const hasExplicitBusinessCapabilityEvidence = businessCapabilityNames.length > 0;
   const hasExplicitBusinessRuleEvidence = businessRuleNames.length > 0;
+  const businessCapabilityCandidates = buildRelationResolverCandidates(graph, 'business_capability');
   const businessRuleCandidates = buildRelationResolverCandidates(graph, 'business_rule');
 
   const llmRuleRelations = await extractUserStoryRuleRelationsWithLLM(item, {
     userStories: storyRecords.map((record) => ({ id: record.nodeId, label: record.label })),
     acceptanceCriteria: resolvedAcceptanceCriteria.map((label, idx) => ({ id: acceptanceNodeIds[idx], label })),
+    businessCapabilities: existingBusinessCapabilityNodes.map((node) => ({ id: node.id, label: node.label })),
     businessRules: existingBusinessRuleNodes.map((node) => ({ id: node.id, label: node.label })),
   });
 
-  for (const relation of llmRuleRelations.storyToRule) {
+  for (const relation of llmRuleRelations.storyToCapability) {
     const storyId = storyNodeByLabel.get(normalizeCompact(relation.storyRef));
     if (!storyId) continue;
-    const resolved = resolveReferenceToNodeId(relation.ruleRef, 'business_rule', businessRuleCandidates, projectId);
+    const resolved = resolveReferenceToNodeId(relation.capabilityRef, 'business_capability', businessCapabilityCandidates, projectId);
     if (!resolved.nodeId) continue;
-    mappedBusinessRuleIds.add(resolved.nodeId);
+    mappedBusinessCapabilityIds.add(resolved.nodeId);
     const confidence = relation.confidence ?? 0.9;
     const score = calculateRelationScore(confidence, 0.9, 1, false);
     pushEdgeIfMissing(
@@ -5183,7 +5200,7 @@ async function appendUserStoryMappingOnly(
       confidence,
       1,
       false,
-      ['user-story-mapping-only', 'llm-story-rule-link'],
+      ['user-story-mapping-only', 'llm-story-capability-link'],
     );
   }
 
@@ -5209,39 +5226,15 @@ async function appendUserStoryMappingOnly(
     );
   }
 
-  // Deterministic bridge: if AC->BR exists and Story->AC exists, infer Story->BR.
-  // This closes gaps when explicit Story->BR links are sparse.
-  const ruleIdsByAcId = new Map<string, Set<string>>();
-  for (const edge of graph.edges) {
-    if (edge.relationship !== 'BINDS_TO') continue;
-    const set = ruleIdsByAcId.get(edge.source) ?? new Set<string>();
-    set.add(edge.target);
-    ruleIdsByAcId.set(edge.source, set);
-  }
+  // AC->BR links are preserved, but Story->Capability comes primarily from LLM extraction.
   const userStoryIdSet = new Set(userStoryNodeIds);
   const acceptanceIdSet = new Set(acceptanceNodeIds);
 
-  for (const edge of graph.edges) {
-    if (edge.relationship !== 'HAS_AC') continue;
-    const storyId = edge.source;
-    const acId = edge.target;
-    if (!userStoryIdSet.has(storyId) || !acceptanceIdSet.has(acId)) continue;
-    for (const ruleId of ruleIdsByAcId.get(acId) ?? []) {
-      const score = calculateRelationScore(0.86, 0.84, 1, false);
-      pushEdgeIfMissing(
-        graph,
-        storyId,
-        ruleId,
-        'IMPLEMENTS',
-        'strong',
-        score,
-        0.86,
-        1,
-        false,
-        ['user-story-mapping-only', 'derived-through-ac-bind'],
-      );
-      mappedBusinessRuleIds.add(ruleId);
-    }
+  for (const businessCapabilityName of businessCapabilityNames) {
+    const matched = existingBusinessCapabilityNodes.find((node) =>
+      normalizeCompact(node.label) === normalizeCompact(businessCapabilityName),
+    );
+    if (matched) mappedBusinessCapabilityIds.add(matched.id);
   }
 
   for (const businessRuleName of businessRuleNames) {
@@ -5264,9 +5257,10 @@ async function appendUserStoryMappingOnly(
   }
 
   const mappedBusinessRuleIdList = Array.from(mappedBusinessRuleIds);
-  if (mappedBusinessRuleIdList.length > 0) {
-    const hasLlmStoryRuleLinks = llmRuleRelations.storyToRule.length > 0;
-    if (!hasLlmStoryRuleLinks) {
+  const mappedBusinessCapabilityIdList = Array.from(mappedBusinessCapabilityIds);
+  if (mappedBusinessCapabilityIdList.length > 0) {
+    const hasLlmStoryCapabilityLinks = llmRuleRelations.storyToCapability.length > 0;
+    if (!hasLlmStoryCapabilityLinks) {
       const hasImplementsByStory = new Set(
         graph.edges
           .filter((edge) => edge.relationship === 'IMPLEMENTS' && userStoryIdSet.has(edge.source))
@@ -5279,22 +5273,22 @@ async function appendUserStoryMappingOnly(
           [record.seed, record.label, item.title ?? ''].join(' '),
           2,
         );
-        const targetRules = candidates.length > 0 ? candidates : mappedBusinessRuleIdList.slice(0, 1);
-        for (const businessRuleId of targetRules) {
+        const targetCapabilities = mappedBusinessCapabilityIdList.slice(0, 1);
+        for (const businessCapabilityId of targetCapabilities) {
           const score = calculateRelationScore(0.88, 0.86, 1, false);
           pushEdgeIfMissing(
             graph,
             record.nodeId,
-            businessRuleId,
+            businessCapabilityId,
             'IMPLEMENTS',
             'strong',
             score,
             0.88,
             1,
             false,
-            hasExplicitBusinessRuleEvidence
+            hasExplicitBusinessCapabilityEvidence
               ? ['user-story-mapping-only', 'co-extracted-same-document']
-              : ['user-story-mapping-only', 'fallback-br'],
+              : ['user-story-mapping-only', 'fallback-capability'],
           );
         }
       }
@@ -5822,6 +5816,8 @@ async function processConstrainedItemClass(
     return;
   }
   if (cls === 'defect') {
+    // Materialize business rules from defect docs so VIOLATES can resolve reliably.
+    appendEnterpriseOntology(graph, item, { userStoryMappingOnly: false });
     // Structured defect rows already linked above; keep deterministic fallback for
     // non-structured defect docs (txt/pdf/jira text content etc.)
     if (structuredDefectRows.length === 0) {
