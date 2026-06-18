@@ -37,6 +37,8 @@ class ProcessRequest(BaseModel):
     # Knowledge Base integration - supports multiple KB selection
     kb_project_ids: Optional[list[str]] = ["global"]  # List of KB projects to query
     kb_enabled: bool = True  # Enable/disable KB context retrieval
+    # Jira source issue tracking (for linking back when pushing to Jira)
+    jira_source_issues: Optional[list[str]] = None  # List of source Jira issue keys
 
 class JiraFetchRequest(BaseModel):
     issue_key: str
@@ -449,6 +451,7 @@ def _run_pipeline_with_progress(
     eval_llm_endpoint: str = None,
     eval_llm_temperature: float = 0.1,
     sector_hint: str = None,
+    jira_source_issues: list = None,
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
     from graph.nodes import set_progress_callback, set_cancel_event
@@ -587,6 +590,9 @@ def _run_pipeline_with_progress(
         result = _format_api_response(final_state)
         result["total_time_seconds"] = round(elapsed, 1)
         result["stage_timings"] = stage_timings
+        # Add Jira source issues for linking back when pushing to Jira
+        if jira_source_issues:
+            result["jira_source_issues"] = jira_source_issues
         # Add LLM metadata
         from llm.model_adapter import get_active_model, get_active_provider, get_eval_model, get_actual_model_used
         _main_model = get_actual_model_used() or get_active_model() or llm_model or "unknown"
@@ -665,6 +671,7 @@ def process_document_stream(req: ProcessRequest):
                 "eval_llm_api_key": req.eval_llm_api_key if req.eval_llm_api_key else None,
                 "eval_llm_endpoint": req.eval_llm_endpoint if req.eval_llm_endpoint else None,
                 "sector_hint": req.sector_hint,
+                "jira_source_issues": req.jira_source_issues,
                 **azure_kwargs,
                 **google_kwargs,
                 **openai_kwargs,

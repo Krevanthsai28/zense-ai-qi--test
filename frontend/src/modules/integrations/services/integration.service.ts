@@ -865,3 +865,41 @@ export async function autoConfigureSecurityTool(
   if (apiKey) input.apiToken = apiKey;
   await upsertSource(toolId, input);
 }
+
+// ═══════════════════════════════════════════════════════════════════════
+// Backend-synced source integration functions
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * Save a source integration to the backend (encrypted storage).
+ * This is the authoritative store — localStorage is just a UI cache.
+ */
+export async function saveSourceToBackend(
+  providerCode: string,
+  input: {
+    apiToken?: string;
+    email?: string | null;
+    baseUrl?: string | null;
+    extraConfig?: Record<string, unknown> | null;
+    isEnabled?: boolean;
+  },
+): Promise<void> {
+  await apiPut(`/integrations/sources/${providerCode}`, input);
+}
+
+/**
+ * Delete a source integration from the backend.
+ */
+export async function deleteSourceFromBackend(providerCode: string): Promise<void> {
+  await apiDelete(`/integrations/sources/${providerCode}`);
+}
+
+/**
+ * Test a source integration connection (Jira-specific for now).
+ */
+export async function testSourceConnection(
+  providerCode: string,
+): Promise<{ connected: boolean; user?: string; error?: string }> {
+  const { apiGet } = await import("@/lib/apiClient");
+  return apiGet(`/integrations/sources/${providerCode}/test`);
+}

@@ -10,6 +10,7 @@ import {
   Trash2,
   Plus,
   XCircle,
+  Cloud,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,11 @@ interface StoryCardsProps {
   onResultChange?: (result: DeepSpecResult) => void;
   // Story-level approval for KB save
   onStoryApprovalChange?: (storyId: string, status: StoryApprovalStatus) => void;
+  onPushToJira?: () => void;
+  /** Disable the Push to Jira button (e.g. no approved stories yet) */
+  pushToJiraDisabled?: boolean;
+  /** Ordered Jira issue keys matching user_stories by index */
+  jiraSourceKeys?: string[];
 }
 
 const INVEST_KEYS: Array<keyof Omit<InvestCompliance, "story_id" | "issues">> = [
@@ -78,6 +84,8 @@ interface StoryCardProps {
   // Multi-select for bulk operations
   selected?: boolean;
   onToggleSelect?: () => void;
+  /** Jira issue key to show instead of the AI-generated story_id */
+  jiraKey?: string;
 }
 
 const APPROVAL_PILL: Record<StoryApprovalStatus | 'untouched', { label: string; cls: string }> = {
@@ -87,7 +95,7 @@ const APPROVAL_PILL: Record<StoryApprovalStatus | 'untouched', { label: string; 
   untouched: { label: "Untouched", cls: "bg-muted text-muted-foreground border-border" },
 };
 
-function StoryCard({ story, original, improvementNotes, compliance, onEditClick, onDeleteStory, onStoryApprovalChange, selected, onToggleSelect }: StoryCardProps) {
+function StoryCard({ story, original, improvementNotes, compliance, onEditClick, onDeleteStory, onStoryApprovalChange, selected, onToggleSelect, jiraKey }: StoryCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -161,7 +169,7 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
               <Badge variant="outline" className="text-xs font-mono shrink-0">
-                {story.story_id}
+                {jiraKey || story.story_id}
               </Badge>
               <span
                 className={cn(
@@ -485,7 +493,7 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
   );
 }
 
-export function StoryCards({ result, onResultChange, onStoryApprovalChange }: StoryCardsProps) {
+export function StoryCards({ result, onResultChange, onStoryApprovalChange, onPushToJira, pushToJiraDisabled, jiraSourceKeys }: StoryCardsProps) {
   const { user_stories, original_stories, improvement_notes, invest_compliance } = result;
 
   // Editor modal state — story_id of currently-editing story
@@ -648,6 +656,19 @@ export function StoryCards({ result, onResultChange, onStoryApprovalChange }: St
                 Approve all pending
               </Button>
             )}
+            {onPushToJira && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onPushToJira}
+                disabled={pushToJiraDisabled}
+                title={pushToJiraDisabled ? "Approve at least one story to enable" : undefined}
+                className="gap-1.5 h-8 text-xs"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                Push to Jira
+              </Button>
+            )}
             <Button size="sm" onClick={addNewStory} className="gap-1.5 h-8 text-xs">
               <Plus className="w-3.5 h-3.5" />
               New Story
@@ -720,6 +741,7 @@ export function StoryCards({ result, onResultChange, onStoryApprovalChange }: St
             onStoryApprovalChange={onResultChange ? (status) => setApprovalById(story.story_id, status) : undefined}
             selected={onResultChange ? selectedIds.has(story.story_id) : undefined}
             onToggleSelect={onResultChange ? () => toggleSelect(story.story_id) : undefined}
+            jiraKey={jiraSourceKeys?.[index]}
           />
         );
       })}
