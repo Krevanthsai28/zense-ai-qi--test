@@ -12,6 +12,7 @@ import type {
   NormalizedRequirement,
   BulkNormalizeResponse,
   KBProject,
+  UserStory,
   SSEEvent,
 } from "../types";
 import { streamAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";

@@ -285,20 +285,29 @@ export async function crawlUrls(
   totalChunks: number;
   urlsProcessed: string[];
 }> {
-  return fetchApi(`/api/connectors/crawl/${projectId}`, {
+  return fetchApi<{
+    success: boolean;
+    itemsCrawled?: number;
+    itemsStored?: number;
+    itemsSkipped?: number;
+    totalChunks?: number;
+    urlsProcessed?: string[];
+  }>(`/api/connectors/crawl/${projectId}`, {
     method: 'POST',
     body: JSON.stringify({
       urls,
       max_depth: options?.maxDepth ?? 1,
       max_pages: options?.maxPages ?? 10,
     }),
+    // fetchApi runs transformKeys (snake_case → camelCase) on the response,
+    // so read camelCase here (the snake_case reads were always undefined → 0).
   }).then((data) => ({
     success: data.success,
-    itemsCrawled: data.items_crawled ?? 0,
-    itemsStored: data.items_stored ?? 0,
-    itemsSkipped: data.items_skipped ?? 0,
-    totalChunks: data.total_chunks ?? 0,
-    urlsProcessed: data.urls_processed ?? [],
+    itemsCrawled: data.itemsCrawled ?? 0,
+    itemsStored: data.itemsStored ?? 0,
+    itemsSkipped: data.itemsSkipped ?? 0,
+    totalChunks: data.totalChunks ?? 0,
+    urlsProcessed: data.urlsProcessed ?? [],
   }));
 }
 
