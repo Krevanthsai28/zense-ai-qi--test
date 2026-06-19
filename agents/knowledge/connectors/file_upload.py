@@ -38,6 +38,7 @@ class FileUploadHandler(BaseConnector):
     - PDF files (.pdf)
     - Word documents (.docx)
     - Excel spreadsheets (.xlsx)
+    - PowerPoint presentations (.pptx)
     - Markdown files (.md)
     - Plain text files (.txt)
     - HTML files (.html)
@@ -186,6 +187,9 @@ class FileUploadHandler(BaseConnector):
 
         elif content_type in ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",) or suffix == ".xlsx":
             return self._extract_xlsx(file_path)
+
+        elif content_type in ("application/vnd.openxmlformats-officedocument.presentationml.presentation",) or suffix == ".pptx":
+            return self._extract_pptx(file_path)
 
         elif content_type == "text/markdown" or suffix == ".md":
             return file_path.read_text(encoding="utf-8")
@@ -365,6 +369,63 @@ class FileUploadHandler(BaseConnector):
 
         wb.close()
         return "\n\n".join(text_parts)
+
+    def _extract_pptx(self, file_path: Path) -> str:
+        """Extract text from PowerPoint presentation (.pptx)."""
+        try:
+            from pptx import Presentation  # noqa: PLC0415
+        except ImportError:
+            return "[python-pptx not installed — cannot extract PowerPoint content]"
+
+        prs = Presentation(file_path)
+        slide_parts = []
+
+        for slide_num, slide in enumerate(prs.slides, 1):
+            slide_lines = [f"--- Slide {slide_num} ---"]
+
+            # Extract title (first placeholder with text)
+            title_text = ""
+            for shape in slide.shapes:
+                if shape.has_text_frame and shape.shape_type == 13:  # title
+                    title_text = shape.text_frame.text.strip()
+                    break
+            # Fallback: grab the first non-empty shape text as title
+            if not title_text:
+                for shape in slide.shapes:
+                    if hasattr(shape, "text") and shape.text.strip():
+                        title_text = shape.text.strip().split("\n")[0]
+                        break
+            if title_text:
+                slide_lines.append(f"Title: {title_text}")
+
+            # Extract body text from all shapes
+            body_lines = []
+            for shape in slide.shapes:
+                if not shape.has_text_frame:
+                    continue
+                for para in shape.text_frame.paragraphs:
+                    para_text = para.text.strip()
+                    if para_text and para_text != title_text:
+                        # Preserve bullet indentation level
+                        indent = "  " * (para.level or 0)
+                        body_lines.append(f"{indent}{para_text}")
+
+            if body_lines:
+                slide_lines.append("Content:\n" + "\n".join(body_lines))
+
+            # Extract speaker notes
+            if slide.has_notes_slide:
+                notes_text = slide.notes_slide.notes_text_frame.text.strip()
+                if notes_text:
+                    slide_lines.append(f"Notes: {notes_text}")
+
+            if len(slide_lines) > 1:  # Slide has content beyond the header
+                slide_parts.append("\n".join(slide_lines))
+
+        if not slide_parts:
+            return "[No text content found in this PowerPoint presentation]"
+
+        return "\n\n".join(slide_parts)
 
     def _extract_html(self, file_path: Path) -> str:
         """Extract text from HTML file."""

@@ -27,6 +27,7 @@ from db import (
 )
 from core.embeddings import get_embedding_service, EmbeddingService, set_embedding_config, clear_embedding_config
 from core.chunking import ContentChunker
+from core.document_llm import normalize_document, describe_visual_content
 from connectors import (
     JiraConnector,
     ConfluenceConnector,
@@ -227,6 +228,23 @@ class TestConnectionResponse(BaseModel):
     """Response for connection test."""
     success: bool
     message: str
+
+
+class CrawlRequest(BaseModel):
+    """Request body for ad hoc URL crawling from the connector UI."""
+    urls: List[str] = Field(min_length=1)
+    max_depth: int = Field(default=1, ge=0, le=5)
+    max_pages: int = Field(default=10, ge=1, le=100)
+
+
+class CrawlResponse(BaseModel):
+    """Response for URL crawl operations."""
+    success: bool
+    items_crawled: int = 0
+    items_stored: int = 0
+    items_skipped: int = 0
+    total_chunks: int = 0
+    urls_processed: List[str] = Field(default_factory=list)
 
 
 # ── Endpoints ──────────────────────────────────────────────────────
@@ -617,6 +635,54 @@ async def delete_connector(
     return {"status": "deleted", "connector_id": str(connector_id)}
 
 
+# ── Vision helpers ────────────────────────────────────────────────────────────
+
+def _extract_pptx_slide_images(file_bytes: bytes) -> list:
+    """Extract embedded media images from a PPTX file (skips tiny icons < 2 KB).
+    Returns list of (index, image_bytes)."""
+    import io
+    import zipfile
+
+    results = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+            media = sorted([
+                n for n in zf.namelist()
+                if n.startswith("ppt/media/")
+                and n.lower().rsplit(".", 1)[-1] in ("png", "jpg", "jpeg", "gif", "bmp", "tiff")
+            ])
+            for idx, name in enumerate(media, 1):
+                img_bytes = zf.read(name)
+                if len(img_bytes) >= 2048:
+                    results.append((idx, img_bytes))
+    except Exception as exc:
+        import logging; logging.getLogger(__name__).warning("[vision] PPTX image extract failed: %s", exc)
+    return results
+
+
+def _render_pdf_visual_pages(file_bytes: bytes, text_threshold: int = 100) -> list:
+    """Render PDF pages that are mostly visual (low text, has images) as PNG bytes.
+    Returns list of (page_number, page_text, png_bytes)."""
+    import io
+
+    try:
+        import fitz  # PyMuPDF
+    except ImportError:
+        return []
+
+    results = []
+    try:
+        with fitz.open(stream=io.BytesIO(file_bytes), filetype="pdf") as doc:
+            for page_num, page in enumerate(doc, 1):
+                page_text = page.get_text().strip()
+                if len(page_text) < text_threshold and page.get_images(full=True):
+                    pixmap = page.get_pixmap(dpi=150)
+                    results.append((page_num, page_text, pixmap.tobytes("png")))
+    except Exception as exc:
+        import logging; logging.getLogger(__name__).warning("[vision] PDF render failed: %s", exc)
+    return results
+
+
 @router.post("/upload/{project_id}")
 async def upload_file(
     project_id: str,
@@ -630,6 +696,12 @@ async def upload_file(
     azure_model: Optional[str] = Form(None),
     ollama_host: Optional[str] = Form(None),
     ollama_model: Optional[str] = Form(None),
+    # Document-understanding LLM — resolved server-side, sent by backend proxy
+    document_llm_provider: Optional[str] = Form(None),
+    document_llm_model: Optional[str] = Form(None),
+    document_llm_api_key: Optional[str] = Form(None),
+    document_llm_endpoint: Optional[str] = Form(None),
+    extraction_mode: Optional[str] = Form(None),  # "native" | "llm-assisted"
     db: AsyncSession = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
@@ -709,6 +781,30 @@ async def upload_file(
                     detail="No text content could be extracted from this file. If it's a scanned PDF, ensure Tesseract OCR is installed."
                 )
 
+        # ── Phase 2: LLM-assisted normalization ──────────────────────────────
+        # When the user selected an LLM model for document understanding,
+        # the backend resolves the credentials and forwards them here.
+        # We normalize the extracted text BEFORE chunking so every chunk
+        # benefits from cleaned, well-structured content.
+        effective_mode = extraction_mode or "native"
+        if (
+            effective_mode == "llm-assisted"
+            and document_llm_provider
+            and document_llm_api_key
+        ):
+            doc_llm_cfg = {
+                "provider": document_llm_provider,
+                "model": document_llm_model or "",
+                "api_key": document_llm_api_key,
+                "endpoint": document_llm_endpoint or "",
+            }
+            content_item.content = await normalize_document(
+                raw_text=content_item.content,
+                filename=file.filename or "uploaded_file",
+                content_type=content_item.content_type,
+                llm_config=doc_llm_cfg,
+            )
+
         # Chunk the document for optimal RAG retrieval
         chunker = ContentChunker()
         chunks = chunker.chunk_text(
@@ -782,6 +878,12 @@ async def upload_file(
                         "parent_file": file.filename,
                         "chunk_index": i,
                         "total_chunks": total_chunks,
+                        # Document-understanding LLM selection (Phase 1 — stored for audit/Phase 2 use)
+                        "extraction_mode": extraction_mode or "native",
+                        **({
+                            "document_llm_provider": document_llm_provider,
+                            "document_llm_model": document_llm_model,
+                        } if document_llm_provider else {}),
                     },
                 )
                 db.add(knowledge_item)
@@ -798,6 +900,11 @@ async def upload_file(
             "chunks_stored": chunks_stored,
             "chunks_skipped": chunks_skipped,
             "total_chunks": total_chunks,
+            "extraction_mode": extraction_mode or "native",
+            **({
+                "document_llm_model": document_llm_model,
+                "document_llm_provider": document_llm_provider,
+            } if document_llm_provider else {}),
         }
 
     except Exception as e:
@@ -811,13 +918,12 @@ async def upload_file(
         clear_embedding_config()
 
 
-@router.post("/crawl/{project_id}")
+@router.post("/crawl/{project_id}", response_model=CrawlResponse)
 async def crawl_url(
     project_id: str,
-    urls: List[str],
-    max_depth: int = 1,
-    max_pages: int = 10,
+    request: CrawlRequest,
     db: AsyncSession = Depends(get_db),
+    embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
     """Crawl URLs and add to knowledge base."""
     # Get project
@@ -837,9 +943,9 @@ async def crawl_url(
         connector_type=ConnectorType.URL_CRAWL,
         project_id=project_id,
         filters={
-            "urls": urls,
-            "max_depth": max_depth,
-            "max_pages": max_pages,
+            "urls": request.urls,
+            "max_depth": request.max_depth,
+            "max_pages": request.max_pages,
         },
     )
     crawler = URLCrawler(config)
@@ -848,11 +954,105 @@ async def crawl_url(
         async with crawler:
             items = await crawler.fetch()
 
-        return {
-            "success": True,
-            "items_crawled": len(items),
-            "urls_processed": list(crawler.crawled_urls),
+        if not items:
+            return CrawlResponse(
+                success=True,
+                items_crawled=0,
+                urls_processed=list(crawler.crawled_urls),
+            )
+
+        content_type_map = {
+            "requirement": DBContentType.REQUIREMENT,
+            "test_case": DBContentType.TEST_CASE,
+            "user_story": DBContentType.USER_STORY,
+            "documentation": DBContentType.DOCUMENTATION,
         }
+
+        chunker = ContentChunker()
+        chunks_to_embed: List[tuple[Any, str, str, str, int, int]] = []
+        items_skipped = 0
+        total_chunks = 0
+
+        for item in items:
+            chunks = chunker.chunk_text(
+                item.content,
+                content_type=item.content_type,
+                metadata={"source_url": item.external_url or item.external_id},
+            )
+
+            if not chunks:
+                continue
+
+            total_item_chunks = len(chunks)
+            total_chunks += total_item_chunks
+
+            for chunk_index, chunk_data in enumerate(chunks):
+                chunk_content = chunk_data["content"]
+                chunk_hash = hashlib.sha256(chunk_content.encode("utf-8")).hexdigest()
+
+                existing = await db.execute(
+                    select(KnowledgeItem).where(
+                        KnowledgeItem.project_id == project.id,
+                        KnowledgeItem.content_hash == chunk_hash,
+                    )
+                )
+                if existing.scalar_one_or_none():
+                    items_skipped += 1
+                    continue
+
+                chunks_to_embed.append(
+                    (
+                        item,
+                        chunk_content,
+                        chunk_hash,
+                        f"{item.external_id}:chunk:{chunk_index}",
+                        chunk_index,
+                        total_item_chunks,
+                    )
+                )
+
+        embeddings: List[List[float]] = []
+        if chunks_to_embed:
+            embeddings = await embedding_service.embed_texts(
+                [chunk_content for (_, chunk_content, _, _, _, _) in chunks_to_embed]
+            )
+
+        items_stored = 0
+        for embed_index, (item, chunk_content, chunk_hash, external_id, chunk_index, total_item_chunks) in enumerate(chunks_to_embed):
+            chunk_title = item.title
+            if total_item_chunks > 1:
+                chunk_title = f"{item.title} [{chunk_index + 1}/{total_item_chunks}]"
+
+            knowledge_item = KnowledgeItem(
+                project_id=project.id,
+                agent_source=AgentSource.MANUAL,
+                content_type=content_type_map.get(item.content_type, DBContentType.DOCUMENTATION),
+                title=chunk_title,
+                content=chunk_content,
+                content_hash=chunk_hash,
+                embedding=embeddings[embed_index],
+                external_id=external_id,
+                external_url=item.external_url,
+                metadata_={
+                    **(item.metadata or {}),
+                    "source_url": item.external_url,
+                    "chunk_index": chunk_index,
+                    "total_chunks": total_item_chunks,
+                },
+            )
+            db.add(knowledge_item)
+            items_stored += 1
+
+        await db.commit()
+
+        return CrawlResponse(
+            success=True,
+            items_crawled=len(items),
+            items_stored=items_stored,
+            items_skipped=items_skipped,
+            total_chunks=total_chunks,
+            urls_processed=list(crawler.crawled_urls),
+        )
 
     except Exception as e:
         raise HTTPException(

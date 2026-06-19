@@ -418,7 +418,7 @@ export interface ConfiguredProvider {
  * Returns ALL configured LLM providers with valid configs.
  * `apiKey` is always empty — the backend handles key injection.
  */
-export function getConfiguredLLMProviders(): ConfiguredProvider[] {
+export function getConfiguredLLMProviders(opts?: { includeEvalModels?: boolean }): ConfiguredProvider[] {
   const result: ConfiguredProvider[] = [];
 
   for (const p of _providers) {
@@ -442,10 +442,17 @@ export function getConfiguredLLMProviders(): ConfiguredProvider[] {
         : providerModels;
     }
 
-    // Exclude the evaluation model from the generation model list
+    // Exclude the evaluation model from the generation model list unless the
+    // caller explicitly opts in (e.g. the KB upload panel allows all models).
     const evalModel = p.config.evaluationModel;
     if (evalModel) {
-      availableModels = availableModels.filter((m) => m !== evalModel);
+      if (!opts?.includeEvalModels) {
+        availableModels = availableModels.filter((m) => m !== evalModel);
+      } else if (!availableModels.includes(evalModel)) {
+        // Ensure the eval model appears in the list even if it wasn't in the
+        // provider's default catalog (common for Azure dedicated deployments).
+        availableModels = [...availableModels, evalModel];
+      }
     }
 
     const defaultModel = p.config.model ?? availableModels[0] ?? "";
