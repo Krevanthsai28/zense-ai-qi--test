@@ -11,6 +11,17 @@ import type {
 
 const neo4jWarnThrottleMs = 60_000;
 let lastNeo4jUnavailableWarnAt = 0;
+const graphWriteNodeBatchSize = 250;
+const graphWriteEdgeBatchSize = 500;
+
+function chunkArray<T>(values: T[], size: number): T[][] {
+  if (size <= 0 || values.length === 0) return values.length > 0 ? [values] : [];
+  const out: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    out.push(values.slice(index, index + size));
+  }
+  return out;
+}
 
 function normalizeNeo4jRelationType(value: string): string {
   const normalized = value
@@ -114,21 +125,21 @@ export const projectGraphService = {
 
         const nodesResult = await tx.run(
           `
-          MATCH (node:ProjectGraphNode {projectId: $projectId, tenantId: $tenantId})
+          MATCH (node:ProjectGraphNode {projectId: $projectId, tenantId: $tenantId, fingerprint: $fingerprint})
           RETURN node
           ORDER BY toLower(coalesce(node.label, node.id)) ASC, node.id ASC
           `,
-          { projectId, tenantId },
+          { projectId, tenantId, fingerprint: snapshot.fingerprint },
         );
 
         const edgesResult = await tx.run(
           `
-          MATCH (source:ProjectGraphNode {projectId: $projectId, tenantId: $tenantId})-[rel]->(target:ProjectGraphNode {projectId: $projectId, tenantId: $tenantId})
-          WHERE rel.projectId = $projectId AND rel.tenantId = $tenantId
+          MATCH (source:ProjectGraphNode {projectId: $projectId, tenantId: $tenantId, fingerprint: $fingerprint})-[rel]->(target:ProjectGraphNode {projectId: $projectId, tenantId: $tenantId, fingerprint: $fingerprint})
+          WHERE rel.projectId = $projectId AND rel.tenantId = $tenantId AND rel.fingerprint = $fingerprint
           RETURN source.id AS sourceId, target.id AS targetId, rel
           ORDER BY source.id ASC, target.id ASC, rel.relationship ASC
           `,
-          { projectId, tenantId },
+          { projectId, tenantId, fingerprint: snapshot.fingerprint },
         );
 
         const graph: ProjectKnowledgeGraph = {
@@ -289,6 +300,72 @@ export const projectGraphService = {
       await session.executeWrite(async (tx) => {
         await tx.run(
           `
+          MATCH (node:ProjectGraphNode {projectId: $projectId, tenantId: $tenantId})
+          DETACH DELETE node
+          `,
+          { projectId, tenantId },
+        );
+      });
+
+      for (const nodeBatch of chunkArray(nodes, graphWriteNodeBatchSize)) {
+        await session.executeWrite(async (tx) => {
+          await tx.run(
+            `
+            UNWIND $nodes AS node
+            CREATE (n:ProjectGraphNode {
+              gid: node.gid,
+              projectId: $projectId,
+              tenantId: $tenantId,
+              fingerprint: $fingerprint,
+              id: node.id,
+              label: node.label,
+              type: node.type,
+              group: node.group,
+              size: node.size,
+              score: node.score,
+              hops: node.hops,
+              evidence: node.evidence,
+              updatedAt: $updatedAt
+            })
+            `,
+            { projectId, tenantId, fingerprint, updatedAt, nodes: nodeBatch },
+          );
+        });
+      }
+
+      for (const [relationType, edges] of edgesByRelation.entries()) {
+        for (const edgeBatch of chunkArray(edges, graphWriteEdgeBatchSize)) {
+          await session.executeWrite(async (tx) => {
+            await tx.run(
+              `
+              UNWIND $edges AS edge
+              MATCH (source:ProjectGraphNode {gid: edge.sourceGid, projectId: $projectId, tenantId: $tenantId, fingerprint: $fingerprint})
+              MATCH (target:ProjectGraphNode {gid: edge.targetGid, projectId: $projectId, tenantId: $tenantId, fingerprint: $fingerprint})
+              CREATE (source)-[rel:${relationType} {
+                key: edge.key,
+                projectId: $projectId,
+                tenantId: $tenantId,
+                fingerprint: $fingerprint,
+                relationship: edge.relationship,
+                weight: edge.weight,
+                strength: edge.strength,
+                score: edge.score,
+                confidence: edge.confidence,
+                hops: edge.hops,
+                isInferred: edge.isInferred,
+                evidence: edge.evidence,
+                updatedAt: $updatedAt
+              }]->(target)
+              `,
+              { projectId, tenantId, fingerprint, updatedAt, edges: edgeBatch },
+            );
+          });
+        }
+      }
+
+      await session.executeWrite(async (tx) => {
+        await tx.run(
+          `
           MERGE (snapshot:ProjectGraphSnapshot {projectId: $projectId, tenantId: $tenantId})
           SET snapshot.fingerprint = $fingerprint,
               snapshot.source = $source,
@@ -310,62 +387,6 @@ export const projectGraphService = {
             debugSummaryJson: stringifyJson(payload.graph.debugSummary),
           },
         );
-
-        await tx.run(
-          `
-          MATCH (node:ProjectGraphNode {projectId: $projectId, tenantId: $tenantId})
-          DETACH DELETE node
-          `,
-          { projectId, tenantId },
-        );
-
-        await tx.run(
-          `
-          UNWIND $nodes AS node
-          CREATE (n:ProjectGraphNode {
-            gid: node.gid,
-            projectId: $projectId,
-            tenantId: $tenantId,
-            fingerprint: $fingerprint,
-            id: node.id,
-            label: node.label,
-            type: node.type,
-            group: node.group,
-            size: node.size,
-            score: node.score,
-            hops: node.hops,
-            evidence: node.evidence,
-            updatedAt: $updatedAt
-          })
-          `,
-          { projectId, tenantId, fingerprint, updatedAt, nodes },
-        );
-
-        for (const [relationType, edges] of edgesByRelation.entries()) {
-          await tx.run(
-            `
-            UNWIND $edges AS edge
-            MATCH (source:ProjectGraphNode {gid: edge.sourceGid, projectId: $projectId, tenantId: $tenantId})
-            MATCH (target:ProjectGraphNode {gid: edge.targetGid, projectId: $projectId, tenantId: $tenantId})
-            CREATE (source)-[rel:${relationType} {
-              key: edge.key,
-              projectId: $projectId,
-              tenantId: $tenantId,
-              fingerprint: $fingerprint,
-              relationship: edge.relationship,
-              weight: edge.weight,
-              strength: edge.strength,
-              score: edge.score,
-              confidence: edge.confidence,
-              hops: edge.hops,
-              isInferred: edge.isInferred,
-              evidence: edge.evidence,
-              updatedAt: $updatedAt
-            }]->(target)
-            `,
-            { projectId, tenantId, fingerprint, updatedAt, edges },
-          );
-        }
       });
 
       return {

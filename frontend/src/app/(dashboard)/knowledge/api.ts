@@ -2573,6 +2573,41 @@ async function extractUserStoryRuleRelationsWithLLM(
     return { storyToCapability: [], acToRule: [], noMatch: [] };
   }
 
+  const storyCapabilityConfidenceThreshold = 0.55;
+
+  const compactKeywords = (label: string): string[] => {
+    const stopWords = new Set([
+      'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'onto', 'over', 'under',
+      'user', 'users', 'business', 'capability', 'capabilities', 'story', 'stories', 'rule', 'rules',
+      'system', 'module', 'feature', 'process', 'workflow', 'management',
+    ]);
+    return Array.from(
+      new Set(
+        normalizeToken(label)
+          .toLowerCase()
+          .split(/\s+/)
+          .map((token) => token.trim())
+          .filter((token) => token.length >= 3 && !stopWords.has(token)),
+      ),
+    ).slice(0, 6);
+  };
+
+  const toCompactCandidateList = (
+    values: Array<{ id: string; label: string }>,
+    prefix: string,
+    max: number,
+  ): string => {
+    if (!values.length) return 'NONE';
+    return values
+      .slice(0, max)
+      .map((entry, index) => {
+        const keywords = compactKeywords(entry.label);
+        const keywordPart = keywords.length > 0 ? keywords.join(', ') : 'none';
+        return `${index + 1}. ${prefix}${index + 1} | id=${entry.id} | label=${entry.label} | keywords=${keywordPart}`;
+      })
+      .join('\n');
+  };
+
   const normalizeLinkList = (
     values: unknown,
     mode: 'story_capability' | 'ac_rule',
@@ -2693,78 +2728,167 @@ async function extractUserStoryRuleRelationsWithLLM(
   };
 
   try {
-    const result = await apiPost<{ content: string }>('/llm/complete', {
-      temperature: 0,
-      maxTokens: 2400,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You are a strict relation linker for a knowledge graph. Return STRICT JSON only. No markdown, no prose.\n\n'
-            + 'Output schema:\n'
-            + '{"storyToCapability":[{"storyId":"string","capabilityId":"string","storyRef":"string","capabilityRef":"string","confidence":0.0,"evidence":"string","evidenceLocation":"string","rationale":"string"}],"acToRule":[{"acId":"string","ruleId":"string","acRef":"string","ruleRef":"string","confidence":0.0,"evidence":"string","evidenceLocation":"string","rationale":"string"}],"noMatch":[{"sourceType":"user_story|acceptance_criteria","sourceRef":"string","relation":"IMPLEMENTS|BINDS_TO","reason":"string","topCandidatesTried":["string"]}]}\n\n'
-            + 'Rules:\n'
-            + '- Infer ONLY these directed relations:\n'
-            + '  UserStory -> IMPLEMENTS -> BusinessCapability\n'
-            + '  AcceptanceCriteria -> BINDS_TO -> BusinessRule\n'
-            + '- Use only IDs from provided candidates. Do not invent nodes or IDs.\n'
-            + '- If uncertain, emit noMatch with reason and topCandidatesTried.\n'
-            + '- Always include confidence [0..1], evidence quote, and evidenceLocation (sheet/row/chunk).\n'
-            + '- Do not output entities outside this schema.\n',
-        },
-        {
-          role: 'user',
-          content: [
-            `Item title: ${item.title ?? ''}`,
-            `Item externalId: ${item.externalId ?? ''}`,
-            'Existing graph candidates (prefer these IDs/labels when linking):',
-            `UserStories: ${JSON.stringify((context?.userStories ?? []).slice(0, 80))}`,
-            `AcceptanceCriteria: ${JSON.stringify((context?.acceptanceCriteria ?? []).slice(0, 120))}`,
-            `BusinessCapabilities: ${JSON.stringify((context?.businessCapabilities ?? []).slice(0, 120))}`,
-            `BusinessRules: ${JSON.stringify((context?.businessRules ?? []).slice(0, 120))}`,
-            '',
-            'Document content:',
-            content.slice(0, 5000),
-            '',
-            'Return only JSON matching the schema.',
-          ].join('\n'),
-        },
-      ],
-    });
+    const userStories = (context?.userStories ?? []).slice(0, 80);
+    const acceptanceCriteria = (context?.acceptanceCriteria ?? []).slice(0, 120);
+    const businessCapabilities = (context?.businessCapabilities ?? []).slice(0, 120);
+    const businessRules = (context?.businessRules ?? []).slice(0, 120);
 
-    const parsed = parseJsonObjectFromText(result.content) as Record<string, unknown> | null;
-    if (!parsed) return { storyToCapability: [], acToRule: [], noMatch: [] };
+    const storyCandidateList = toCompactCandidateList(userStories, 'US', 80);
+    const capabilityCandidateList = toCompactCandidateList(businessCapabilities, 'BC', 120);
+    const acCandidateList = toCompactCandidateList(acceptanceCriteria, 'AC', 120);
+    const ruleCandidateList = toCompactCandidateList(businessRules, 'BR', 120);
 
-    const storyLinksRaw = normalizeLinkList(parsed.storyToCapability, 'story_capability');
-    const acLinksRaw = normalizeLinkList(parsed.acToRule, 'ac_rule');
-    const noMatch = normalizeNoMatchList(parsed.noMatch);
+    let storyToCapability: LLMUserStoryRuleRelationExtraction['storyToCapability'] = [];
+    let acToRule: LLMUserStoryRuleRelationExtraction['acToRule'] = [];
+    const noMatch: LLMUserStoryRuleRelationExtraction['noMatch'] = [];
+
+    try {
+      const storyCapabilityResult = await apiPost<{ content: string }>('/llm/complete', {
+        temperature: 0,
+        maxTokens: 2200,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You map UserStory to BusinessCapability relations for a knowledge graph. Return STRICT JSON only. No markdown, no prose.\n\n'
+              + 'Output schema (ALL FIELDS REQUIRED for each row):\n'
+              + '{"storyToCapability":[{"storyId":"string","storyRef":"string","capabilityId":"string","capabilityRef":"string","confidence":0.0,"evidence":"string","evidenceLocation":"string","rationale":"string"}],"noMatch":[{"sourceType":"user_story","sourceRef":"string","relation":"IMPLEMENTS","reason":"string","topCandidatesTried":["string"]}]}\n\n'
+              + 'Policy:\n'
+              + `- Pick BEST candidate when confidence >= ${storyCapabilityConfidenceThreshold}.\n`
+              + `- If best confidence < ${storyCapabilityConfidenceThreshold}, emit noMatch.\n`
+              + '- Use only candidate IDs listed in input. Do not invent IDs.\n'
+              + '- Every story must be accounted for via storyToCapability or noMatch.\n'
+              + '- Story intent and capability can be paraphrases/semantic variants; do not require exact wording.\n'
+              + '- Evidence must quote exact text from document.\n\n'
+              + 'Few-shot examples:\n'
+              + 'Example 1:\n'
+              + 'Story: "US-1 - Create Policy"\n'
+              + 'Capability candidates include: "BusinessCapability: Policy Creation & Validation"\n'
+              + 'Expected: storyId="UserStory:us-1", capabilityId="BusinessCapability:policy-creation-validation", confidence >= 0.55\n\n'
+              + 'Example 2:\n'
+              + 'Story: "US-2 - Update Nominee Details"\n'
+              + 'Capability candidates include: "BusinessCapability: Policy Servicing"\n'
+              + 'Expected: map to Policy Servicing (functional requirement/feature alignment, not exact phrase match).\n\n'
+              + 'Example 3:\n'
+              + 'Story: "US-3 - Calculate Premium Before Submit"\n'
+              + 'Capability candidates include: "BusinessCapability: Premium Computation"\n'
+              + 'Expected: semantic mapping to Premium Computation.\n',
+          },
+          {
+            role: 'user',
+            content: [
+              `Item title: ${item.title ?? ''}`,
+              `Item externalId: ${item.externalId ?? ''}`,
+              '',
+              'UserStory candidates (compact list):',
+              storyCandidateList,
+              '',
+              'BusinessCapability candidates (compact list):',
+              capabilityCandidateList,
+              '',
+              'Document content:',
+              content.slice(0, 5000),
+              '',
+              'Return STRICT JSON with schema fields present in every row.',
+            ].join('\n'),
+          },
+        ],
+      });
+
+      const parsedStory = parseJsonObjectFromText(storyCapabilityResult.content) as Record<string, unknown> | null;
+      if (parsedStory) {
+        const storyLinksRaw = normalizeLinkList(parsedStory.storyToCapability, 'story_capability');
+        storyToCapability = storyLinksRaw
+          .map((link) => ({
+            storyRef: asString(link.storyRef) ?? asString(link.storyId) ?? '',
+            capabilityRef: asString(link.capabilityRef) ?? asString(link.capabilityId) ?? '',
+            storyId: asString(link.storyId) ?? undefined,
+            capabilityId: asString(link.capabilityId) ?? undefined,
+            confidence: link.confidence,
+            evidence: link.evidence,
+            evidenceLocation: link.evidenceLocation,
+            rationale: link.rationale,
+          }))
+          .filter((link) =>
+            Boolean(link.storyRef)
+            && Boolean(link.capabilityRef)
+            && typeof link.confidence === 'number'
+            && link.confidence >= storyCapabilityConfidenceThreshold
+            && Boolean(link.evidence),
+          );
+        noMatch.push(...normalizeNoMatchList(parsedStory.noMatch));
+      }
+    } catch (error) {
+      console.warn('[Knowledge Graph] Story-capability LLM extraction failed.', {
+        itemId: item.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    try {
+      const acRuleResult = await apiPost<{ content: string }>('/llm/complete', {
+        temperature: 0,
+        maxTokens: 2200,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You map AcceptanceCriteria to BusinessRule relations for a knowledge graph. Return STRICT JSON only. No markdown, no prose.\n\n'
+              + 'Output schema:\n'
+              + '{"acToRule":[{"acId":"string","acRef":"string","ruleId":"string","ruleRef":"string","confidence":0.0,"evidence":"string","evidenceLocation":"string","rationale":"string"}],"noMatch":[{"sourceType":"acceptance_criteria","sourceRef":"string","relation":"BINDS_TO","reason":"string","topCandidatesTried":["string"]}]}\n\n'
+              + '- Use only candidate IDs from input.\n'
+              + '- If uncertain, emit noMatch.\n'
+              + '- Include evidence and confidence for each mapped row.\n',
+          },
+          {
+            role: 'user',
+            content: [
+              `Item title: ${item.title ?? ''}`,
+              `Item externalId: ${item.externalId ?? ''}`,
+              '',
+              'AcceptanceCriteria candidates (compact list):',
+              acCandidateList,
+              '',
+              'BusinessRule candidates (compact list):',
+              ruleCandidateList,
+              '',
+              'Document content:',
+              content.slice(0, 5000),
+              '',
+              'Return STRICT JSON with schema fields.',
+            ].join('\n'),
+          },
+        ],
+      });
+
+      const parsedAcRule = parseJsonObjectFromText(acRuleResult.content) as Record<string, unknown> | null;
+      if (parsedAcRule) {
+        const acLinksRaw = normalizeLinkList(parsedAcRule.acToRule, 'ac_rule');
+        acToRule = acLinksRaw
+          .map((link) => ({
+            acRef: asString(link.acRef) ?? asString(link.acId) ?? '',
+            ruleRef: asString(link.ruleRef) ?? asString(link.ruleId) ?? '',
+            acId: asString(link.acId) ?? undefined,
+            ruleId: asString(link.ruleId) ?? undefined,
+            confidence: link.confidence,
+            evidence: link.evidence,
+            evidenceLocation: link.evidenceLocation,
+            rationale: link.rationale,
+          }))
+          .filter((link) => Boolean(link.acRef) && Boolean(link.ruleRef));
+        noMatch.push(...normalizeNoMatchList(parsedAcRule.noMatch));
+      }
+    } catch (error) {
+      console.warn('[Knowledge Graph] AC-rule LLM extraction failed.', {
+        itemId: item.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
 
     return {
-      storyToCapability: storyLinksRaw
-        .map((link) => ({
-          storyRef: asString(link.storyRef) ?? asString(link.storyId) ?? '',
-          capabilityRef: asString(link.capabilityRef) ?? asString(link.capabilityId) ?? '',
-          storyId: asString(link.storyId) ?? undefined,
-          capabilityId: asString(link.capabilityId) ?? undefined,
-          confidence: link.confidence,
-          evidence: link.evidence,
-          evidenceLocation: link.evidenceLocation,
-          rationale: link.rationale,
-        }))
-        .filter((link) => Boolean(link.storyRef) && Boolean(link.capabilityRef)),
-      acToRule: acLinksRaw
-        .map((link) => ({
-          acRef: asString(link.acRef) ?? asString(link.acId) ?? '',
-          ruleRef: asString(link.ruleRef) ?? asString(link.ruleId) ?? '',
-          acId: asString(link.acId) ?? undefined,
-          ruleId: asString(link.ruleId) ?? undefined,
-          confidence: link.confidence,
-          evidence: link.evidence,
-          evidenceLocation: link.evidenceLocation,
-          rationale: link.rationale,
-        }))
-        .filter((link) => Boolean(link.acRef) && Boolean(link.ruleRef)),
-      noMatch,
+      storyToCapability,
+      acToRule,
+      noMatch: noMatch.slice(0, 200),
     };
   } catch (error) {
     console.warn('[Knowledge Graph] User-story rule relation LLM extraction failed.', {
@@ -4243,6 +4367,36 @@ function tokenSimilarity(left: Set<string>, right: Set<string>): number {
   return denominator > 0 ? overlap / denominator : 0;
 }
 
+function hasBusinessCapabilityTokenMatch(left: string, right: string): boolean {
+  if (!left || !right) return false;
+  if (left === right) return true;
+  if (left.length >= 5 && right.length >= 5) {
+    return left.startsWith(right.slice(0, 5)) || right.startsWith(left.slice(0, 5));
+  }
+  return false;
+}
+
+function businessCapabilitySemanticSimilarity(ref: string, label: string): number {
+  const refTokens = Array.from(businessCapabilityTokenSet(ref));
+  const labelTokens = Array.from(businessCapabilityTokenSet(label));
+  if (refTokens.length === 0 || labelTokens.length === 0) return 0;
+
+  let overlap = 0;
+  const usedLabelTokenIndexes = new Set<number>();
+
+  for (const refToken of refTokens) {
+    for (let idx = 0; idx < labelTokens.length; idx += 1) {
+      if (usedLabelTokenIndexes.has(idx)) continue;
+      if (!hasBusinessCapabilityTokenMatch(refToken, labelTokens[idx])) continue;
+      usedLabelTokenIndexes.add(idx);
+      overlap += 1;
+      break;
+    }
+  }
+
+  return overlap / Math.max(refTokens.length, labelTokens.length);
+}
+
 function resolveReferenceToNodeId(
   ref: string,
   type: EnterpriseNodeKind,
@@ -4278,6 +4432,35 @@ function resolveReferenceToNodeId(
   }
   if (exactLabelMatches.length > 1) {
     return { nodeId: null, confidence: 0, reason: 'none' };
+  }
+
+  if (type === 'business_capability') {
+    const equivalentMatches = candidates.filter((candidate) =>
+      areBusinessCapabilityLabelsEquivalent(normalizedRef, candidate.label),
+    );
+
+    if (equivalentMatches.length === 1) {
+      const equivalentMatch = equivalentMatches[0];
+      getAliasMap(projectId, type).set(compactRef, equivalentMatch.nodeId);
+      return { nodeId: equivalentMatch.nodeId, confidence: 0.92, reason: 'label' };
+    }
+
+    const scoredCapabilityMatches = candidates
+      .map((candidate) => ({
+        nodeId: candidate.nodeId,
+        score: businessCapabilitySemanticSimilarity(normalizedRef, candidate.label),
+      }))
+      .sort((left, right) => right.score - left.score);
+
+    const bestCapability = scoredCapabilityMatches[0];
+    const secondCapability = scoredCapabilityMatches[1];
+    if (bestCapability && bestCapability.score >= 0.55) {
+      const margin = bestCapability.score - (secondCapability?.score ?? 0);
+      if (margin >= 0.12) {
+        getAliasMap(projectId, type).set(compactRef, bestCapability.nodeId);
+        return { nodeId: bestCapability.nodeId, confidence: Math.min(0.9, bestCapability.score), reason: 'similarity' };
+      }
+    }
   }
 
   const fuzzyLabelMatches = candidates.filter(
@@ -5812,6 +5995,14 @@ async function appendUserStoryMappingOnly(
   let llmStoryCapabilityResolvedEdges = 0;
   let llmStoryCapabilityUnresolvedStoryRefs = 0;
   let llmStoryCapabilityUnresolvedCapabilityRefs = 0;
+  const llmStoryCapabilityResolvedByReason: Record<'id' | 'label' | 'alias' | 'similarity', number> = {
+    id: 0,
+    label: 0,
+    alias: 0,
+    similarity: 0,
+  };
+  const llmStoryCapabilityUnresolvedStoryRefSamples: string[] = [];
+  const llmStoryCapabilityUnresolvedCapabilityRefSamples: string[] = [];
 
   for (const relation of llmRuleRelations.storyToCapability) {
     const storyId =
@@ -5819,6 +6010,9 @@ async function appendUserStoryMappingOnly(
       ?? storyNodeByLabel.get(normalizeCompact(relation.storyRef));
     if (!storyId) {
       llmStoryCapabilityUnresolvedStoryRefs += 1;
+      if (relation.storyRef && llmStoryCapabilityUnresolvedStoryRefSamples.length < 5) {
+        llmStoryCapabilityUnresolvedStoryRefSamples.push(relation.storyRef);
+      }
       continue;
     }
     const directCapabilityId = relation.capabilityId && capabilityNodeIdSet.has(relation.capabilityId)
@@ -5829,7 +6023,13 @@ async function appendUserStoryMappingOnly(
       : resolveReferenceToNodeId(relation.capabilityRef, 'business_capability', businessCapabilityCandidates, projectId);
     if (!resolved.nodeId) {
       llmStoryCapabilityUnresolvedCapabilityRefs += 1;
+      if (relation.capabilityRef && llmStoryCapabilityUnresolvedCapabilityRefSamples.length < 5) {
+        llmStoryCapabilityUnresolvedCapabilityRefSamples.push(relation.capabilityRef);
+      }
       continue;
+    }
+    if (resolved.reason !== 'none') {
+      llmStoryCapabilityResolvedByReason[resolved.reason] += 1;
     }
     mappedBusinessCapabilityIds.add(resolved.nodeId);
     const confidence = relation.confidence ?? 0.9;
@@ -5953,8 +6153,11 @@ async function appendUserStoryMappingOnly(
     ruleCandidateCount: businessRuleCandidates.length,
     llmStoryCapabilityInputCount: llmRuleRelations.storyToCapability.length,
     llmStoryCapabilityResolvedEdges,
+    llmStoryCapabilityResolvedByReason,
     llmStoryCapabilityUnresolvedStoryRefs,
     llmStoryCapabilityUnresolvedCapabilityRefs,
+    llmStoryCapabilityUnresolvedStoryRefSamples,
+    llmStoryCapabilityUnresolvedCapabilityRefSamples,
     llmAcRuleInputCount: llmRuleRelations.acToRule.length,
     llmAcRuleResolvedEdges,
     llmAcRuleUnresolvedAcRefs,
@@ -6020,6 +6223,7 @@ async function appendUserStoryMappingOnly(
 
   const mappedBusinessRuleIdList = Array.from(mappedBusinessRuleIds);
   const mappedBusinessCapabilityIdList = Array.from(mappedBusinessCapabilityIds);
+  let fallbackStoryCapabilityEdges = 0;
 
   const hasLlmAcRuleLinks = llmRuleRelations.acToRule.length > 0;
   if (!hasLlmAcRuleLinks) {
@@ -6059,8 +6263,8 @@ async function appendUserStoryMappingOnly(
   }
 
   if (mappedBusinessCapabilityIdList.length > 0) {
-    const hasLlmStoryCapabilityLinks = llmRuleRelations.storyToCapability.length > 0;
-    if (!hasLlmStoryCapabilityLinks) {
+    const hasResolvedStoryCapabilityLinks = llmStoryCapabilityResolvedEdges > 0 || derivedStoryCapabilityEdges > 0;
+    if (!hasResolvedStoryCapabilityLinks) {
       const hasImplementsByStory = new Set(
         graph.edges
           .filter((edge) => edge.relationship === 'IMPLEMENTS' && userStoryIdSet.has(edge.source))
@@ -6090,10 +6294,39 @@ async function appendUserStoryMappingOnly(
               ? ['user-story-mapping-only', 'co-extracted-same-document']
               : ['user-story-mapping-only', 'fallback-capability'],
           );
+          fallbackStoryCapabilityEdges += 1;
         }
       }
     }
   }
+
+  const implementsByStory = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (edge.relationship !== 'IMPLEMENTS') continue;
+    if (!userStoryIdSet.has(edge.source)) continue;
+    const list = implementsByStory.get(edge.source) ?? [];
+    list.push(edge.target);
+    implementsByStory.set(edge.source, list);
+  }
+
+  const storiesWithoutImplements = storyRecords
+    .filter((record) => !implementsByStory.has(record.nodeId))
+    .map((record) => record.label)
+    .slice(0, 10);
+
+  console.info('[KG][US-MAP] implements-debug', {
+    itemId: item.id,
+    storyCount: storyRecords.length,
+    storiesWithImplements: implementsByStory.size,
+    storiesWithoutImplementsCount: Math.max(0, storyRecords.length - implementsByStory.size),
+    storiesWithoutImplements,
+    llmStoryCapabilityInputCount: llmRuleRelations.storyToCapability.length,
+    llmStoryCapabilityResolvedEdges,
+    derivedStoryCapabilityEdges,
+    fallbackStoryCapabilityEdges,
+    mappedBusinessCapabilityCount: mappedBusinessCapabilityIds.size,
+    mappedBusinessCapabilityIdList,
+  });
 }
 
 function appendTestCaseMappingOnlyDeterministic(
@@ -7077,6 +7310,7 @@ function buildGraphDebugSummary(
   const implementsEdges = graph.edges.filter((edge) => edge.relationship === 'IMPLEMENTS');
   const violatesEdges = graph.edges.filter((edge) => edge.relationship === 'VIOLATES');
   const bindsToEdges = graph.edges.filter((edge) => edge.relationship === 'BINDS_TO');
+  const constrainedByEdges = graph.edges.filter((edge) => edge.relationship === 'CONSTRAINED_BY');
   const validatesScopedStoryAcJoinEdges = graph.edges.filter(
     (edge) =>
       edge.relationship === 'VALIDATES'
@@ -7086,6 +7320,20 @@ function buildGraphDebugSummary(
   const implementsByTargetType = implementsEdges.reduce<Record<string, number>>((acc, edge) => {
     const targetType = nodeTypeById.get(edge.target) ?? 'unknown';
     acc[targetType] = (acc[targetType] ?? 0) + 1;
+    return acc;
+  }, {});
+  const implementsEdgeSources = implementsEdges.reduce<Record<string, number>>((acc, edge) => {
+    const evidence = edge.evidence ?? [];
+    const key = evidence.some((token) => token === 'llm-story-capability-link')
+      ? 'llm'
+      : evidence.some((token) => token === 'derived-through-ac-rule-capability')
+        ? 'derived_through_rule'
+        : evidence.some((token) => token === 'fallback-capability')
+          ? 'fallback_capability'
+          : evidence.some((token) => token === 'co-extracted-same-document')
+            ? 'co_extracted_same_document'
+            : 'other';
+    acc[key] = (acc[key] ?? 0) + 1;
     return acc;
   }, {});
   const tcEdgeCounts = tcEdges.reduce<Record<string, number>>((acc, edge) => {
@@ -7159,7 +7407,9 @@ function buildGraphDebugSummary(
     defectNodeTotal: nodeTypeCounts.bug ?? 0,
     implementsEdgeTotal: implementsEdges.length,
     implementsByTargetType,
+    implementsEdgeSources,
     bindsToEdgeTotal: bindsToEdges.length,
+    constrainedByEdgeTotal: constrainedByEdges.length,
     violatesEdgeTotal: violatesEdges.length,
     violatesEdgeSources,
     validatesScopedStoryAcJoinTotal: validatesScopedStoryAcJoinEdges.length,
