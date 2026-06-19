@@ -8,6 +8,7 @@ import hashlib
 import io
 import mimetypes
 import os
+import re
 import tempfile
 import zipfile
 from datetime import datetime
@@ -456,26 +457,39 @@ class FileUploadHandler(BaseConnector):
 
     def _determine_content_type(self, filename: str, content: str) -> str:
         """Determine content type based on filename and content."""
-        filename_lower = filename.lower()
-
-        # Check filename patterns
-        if "requirement" in filename_lower or "req" in filename_lower:
-            return "requirement"
-        elif "test" in filename_lower or "spec" in filename_lower:
-            return "test_case"
-        elif "user_story" in filename_lower or "story" in filename_lower:
-            return "user_story"
-        elif "doc" in filename_lower or "readme" in filename_lower:
-            return "documentation"
-
-        # Check content patterns
+        stem = Path(filename).stem.lower()
+        normalized_name = re.sub(r"[^a-z0-9]+", " ", stem).strip()
+        filename_tokens = set(normalized_name.split())
         content_lower = content.lower()
+
+        # Strong content signals first. This avoids classifying generic
+        # specification or design documents as test cases purely by filename.
         if "as a" in content_lower and "i want" in content_lower:
             return "user_story"
-        elif "given" in content_lower and "when" in content_lower and "then" in content_lower:
+        if all(token in content_lower for token in ("given", "when", "then")):
             return "test_case"
-        elif "requirement" in content_lower or "shall" in content_lower:
+        if re.search(r"\b(test case|test cases|preconditions?|expected results?|test steps?)\b", content_lower):
+            return "test_case"
+        if re.search(r"\b(requirement|requirements|shall|must|acceptance criteria)\b", content_lower):
             return "requirement"
+
+        # Then fall back to conservative filename heuristics.
+        if {"user", "story"}.issubset(filename_tokens) or "userstory" in filename_tokens or "stories" in filename_tokens:
+            return "user_story"
+
+        if (
+            "testcase" in filename_tokens
+            or "testcases" in filename_tokens
+            or (("test" in filename_tokens or "qa" in filename_tokens or "uat" in filename_tokens)
+                and filename_tokens.intersection({"case", "cases", "scenario", "scenarios", "script", "scripts"}))
+        ):
+            return "test_case"
+
+        if filename_tokens.intersection({"requirement", "requirements", "req", "brd", "frd", "prd", "srs", "spec", "specification"}):
+            return "requirement"
+
+        if filename_tokens.intersection({"readme", "doc", "docs", "guide", "design", "architecture"}):
+            return "documentation"
 
         return "documentation"
 
