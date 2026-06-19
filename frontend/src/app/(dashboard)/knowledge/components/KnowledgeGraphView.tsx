@@ -683,57 +683,6 @@ function findShortestPath(
   return null;
 }
 
-function filterToConnectedCore(graph: KnowledgeGraph): KnowledgeGraph {
-  if (graph.nodes.length === 0) return graph;
-
-  const adjacency = new Map<string, Set<string>>();
-  for (const node of graph.nodes) {
-    adjacency.set(node.id, new Set<string>());
-  }
-
-  for (const edge of graph.edges) {
-    if (!adjacency.has(edge.source)) adjacency.set(edge.source, new Set<string>());
-    if (!adjacency.has(edge.target)) adjacency.set(edge.target, new Set<string>());
-    adjacency.get(edge.source)?.add(edge.target);
-    adjacency.get(edge.target)?.add(edge.source);
-  }
-
-  const visited = new Set<string>();
-  let largestComponent: Set<string> = new Set<string>();
-
-  for (const node of graph.nodes) {
-    if (visited.has(node.id)) continue;
-
-    const component = new Set<string>();
-    const queue: string[] = [node.id];
-    visited.add(node.id);
-
-    while (queue.length > 0) {
-      const current = queue.shift();
-      if (!current) continue;
-      component.add(current);
-
-      for (const neighbor of adjacency.get(current) ?? []) {
-        if (visited.has(neighbor)) continue;
-        visited.add(neighbor);
-        queue.push(neighbor);
-      }
-    }
-
-    if (component.size > largestComponent.size) {
-      largestComponent = component;
-    }
-  }
-
-  const connectedNodeIds = largestComponent;
-  return {
-    nodes: graph.nodes.filter((node) => connectedNodeIds.has(node.id)),
-    edges: graph.edges.filter(
-      (edge) => connectedNodeIds.has(edge.source) && connectedNodeIds.has(edge.target),
-    ),
-  };
-}
-
 function findShortestPathWithDetails(
   graph: KnowledgeGraph,
   startNodeId: string,
@@ -1090,7 +1039,6 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const [graphFilterNodeType, setGraphFilterNodeType] = useState<string>('all');
   const [pathStartNodeId, setPathStartNodeId] = useState<string>('none');
   const [pathEndNodeId, setPathEndNodeId] = useState<string>('none');
-  const [hideIsolatedDisconnected, setHideIsolatedDisconnected] = useState(false);
 
   const resetToDefaultView = useCallback(() => {
     setSelectedModuleId('all');
@@ -1105,7 +1053,6 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     setGraphFilterNodeType('all');
     setPathStartNodeId('none');
     setPathEndNodeId('none');
-    setHideIsolatedDisconnected(false);
   }, []);
 
   const moduleNodes = useMemo(
@@ -1132,11 +1079,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     return applyTypeFilter(baseDisplayedGraph, graphFilterNodeType, selectedNodeId);
   }, [baseDisplayedGraph, graphFilterNodeType, selectedNodeId]);
 
-  const effectiveGraph = useMemo(() => {
-    if (!displayedGraph) return null;
-    if (!hideIsolatedDisconnected) return displayedGraph;
-    return filterToConnectedCore(displayedGraph);
-  }, [displayedGraph, hideIsolatedDisconnected]);
+  const effectiveGraph = useMemo(() => displayedGraph, [displayedGraph]);
 
   const searchHighlightedNodes = useMemo(() => {
     const normalizedSearch = nodeSearchText.trim().toLowerCase();
@@ -1731,15 +1674,6 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             >
               <Columns2 className="h-4 w-4 mr-1" />
               {viewMode === 'graph' ? 'Mapping' : 'Graph'}
-            </Button>
-            <Button
-              type="button"
-              variant={hideIsolatedDisconnected ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setHideIsolatedDisconnected((current) => !current)}
-              title="Hide isolated/disconnected groups and show only the main connected graph"
-            >
-              Core
             </Button>
             <Button variant="outline" size="icon" onClick={refreshGraph}>
               <RefreshCw className="h-4 w-4" />

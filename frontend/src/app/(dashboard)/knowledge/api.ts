@@ -7919,6 +7919,36 @@ function pruneNonSpreadsheetUserStoryNodes(graph: KnowledgeGraph): void {
   );
 }
 
+function pruneIsolatedBusinessRuleAndRoleNodes(graph: KnowledgeGraph): void {
+  if (graph.nodes.length === 0) return;
+
+  const degreeByNodeId = new Map<string, number>();
+  for (const node of graph.nodes) {
+    degreeByNodeId.set(node.id, 0);
+  }
+
+  for (const edge of graph.edges) {
+    degreeByNodeId.set(edge.source, (degreeByNodeId.get(edge.source) ?? 0) + 1);
+    degreeByNodeId.set(edge.target, (degreeByNodeId.get(edge.target) ?? 0) + 1);
+  }
+
+  const removedNodeIds = new Set(
+    graph.nodes
+      .filter((node) =>
+        (node.type === 'business_rule' || node.type === 'role')
+        && (degreeByNodeId.get(node.id) ?? 0) === 0,
+      )
+      .map((node) => node.id),
+  );
+
+  if (removedNodeIds.size === 0) return;
+
+  graph.nodes = graph.nodes.filter((node) => !removedNodeIds.has(node.id));
+  graph.edges = graph.edges.filter(
+    (edge) => !removedNodeIds.has(edge.source) && !removedNodeIds.has(edge.target),
+  );
+}
+
 export async function getKnowledgeGraph(
   projectId: string,
   options?: { forceRebuild?: boolean },
@@ -8060,6 +8090,7 @@ export async function getKnowledgeGraph(
   }
 
   pruneNonSpreadsheetUserStoryNodes(graph);
+  pruneIsolatedBusinessRuleAndRoleNodes(graph);
 
   attachTraceLinks(graph, links);
   await appendIntraTypeRelationsWithLLM(graph, items);
