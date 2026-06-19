@@ -9,7 +9,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func, text, delete as sa_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db import get_db, Project, KnowledgeItem, KnowledgeRelationship, RAGFeedback, AgentSource, ContentType
@@ -579,6 +579,41 @@ async def delete_item(
     await db.commit()
 
     return {"status": "deleted", "item_id": item_id, "project_id": project_id}
+
+
+# ── Delete All Chunks For A File ───────────────────────────────────
+
+@router.delete("/items/{project_id}", tags=["Core"])
+async def delete_items_by_file(
+    project_id: str,
+    parent_file: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete all knowledge items whose metadata.parent_file matches the given filename.
+
+    Used to remove all chunks of an uploaded document in a single request.
+    """
+    result = await db.execute(
+        select(Project).where(Project.external_id == project_id)
+    )
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
+
+    stmt = (
+        sa_delete(KnowledgeItem)
+        .where(KnowledgeItem.project_id == project.id)
+        .where(KnowledgeItem.metadata_["parent_file"].astext == parent_file)
+    )
+    del_result = await db.execute(stmt)
+    await db.commit()
+
+    return {
+        "status": "deleted",
+        "parent_file": parent_file,
+        "project_id": project_id,
+        "deleted_count": del_result.rowcount,
+    }
 
 
 # ── List Items ─────────────────────────────────────────────────────

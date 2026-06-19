@@ -430,9 +430,6 @@ export function ExportPanel({ result }: ExportPanelProps) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Download your test suite in various formats for use in Zephyr, Xray, TestRail or mapping with your test management solution templates.
-      </p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {exports.map(({ label, description, icon, action, highlight }) => (
           <button

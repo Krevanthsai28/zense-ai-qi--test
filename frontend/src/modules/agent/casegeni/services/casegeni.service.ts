@@ -2,6 +2,11 @@ import type {
   CaseGeniResult,
   GenerateConfig,
   SSEEvent,
+  JiraProjectDTO,
+  JiraIssueSummaryDTO,
+  JiraIssueListResponse,
+  NormalizedRequirement,
+  BulkNormalizeResponse,
 } from "../types";
 import { streamAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";
 import { apiClient } from "@/lib/apiClient";
@@ -10,6 +15,7 @@ import {
   createKBProject as createKBProjectBackend,
   bulkSaveKBItems as bulkSaveKBItemsBackend,
 } from "@/lib/kbClient";
+import { apiGet, apiPost } from "@/lib/apiClient";
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -33,6 +39,7 @@ export interface StreamCallbacks {
 export function streamGenerate(
   text: string,
   config: GenerateConfig,
+  sourceIssueKeys: string[] | undefined,
   callbacks: StreamCallbacks,
 ): AbortController {
   const controller = new AbortController();
@@ -64,6 +71,9 @@ export function streamGenerate(
     };
     if (config.llm_model) requestBody.llm_model = config.llm_model;
     if (config.sector_hint) requestBody.sector_hint = config.sector_hint;
+    if (sourceIssueKeys && sourceIssueKeys.length > 0) {
+      requestBody.source_issue_keys = sourceIssueKeys;
+    }
 
     // Debug: log KB settings being sent
     console.log('[CaseGeni] Sending KB config:', {
@@ -227,5 +237,45 @@ export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ suc
     console.error("[KB] Failed to bulk save items:", err);
     return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
+}
+
+// ─── JIRA Integration ────────────────────────────────────────────────────────────────────────────────
+
+export async function listJiraProjects(query?: string): Promise<JiraProjectDTO[]> {
+  return apiGet<JiraProjectDTO[]>("/integrations/sources/jira/projects", { query });
+}
+
+export async function listJiraIssues(
+  projectKey: string,
+  filters?: {
+    types?: string[];
+    statuses?: string[];
+    search?: string;
+    pageSize?: number;
+    pageToken?: string;
+  }
+): Promise<JiraIssueListResponse> {
+  return apiGet<JiraIssueListResponse>(
+    `/integrations/sources/jira/projects/${projectKey}/issues`,
+    {
+      types: filters?.types?.join(","),
+      statuses: filters?.statuses?.join(","),
+      search: filters?.search,
+      pageSize: filters?.pageSize,
+      pageToken: filters?.pageToken,
+    }
+  );
+}
+
+export async function bulkImportJiraIssues(
+  issueKeys: string[]
+): Promise<BulkNormalizeResponse> {
+  return apiPost<BulkNormalizeResponse>("/integrations/sources/jira/issues/bulk", {
+    issueKeys,
+  });
+}
+
+export async function getJiraIssueDetail(issueKey: string): Promise<NormalizedRequirement> {
+  return apiGet<NormalizedRequirement>(`/integrations/sources/jira/issues/${issueKey}`);
 }
 

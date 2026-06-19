@@ -1,4 +1,6 @@
 import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
+import { llmIntegrationRepository } from "../llm-integration/llm-integration.repository.js";
+import { decryptSecret } from "../../shared/utils/crypto.util.js";
 import { resolveBaseUrl } from "../../integrations/ai/upstream-http.client.js";
 import { assertAllowedUpstreamUrl } from "../../integrations/ai/ssrf-guard.js";
 import { AppError } from "../../core/errors/index.js";
@@ -57,6 +59,42 @@ async function buildEmbeddingIntegration(
     };
   }
   return null;
+}
+
+/**
+ * Resolve document-understanding LLM credentials for the specified provider.
+ * The caller sends only the provider code + model name; no raw key ever
+ * crosses the browser ↔ backend boundary.
+ */
+async function buildDocumentLlmConfig(
+  tenantId: string,
+  providerCode: string,
+  model: string,
+): Promise<Record<string, string> | null> {
+  // Normalise frontend IDs (e.g. "gemini" → "google", "claude" → "anthropic")
+  // to the backend DB codes stored in llm_providers.code.
+  const FRONTEND_TO_BACKEND: Record<string, string> = {
+    gemini: "google",
+    claude: "anthropic",
+    llama: "meta-llama",
+  };
+  const raw = providerCode.toLowerCase();
+  const code = FRONTEND_TO_BACKEND[raw] ?? raw;
+  const provider = await llmIntegrationRepository.findProviderByCode(code);
+  if (!provider) return null;
+  const row = await llmIntegrationRepository.findConfigForTenantAndProvider(
+    tenantId,
+    provider.id,
+  );
+  if (!row) return null;
+  const apiKey = decryptSecret(row.apiKeyEncrypted);
+  const out: Record<string, string> = {
+    document_llm_provider: code,
+    document_llm_model: model,
+    document_llm_api_key: apiKey,
+  };
+  if (row.endpoint) out.document_llm_endpoint = row.endpoint;
+  return out;
 }
 
 async function callKB<T>(
@@ -201,12 +239,18 @@ export const kbService = {
    * Multipart proxy — for the KB upload endpoint. Re-encodes the parsed
    * multipart payload as a fresh FormData with the embedding integration
    * appended as form fields (`embedding_provider`, `google_api_key`, …).
+   * When `documentLlmProvider` + `documentLlmModel` are supplied by the
+   * frontend, the corresponding provider credentials are resolved server-side
+   * and forwarded as `document_llm_*` fields — no secrets ever reach the
+   * browser.
    */
   async forwardMultipart(
     tenantId: string,
     rawPath: string,
     fields: Record<string, unknown>,
     files: { fieldname: string; originalname: string; mimetype: string; buffer: Buffer }[],
+    documentLlmProvider?: string,
+    documentLlmModel?: string,
   ): Promise<unknown> {
     const upstreamPath = normalizePath(rawPath);
     const url = `${resolveBaseUrl(KB_BASE_URL_ENV)}${upstreamPath}`;
@@ -232,12 +276,40 @@ export const kbService = {
       }
     }
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { accept: "application/json" },
-      body: form,
-    });
-    const text = await response.text();
+    // Resolve document-understanding LLM credentials server-side.
+    if (documentLlmProvider && documentLlmModel) {
+      const docLlm = await buildDocumentLlmConfig(
+        tenantId,
+        documentLlmProvider,
+        documentLlmModel,
+      );
+      if (docLlm) {
+        for (const [k, v] of Object.entries(docLlm)) {
+          if (v !== undefined) form.append(k, v);
+        }
+      }
+    }
+
+    // 20-minute ceiling — LLM normalisation on large files can take 7-10 min.
+    // The global undici dispatcher (set in server.ts) has bodyTimeout: 0 so
+    // the AbortController here is the only timeout that matters.
+    const KB_UPLOAD_TIMEOUT_MS = 20 * 60 * 1000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), KB_UPLOAD_TIMEOUT_MS);
+
+    let response: Response;
+    let text: string;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: { accept: "application/json" },
+        body: form,
+        signal: controller.signal,
+      });
+      text = await response.text();
+    } finally {
+      clearTimeout(timer);
+    }
     let parsed: unknown = null;
     if (text.length > 0) {
       try {
@@ -246,12 +318,12 @@ export const kbService = {
         parsed = { raw: text };
       }
     }
-    if (!response.ok) {
-      logger.warn(`[kb] multipart POST ${url} → ${response.status}`, {
+    if (!response!.ok) {
+      logger.warn(`[kb] multipart POST ${url} → ${response!.status}`, {
         bodyPreview: text.slice(0, 300),
       });
       throw new AppError(
-        `Knowledge Base upload returned ${response.status}: ${text.slice(0, 200)}`,
+        `Knowledge Base upload returned ${response!.status}: ${text.slice(0, 200)}`,
         502,
       );
     }

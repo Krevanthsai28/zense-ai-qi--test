@@ -33,8 +33,12 @@ const ALLOWED_UPLOAD_MIME = new Set([
   "text/markdown",
   "text/csv",
   "application/json",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",   // XLSX
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document", // DOCX
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation", // PPTX
+  "application/vnd.ms-powerpoint", // PPT (legacy)
+  "application/vnd.ms-excel",      // XLS (legacy)
+  "application/msword",            // DOC (legacy)
   "image/png",
   "image/jpeg",
   "image/gif",

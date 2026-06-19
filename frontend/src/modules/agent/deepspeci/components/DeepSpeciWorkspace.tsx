@@ -156,8 +156,14 @@ export function DeepSpeciWorkspace() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const handleAnalyze = (text: string) => {
-    analyze(text, { ...config, sector_hint: sectorConfig?.id });
+  const handleAnalyze = (text: string, jiraSourceKeys?: string[]) => {
+    // Store jira source keys in the config for inclusion in the result
+    const enhancedConfig = {
+      ...config,
+      sector_hint: sectorConfig?.id,
+      jira_source_issues: jiraSourceKeys,
+    };
+    analyze(text, enhancedConfig);
   };
 
   const handleBackToProject = () => {

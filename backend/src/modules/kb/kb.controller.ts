@@ -74,16 +74,23 @@ export const kbController = {
       }
       const path = `/${sub}`;
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+      const body = req.body as Record<string, unknown>;
+      // Extract the two non-secret selection fields sent by the browser so
+      // the service layer can resolve and inject the actual credentials.
+      const docLlmProvider = typeof body.document_llm_provider === "string" ? body.document_llm_provider : undefined;
+      const docLlmModel = typeof body.document_llm_model === "string" ? body.document_llm_model : undefined;
       const data = await kbService.forwardMultipart(
         req.user!.tenantId,
         path,
-        req.body as Record<string, unknown>,
+        body,
         files.map((f) => ({
           fieldname: f.fieldname,
           originalname: f.originalname,
           mimetype: f.mimetype,
           buffer: f.buffer,
         })),
+        docLlmProvider,
+        docLlmModel,
       );
       res.status(200).json(data);
     } catch (err) {

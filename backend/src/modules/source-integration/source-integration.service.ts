@@ -122,12 +122,21 @@ export const sourceIntegrationService = {
     return row ? this.toResolved(row) : null;
   },
 
-  toResolved(row: TenantSourceConfig & { provider: SourceProvider }): ResolvedSourceConfig {
+  toResolved(row: TenantSourceConfig & { provider: SourceProvider }): ResolvedSourceConfig | null {
+    let apiToken: string;
+    try {
+      apiToken = decryptSecret(row.apiTokenEncrypted);
+    } catch {
+      // Encrypted value is unreadable (key rotated or data corrupted).
+      // Return null so callers treat this as "not configured" and prompt
+      // the user to re-enter their credentials.
+      return null;
+    }
     return {
       providerCode: row.provider.code,
       category: row.provider.category,
       email: row.email,
-      apiToken: decryptSecret(row.apiTokenEncrypted),
+      apiToken,
       baseUrl: row.baseUrl,
       extraConfig: (row.extraConfig as Record<string, unknown> | null) ?? null,
     };

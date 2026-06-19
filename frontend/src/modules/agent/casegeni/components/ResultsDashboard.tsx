@@ -51,6 +51,10 @@ export function ResultsDashboard({ result, selectedRunId, onResultChange, provid
   ];
   const { manifest } = result;
 
+  // Extract JIRA project key from source issue keys (if imported from JIRA)
+  // JIRA issue keys follow format: PROJECT-123
+  const jiraProjectKey = result.source_issue_keys?.[0]?.split('-')[0] || undefined;
+
   const approvalCounts = (() => {
     let approved = 0, pending = 0, rejected = 0, untouched = 0;
     for (const tc of result.test_cases ?? []) {
@@ -203,11 +207,11 @@ export function ResultsDashboard({ result, selectedRunId, onResultChange, provid
         {activeTab === "dashboard" && <DashboardPanel dashboard={result.dashboard} />}
         {activeTab === "tests" && (
           <TestCasesTable
-            testCases={result.test_cases}
-            onChange={onResultChange ? handleTestCasesChange : undefined}
-          />
+              testCases={result.test_cases}
+              onChange={onResultChange ? handleTestCasesChange : undefined}
+            />
         )}
-        {activeTab === "traceability" && <TraceabilityPanel traceability={result.traceability} testCases={result.test_cases} />}
+        {activeTab === "traceability" && <TraceabilityPanel traceability={result.traceability} testCases={result.test_cases} sourceIssueKeys={result.source_issue_keys} />}
         {activeTab === "guidewire" && <GuidewireSummaryPanel testCases={result.test_cases} />}
         {activeTab === "export" && <ExportPanel result={result} />}
       </div>
