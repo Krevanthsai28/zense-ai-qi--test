@@ -9,10 +9,12 @@ import type {
   AICodeFixResult,
   AIStatus,
 } from "../types";
-import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { executeAgent, agentProxy, agentProxyUrl, getCurrentPipelineRunId } from "@/lib/agentClient";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_ACCESSIBILITY_API_URL ?? "http://localhost:8005";
+// Registry code — every call (incl. the binary report download) goes through
+// the backend passthrough proxy (/api/agents/accessibility-intelligence/proxy/...)
+// so the frontend never talks to the agent (:8005) directly.
+const ACCESSIBILITY_AGENT = "accessibility-intelligence";
 
 /**
  * Run an accessibility audit through the Node backend. The backend resolves
@@ -37,53 +39,54 @@ export async function runAccessibilityAudit(
  * Get audit status for a running audit
  */
 export async function getAuditStatus(auditId: string): Promise<AuditProgress> {
-  const response = await fetch(`${API_BASE}/api/accessibility/audit/${auditId}/status`);
-  if (!response.ok) throw new Error("Failed to get audit status");
-  return response.json();
+  return agentProxy<AuditProgress>(
+    ACCESSIBILITY_AGENT,
+    `api/accessibility/audit/${auditId}/status`,
+  );
 }
 
 /**
  * Get a stored audit report by ID
  */
 export async function getAuditReport(reportId: string): Promise<AuditReport> {
-  const response = await fetch(`${API_BASE}/api/accessibility/reports/${reportId}`);
-  if (!response.ok) throw new Error("Failed to get audit report");
-  return response.json();
+  return agentProxy<AuditReport>(ACCESSIBILITY_AGENT, `api/accessibility/reports/${reportId}`);
 }
 
 /**
  * List all accessibility projects
  */
 export async function listProjects(): Promise<AccessibilityProject[]> {
-  const response = await fetch(`${API_BASE}/api/accessibility/projects`);
-  if (!response.ok) throw new Error("Failed to list projects");
-  return response.json();
+  return agentProxy<AccessibilityProject[]>(ACCESSIBILITY_AGENT, "api/accessibility/projects");
 }
 
 /**
  * Get project details with audit history
  */
 export async function getProject(projectId: string): Promise<AccessibilityProject & { audits: AuditReport[] }> {
-  const response = await fetch(`${API_BASE}/api/accessibility/projects/${projectId}`);
-  if (!response.ok) throw new Error("Failed to get project");
-  return response.json();
+  return agentProxy<AccessibilityProject & { audits: AuditReport[] }>(
+    ACCESSIBILITY_AGENT,
+    `api/accessibility/projects/${projectId}`,
+  );
 }
 
 /**
  * Delete a project and its audit reports
  */
 export async function deleteProject(projectId: string): Promise<void> {
-  const response = await fetch(`${API_BASE}/api/accessibility/projects/${projectId}`, {
+  await agentProxy(ACCESSIBILITY_AGENT, `api/accessibility/projects/${projectId}`, {
     method: "DELETE",
   });
-  if (!response.ok) throw new Error("Failed to delete project");
 }
 
 /**
  * Download audit report in specified format
  */
 export function getReportDownloadUrl(reportId: string, format: "html" | "json" | "markdown"): string {
-  return `${API_BASE}/api/accessibility/reports/${reportId}/download?format=${format}`;
+  return agentProxyUrl(
+    ACCESSIBILITY_AGENT,
+    `api/accessibility/reports/${reportId}/download`,
+    { query: { format } },
+  );
 }
 
 /**
@@ -93,17 +96,12 @@ export async function rerunAudit(
   projectId: string,
   onProgress?: (progress: AuditProgress) => void
 ): Promise<AuditReport> {
-  const response = await fetch(`${API_BASE}/api/accessibility/projects/${projectId}/rerun`, {
-    method: "POST",
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: "Re-run failed" }));
-    throw new Error(error.message || "Failed to re-run audit");
-  }
-
   void onProgress; // legacy SSE progress not surfaced for re-runs
-  return response.json();
+  return agentProxy<AuditReport>(
+    ACCESSIBILITY_AGENT,
+    `api/accessibility/projects/${projectId}/rerun`,
+    { method: "POST" },
+  );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -114,8 +112,9 @@ export async function rerunAudit(
  * Check AI status and capabilities
  */
 export async function getAIStatus(): Promise<AIStatus> {
-  const response = await fetch(`${API_BASE}/api/accessibility/ai/status`);
-  if (!response.ok) {
+  try {
+    return await agentProxy<AIStatus>(ACCESSIBILITY_AGENT, "api/accessibility/ai/status");
+  } catch {
     return {
       enabled: false,
       provider: null,
@@ -128,25 +127,17 @@ export async function getAIStatus(): Promise<AIStatus> {
       },
     };
   }
-  return response.json();
 }
 
 /**
  * Generate AI executive summary for an audit report
  */
 export async function generateAISummary(report: AuditReport): Promise<AIExecutiveSummary> {
-  const response = await fetch(`${API_BASE}/api/accessibility/ai/summary`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ report }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: "AI summary failed" }));
-    throw new Error(error.message || error.error || "Failed to generate AI summary");
-  }
-
-  const data = await response.json();
+  const data = await agentProxy<{ summary: AIExecutiveSummary }>(
+    ACCESSIBILITY_AGENT,
+    "api/accessibility/ai/summary",
+    { method: "POST", body: { report } },
+  );
   return data.summary;
 }
 
@@ -154,18 +145,11 @@ export async function generateAISummary(report: AuditReport): Promise<AIExecutiv
  * Generate AI remediation suggestions for a violation
  */
 export async function generateAIRemediation(violation: Violation): Promise<AIRemediation> {
-  const response = await fetch(`${API_BASE}/api/accessibility/ai/remediation`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ violation }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: "AI remediation failed" }));
-    throw new Error(error.message || error.error || "Failed to generate AI remediation");
-  }
-
-  const data = await response.json();
+  const data = await agentProxy<{ remediation: AIRemediation }>(
+    ACCESSIBILITY_AGENT,
+    "api/accessibility/ai/remediation",
+    { method: "POST", body: { violation } },
+  );
   return data.remediation;
 }
 
@@ -173,18 +157,11 @@ export async function generateAIRemediation(violation: Violation): Promise<AIRem
  * Generate AI remediation for multiple violations
  */
 export async function generateBatchRemediation(violations: Violation[]): Promise<Array<{ violationId: string } & AIRemediation>> {
-  const response = await fetch(`${API_BASE}/api/accessibility/ai/remediation/batch`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ violations }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: "AI batch remediation failed" }));
-    throw new Error(error.message || error.error || "Failed to generate batch remediation");
-  }
-
-  const data = await response.json();
+  const data = await agentProxy<{ remediations: Array<{ violationId: string } & AIRemediation> }>(
+    ACCESSIBILITY_AGENT,
+    "api/accessibility/ai/remediation/batch",
+    { method: "POST", body: { violations } },
+  );
   return data.remediations;
 }
 
@@ -192,18 +169,11 @@ export async function generateBatchRemediation(violations: Violation[]): Promise
  * Generate AI code fixes for a violation
  */
 export async function generateAICodeFix(violation: Violation): Promise<AICodeFixResult> {
-  const response = await fetch(`${API_BASE}/api/accessibility/ai/code-fix`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ violation }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: "AI code fix failed" }));
-    throw new Error(error.message || error.error || "Failed to generate AI code fix");
-  }
-
-  const data = await response.json();
+  const data = await agentProxy<{ fixes: AICodeFixResult }>(
+    ACCESSIBILITY_AGENT,
+    "api/accessibility/ai/code-fix",
+    { method: "POST", body: { violation } },
+  );
   return data.fixes;
 }
 
@@ -211,18 +181,11 @@ export async function generateAICodeFix(violation: Violation): Promise<AICodeFix
  * Generate AI code fixes for multiple violations
  */
 export async function generateBatchCodeFixes(violations: Violation[]): Promise<Array<{ violationId: string } & AICodeFixResult>> {
-  const response = await fetch(`${API_BASE}/api/accessibility/ai/code-fix/batch`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ violations }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: "AI batch code fix failed" }));
-    throw new Error(error.message || error.error || "Failed to generate batch code fixes");
-  }
-
-  const data = await response.json();
+  const data = await agentProxy<{ fixes: Array<{ violationId: string } & AICodeFixResult> }>(
+    ACCESSIBILITY_AGENT,
+    "api/accessibility/ai/code-fix/batch",
+    { method: "POST", body: { violations } },
+  );
   return data.fixes;
 }
 
@@ -272,12 +235,7 @@ export interface KBBulkSaveRequest {
  */
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/kb/projects`);
-    if (!res.ok) {
-      console.warn(`[KB] Failed to fetch projects: ${res.status}`);
-      return [];
-    }
-    const data = await res.json();
+    const data = await agentProxy<{ projects?: KBProject[] }>(ACCESSIBILITY_AGENT, "api/kb/projects");
     return data.projects ?? [];
   } catch (err) {
     console.warn("[KB] Failed to fetch projects:", err);
@@ -290,12 +248,11 @@ export async function fetchKBProjects(): Promise<KBProject[]> {
  */
 export async function createKBProject(request: KBCreateProjectRequest): Promise<{ success: boolean; project?: KBProject; error?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/kb/projects`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    });
-    const data = await res.json();
+    const data = await agentProxy<{ error?: string; project?: KBProject }>(
+      ACCESSIBILITY_AGENT,
+      "api/kb/projects",
+      { method: "POST", body: request },
+    );
     if (data.error) {
       return { success: false, error: data.error };
     }
@@ -311,12 +268,14 @@ export async function createKBProject(request: KBCreateProjectRequest): Promise<
  */
 export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/kb/items/bulk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    });
-    const data = await res.json();
+    const data = await agentProxy<{
+      error?: string;
+      items_created?: number;
+      created?: number;
+      items_updated?: number;
+      items_skipped?: number;
+      skipped?: number;
+    }>(ACCESSIBILITY_AGENT, "api/kb/items/bulk", { method: "POST", body: request });
     if (data.error) {
       return { success: false, error: data.error };
     }

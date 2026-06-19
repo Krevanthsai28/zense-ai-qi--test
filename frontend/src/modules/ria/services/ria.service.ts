@@ -5,8 +5,11 @@
  * the tenant's stored LLM config and forwards to the upstream RIA service
  * (port 8010) with raw keys injected server-side. The browser never sees keys.
  *
- * Auth: bearer token from `apiClient` (env var or localStorage).
+ * Auth: httpOnly session cookie (sent via `credentials: "include"`). On a 401
+ * the initial connection is retried once after a silent token refresh.
  */
+
+import { fetchWithRefresh } from "@/lib/agentClient";
 
 const DEFAULT_API_BASE_URL = "http://localhost:3001/api";
 
@@ -73,7 +76,7 @@ export async function streamRiaChat(
   try {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
 
-    const resp = await fetch(`${getApiBaseUrl()}/ria/chat/stream`, {
+    const resp = await fetchWithRefresh(`${getApiBaseUrl()}/ria/chat/stream`, {
       method: "POST",
       credentials: "include",
       headers,

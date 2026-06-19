@@ -44,7 +44,7 @@ router.get("/:agentCode/progress/:progressKey", (req, res) => {
 // POST /agents/:agentCode/cancel — proxy cancel request to upstream agent
 router.post("/:agentCode/cancel", async (req, res) => {
   try {
-    const agentCode = req.params.agentCode!;
+    const agentCode = req.params.agentCode as string;
     const routing = getRouting(agentCode);
     if (!routing?.cancelPath) {
       res.status(404).json({ message: `No cancel endpoint for agent '${agentCode}'` });
@@ -73,7 +73,7 @@ router.post("/:agentCode/cancel", async (req, res) => {
 // GET /agents/:agentCode/health — proxy health check to upstream agent
 router.get("/:agentCode/health", async (req, res) => {
   try {
-    const agentCode = req.params.agentCode!;
+    const agentCode = req.params.agentCode as string;
     const routing = getRouting(agentCode);
     if (!routing) {
       res.status(404).json({ message: `Unknown agent '${agentCode}'` });
@@ -97,7 +97,7 @@ router.get("/:agentCode/health", async (req, res) => {
 // POST /agents/:agentCode/excel/analyze — proxy JSON request to agent sub-path (no SSE)
 router.post("/:agentCode/excel/analyze", async (req, res) => {
   try {
-    const agentCode = req.params.agentCode!;
+    const agentCode = req.params.agentCode as string;
     const routing = getRouting(agentCode);
     if (!routing) {
       res.status(404).json({ message: `Unknown agent '${agentCode}'` });
@@ -247,6 +247,210 @@ router.get("/visual-detector/artifacts/:runId/*path", async (req, res) => {
     }
   } catch (err) {
     res.status(502).json({ message: "Failed to proxy artifact" });
+  }
+});
+
+// ALL /agents/:agentCode/proxy/* — generic passthrough to the upstream agent.
+//
+// Forwards the HTTP method, sub-path, query string, and JSON body to the
+// agent's base URL so the frontend never talks to an agent (:800x) directly —
+// every call carries the tenant's auth cookie and is SSRF-guarded here.
+//
+// Scope: simple CRUD/config/health/kb/jira endpoints that need NO LLM
+// credentials (those go through /execute and /stream). Multipart uploads,
+// binary downloads, and SSE streams have dedicated routes (they need bespoke
+// body/stream handling) — keep them OUT of this passthrough.
+router.all("/:agentCode/proxy/*path", async (req, res) => {
+  try {
+    const agentCode = req.params.agentCode as string;
+    const routing = getRouting(agentCode);
+    if (!routing) {
+      res.status(404).json({ message: `Unknown agent '${agentCode}'` });
+      return;
+    }
+    const baseUrl = resolveBaseUrl(routing.baseUrlEnv);
+
+    const rawPath = req.params.path;
+    const subPath = Array.isArray(rawPath) ? rawPath.join("/") : (rawPath ?? "");
+    if (subPath.includes("..")) {
+      res.status(400).json({ message: "Invalid path" });
+      return;
+    }
+
+    // Preserve the original query string verbatim.
+    const qIdx = req.originalUrl.indexOf("?");
+    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+    const url = `${baseUrl}/${subPath}${qs}`;
+    assertAllowedUpstreamUrl(url);
+
+    const method = req.method.toUpperCase();
+    const headers: Record<string, string> = {};
+    // Forward pipeline-scope / correlation headers so the agent partitions
+    // artifacts to the right run (parity with the execute/stream paths).
+    for (const h of ["x-project-id", "x-pipeline-run-id", "x-correlation-id"]) {
+      const v = req.get(h);
+      if (v) headers[h] = v;
+    }
+    const init: RequestInit = {
+      method,
+      headers,
+      signal: AbortSignal.timeout(routing.timeoutMs ?? 60_000),
+    };
+
+    // Attach a JSON body only for write methods that actually carry one.
+    const body = req.body as unknown;
+    const hasBody =
+      method !== "GET" &&
+      method !== "HEAD" &&
+      body != null &&
+      !(typeof body === "object" && Object.keys(body as object).length === 0);
+    if (hasBody) {
+      headers["content-type"] = "application/json";
+      init.body = JSON.stringify(body);
+    }
+
+    const upstream = await fetch(url, init);
+
+    // Forward status + content-type + body faithfully (JSON or text).
+    const contentType = upstream.headers.get("content-type");
+    if (contentType) res.setHeader("content-type", contentType);
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.status(upstream.status).send(buf);
+  } catch (err) {
+    logger.warn("[agent-proxy] passthrough failed", {
+      agentCode: req.params.agentCode,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    res.status(502).json({ message: "Agent proxy failed" });
+  }
+});
+
+// GET /agents/:agentCode/proxy-sse/* — streaming SSE passthrough to the agent.
+//
+// Like the JSON passthrough but pumps the upstream body incrementally instead
+// of buffering, so Server-Sent Events arrive live. Consumed by EventSource on
+// the frontend (cookie-authenticated, same-site), so scope travels as query
+// params. GET-only — EventSource cannot issue other verbs.
+router.get("/:agentCode/proxy-sse/*path", async (req, res) => {
+  try {
+    const agentCode = req.params.agentCode as string;
+    const routing = getRouting(agentCode);
+    if (!routing) {
+      res.status(404).json({ message: `Unknown agent '${agentCode}'` });
+      return;
+    }
+    const baseUrl = resolveBaseUrl(routing.baseUrlEnv);
+    const rawPath = req.params.path;
+    const subPath = Array.isArray(rawPath) ? rawPath.join("/") : (rawPath ?? "");
+    if (subPath.includes("..")) {
+      res.status(400).json({ message: "Invalid path" });
+      return;
+    }
+    const qIdx = req.originalUrl.indexOf("?");
+    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+    const url = `${baseUrl}/${subPath}${qs}`;
+    assertAllowedUpstreamUrl(url);
+
+    const headers: Record<string, string> = { accept: "text/event-stream" };
+    for (const h of ["x-project-id", "x-pipeline-run-id", "x-correlation-id"]) {
+      const v = req.get(h);
+      if (v) headers[h] = v;
+    }
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("X-Accel-Buffering", "no");
+
+    const upstream = await fetch(url, { headers });
+    if (!upstream.ok || !upstream.body) {
+      res.write(`event: error\ndata: ${JSON.stringify({ message: `Upstream error ${upstream.status}` })}\n\n`);
+      res.end();
+      return;
+    }
+    const reader = (upstream.body as ReadableStream<Uint8Array>).getReader();
+    // Stop reading upstream if the browser disconnects (EventSource closed).
+    req.on("close", () => {
+      reader.cancel().catch(() => {});
+    });
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(Buffer.from(value));
+    }
+    res.end();
+  } catch (err) {
+    logger.warn("[agent-proxy-sse] stream failed", {
+      agentCode: req.params.agentCode,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    try {
+      res.write(`event: error\ndata: ${JSON.stringify({ message: "Proxy error" })}\n\n`);
+    } catch { /* headers already sent */ }
+    res.end();
+  }
+});
+
+// POST /agents/:agentCode/proxy-multipart/* — multipart passthrough to the
+// agent. Rebuilds the multipart form (text fields + files) and forwards it.
+// No LLM creds injected (uploads/attachments don't need them; the /execute and
+// /execute-multipart paths cover credentialed runs).
+router.post("/:agentCode/proxy-multipart/*path", upload.any(), async (req, res) => {
+  try {
+    const agentCode = req.params.agentCode as string;
+    const routing = getRouting(agentCode);
+    if (!routing) {
+      res.status(404).json({ message: `Unknown agent '${agentCode}'` });
+      return;
+    }
+    const baseUrl = resolveBaseUrl(routing.baseUrlEnv);
+    const rawPath = req.params.path;
+    const subPath = Array.isArray(rawPath) ? rawPath.join("/") : (rawPath ?? "");
+    if (subPath.includes("..")) {
+      res.status(400).json({ message: "Invalid path" });
+      return;
+    }
+    const qIdx = req.originalUrl.indexOf("?");
+    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+    const url = `${baseUrl}/${subPath}${qs}`;
+    assertAllowedUpstreamUrl(url);
+
+    const { Blob } = (await import("node:buffer")) as unknown as { Blob: typeof globalThis.Blob };
+    const form = new globalThis.FormData();
+    for (const [key, val] of Object.entries(req.body as Record<string, unknown>)) {
+      if (typeof val === "string") form.append(key, val);
+      else if (Array.isArray(val)) val.forEach((v) => form.append(key, String(v)));
+    }
+    const files = (req.files as Express.Multer.File[]) ?? [];
+    for (const f of files) {
+      form.append(
+        f.fieldname,
+        new Blob([new Uint8Array(f.buffer)], { type: f.mimetype || "application/octet-stream" }),
+        f.originalname,
+      );
+    }
+
+    const headers: Record<string, string> = {};
+    for (const h of ["x-project-id", "x-pipeline-run-id", "x-correlation-id"]) {
+      const v = req.get(h);
+      if (v) headers[h] = v;
+    }
+
+    const upstream = await fetch(url, {
+      method: "POST",
+      headers,
+      body: form as unknown as BodyInit,
+      signal: AbortSignal.timeout(routing.timeoutMs ?? 5 * 60_000),
+    });
+    const contentType = upstream.headers.get("content-type");
+    if (contentType) res.setHeader("content-type", contentType);
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.status(upstream.status).send(buf);
+  } catch (err) {
+    logger.warn("[agent-proxy-multipart] proxy failed", {
+      agentCode: req.params.agentCode,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    res.status(502).json({ message: "Agent multipart proxy failed" });
   }
 });
 

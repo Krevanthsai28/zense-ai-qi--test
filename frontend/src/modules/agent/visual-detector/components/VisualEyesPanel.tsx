@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { agentProxy, agentProxyUrl } from "@/lib/agentClient";
 
 type ViewMode = "side-by-side" | "slider" | "diff" | "onion" | "heatmap";
 type MatchLevel = "strict" | "layout" | "content";
@@ -60,10 +61,11 @@ interface VisualEyesPanelProps {
   cloudDeviceId?: string;
 }
 
-const AGENT_API = process.env.NEXT_PUBLIC_VISUAL_DETECTOR_URL ?? "http://localhost:8013";
-
+// Build a backend proxy URL for binary assets the browser loads directly
+// (`<img src>`). Data calls go through `agentProxy` (see below). The frontend
+// never hits the Visual Detector agent (:8013) directly.
 function agentUrl(path: string): string {
-  return `${AGENT_API}/api${path}`;
+  return agentProxyUrl("visual-detector", `api${path}`);
 }
 
 export function VisualEyesPanel({ runId, figmaFileKey, figmaNodeId, deviceProfile, mobileMode, cloudDeviceId }: VisualEyesPanelProps) {
@@ -90,19 +92,17 @@ export function VisualEyesPanel({ runId, figmaFileKey, figmaNodeId, deviceProfil
     setError(null);
     const regionsToUse = regions ?? ignoreRegions;
     try {
-      const res = await fetch(agentUrl(`/comparison/${runId}`), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          matchLevel,
-          ignoreRegions: regionsToUse.length > 0 ? regionsToUse : null,
-        }),
-      });
-      if (!res.ok) {
-        setError(`Comparison failed (${res.status})`);
-        return;
-      }
-      const data: ComparisonResult = await res.json();
+      const data = await agentProxy<ComparisonResult>(
+        "visual-detector",
+        `api/comparison/${runId}`,
+        {
+          method: "POST",
+          body: {
+            matchLevel,
+            ignoreRegions: regionsToUse.length > 0 ? regionsToUse : null,
+          },
+        },
+      );
       setComparison(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Comparison failed");
@@ -114,22 +114,22 @@ export function VisualEyesPanel({ runId, figmaFileKey, figmaNodeId, deviceProfil
   async function loadIgnoreRegions() {
     if (!figmaFileKey || !figmaNodeId) return;
     try {
-      const res = await fetch(agentUrl(`/ignore-regions/${figmaFileKey}/${encodeURIComponent(figmaNodeId)}`));
-      if (res.ok) {
-        const data = await res.json();
-        setIgnoreRegions(data.regions ?? []);
-      }
+      const data = await agentProxy<{ regions?: IgnoreRegion[] }>(
+        "visual-detector",
+        `api/ignore-regions/${figmaFileKey}/${encodeURIComponent(figmaNodeId)}`,
+      );
+      setIgnoreRegions(data.regions ?? []);
     } catch { /* ignore */ }
   }
 
   async function persistIgnoreRegions(regions: IgnoreRegion[]) {
     if (!figmaFileKey || !figmaNodeId) return;
     try {
-      await fetch(agentUrl(`/ignore-regions/${figmaFileKey}/${encodeURIComponent(figmaNodeId)}`), {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ regions }),
-      });
+      await agentProxy(
+        "visual-detector",
+        `api/ignore-regions/${figmaFileKey}/${encodeURIComponent(figmaNodeId)}`,
+        { method: "PUT", body: { regions } },
+      );
     } catch { /* ignore */ }
   }
 

@@ -3,18 +3,13 @@ import type {
   GenerateConfig,
   SSEEvent,
 } from "../types";
-import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { streamAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { apiClient } from "@/lib/apiClient";
 import {
   listKBProjects,
   createKBProject as createKBProjectBackend,
   bulkSaveKBItems as bulkSaveKBItemsBackend,
 } from "@/lib/kbClient";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_CASEGENI_URL ?? "http://localhost:8001";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -124,10 +119,10 @@ export function streamGenerate(
 // ─── Cancel ──────────────────────────────────────────────────────────────────
 
 export async function cancelGeneration(taskId: string): Promise<void> {
-  await fetch(
-    `${API_BASE_URL}/agents/casegeni/cancel?task_id=${encodeURIComponent(taskId)}`,
-    { method: "POST" },
-  );
+  await apiClient.request("/agents/casegeni/cancel", {
+    method: "POST",
+    query: { task_id: taskId },
+  });
 }
 
 // ─── Health / Config ──────────────────────────────────────────────────────────
@@ -137,8 +132,9 @@ export async function checkHealth(): Promise<{
   provider: string;
   google: string;
 }> {
-  const res = await fetch(`${API_BASE_URL}/agents/casegeni/health`);
-  return res.json();
+  return apiClient.request<{ status: string; provider: string; google: string }>(
+    "/agents/casegeni/health",
+  );
 }
 
 export async function fetchServerConfig(): Promise<{
@@ -148,8 +144,7 @@ export async function fetchServerConfig(): Promise<{
   defaults: Record<string, unknown>;
   google_configured: boolean;
 }> {
-  const res = await fetch(`${BASE_URL}/config`);
-  return res.json();
+  return agentProxy("casegeni", "config");
 }
 
 // ─── Knowledge Base (routed through common backend via kbClient) ─────────────

@@ -8,18 +8,13 @@ import type {
   KBProject,
   SSEEvent,
 } from "../types";
-import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { streamAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { apiClient } from "@/lib/apiClient";
 import {
   listKBProjects,
   createKBProject as createKBProjectBackend,
   bulkSaveKBItems as bulkSaveKBItemsBackend,
 } from "@/lib/kbClient";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_DEEPSPECI_URL ?? "http://localhost:8000";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -107,45 +102,38 @@ export function streamAnalysis(
 // ─── Cancel ──────────────────────────────────────────────────────────────────
 
 export async function cancelAnalysis(taskId: string): Promise<void> {
-  await fetch(`${API_BASE_URL}/agents/deepspeci/cancel?task_id=${encodeURIComponent(taskId)}`, {
+  await apiClient.request("/agents/deepspeci/cancel", {
     method: "POST",
+    query: { task_id: taskId },
   });
 }
 
 // ─── Health / Models ─────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string; ollama: string }> {
-  const res = await fetch(`${API_BASE_URL}/agents/deepspeci/health`);
-  return res.json();
+  return apiClient.request<{ status: string; ollama: string }>("/agents/deepspeci/health");
 }
 
-// ─── Jira ─────────────────────────────────────────────────────────────────────
+// ─── Jira (proxied through the backend — never call the agent directly) ───────
 
 export async function getJiraStatus(): Promise<JiraStatus> {
-  const res = await fetch(`${BASE_URL}/jira/status`);
-  return res.json();
+  return agentProxy<JiraStatus>("deepspeci", "jira/status");
 }
 
 export async function fetchJiraIssue(issueKey: string): Promise<JiraIssue> {
-  const res = await fetch(`${BASE_URL}/jira/fetch`, {
+  return agentProxy<JiraIssue>("deepspeci", "jira/fetch", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ issue_key: issueKey }),
+    body: { issue_key: issueKey },
   });
-  if (!res.ok) throw new Error(`Jira fetch failed: ${res.status}`);
-  return res.json();
 }
 
 export async function pushToJira(
   payload: JiraPushPayload,
 ): Promise<JiraCreateResult> {
-  const res = await fetch(`${BASE_URL}/jira/push`, {
+  return agentProxy<JiraCreateResult>("deepspeci", "jira/push", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: payload,
   });
-  if (!res.ok) throw new Error(`Jira push failed: ${res.status}`);
-  return res.json();
 }
 
 // ─── Knowledge Base (routed through common backend via kbClient) ─────────────

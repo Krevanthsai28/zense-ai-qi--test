@@ -45,6 +45,7 @@ import { useSector } from "@/modules/sector";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { fetchKBProjects } from "../../secure-xi/services/secure-xi.service";
 import { cn } from "@/lib/utils";
+import { fetchWithRefresh } from "@/lib/agentClient";
 import { getAgentIcon } from "../../agent-icons";
 import { CompareProgressDisplay } from "./CompareProgressDisplay";
 import { FinalReport } from "./FinalReport";
@@ -464,7 +465,7 @@ export function PDFValidatorWorkspace() {
       if (llmPicker.model)      form.append("llm_model",    llmPicker.model);
       if (selectedKBIds.length) form.append("kb_project_ids", JSON.stringify(selectedKBIds));
 
-      const resp = await fetch(`${API_BASE}/agents/pdf-validator/compare`, {
+      const resp = await fetchWithRefresh(`${API_BASE}/agents/pdf-validator/compare`, {
         method: "POST",
         credentials: "include",
         headers: {

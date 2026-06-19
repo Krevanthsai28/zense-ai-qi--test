@@ -15,9 +15,7 @@ import { FrameworkHealth } from "./FrameworkHealth";
 import { LocatorHealth } from "./LocatorHealth";
 import { TestFlowsTab } from "./TestFlowsTab";
 import { derivePushPrefill } from "../utils/push-prefill";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? "http://localhost:8002";
+import { agentProxy, agentProxyUrl, fetchWithRefresh } from "@/lib/agentClient";
 
 // Map file extensions to Prism languages
 const EXTENSION_TO_LANGUAGE: Record<string, Language> = {
@@ -370,14 +368,11 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
     
     try {
       const relativePath = filePath.replace(projectPath, "").replace(/^[\\/]/, "");
-      const res = await fetch(`${BASE_URL}/api/file-content/${configId}?path=${encodeURIComponent(relativePath)}`);
-      
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || `Failed to fetch file content`);
-      }
-      
-      const data = await res.json();
+      const data = await agentProxy<{ content?: string }>(
+        "auto-playpilot",
+        `api/file-content/${configId}`,
+        { query: { path: relativePath } },
+      );
       setPreviewContent(data.content || "");
     } catch (err) {
       setPreviewError(err instanceof Error ? err.message : "Failed to load file content");
@@ -394,7 +389,9 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
       if (!configId) {
         throw new Error("Configuration ID not found. Please regenerate the project.");
       }
-      const res = await fetch(`${BASE_URL}/api/download/${configId}`);
+      const res = await fetchWithRefresh(agentProxyUrl("auto-playpilot", `api/download/${configId}`), {
+        credentials: "include",
+      });
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || `Download failed with status ${res.status}`);
@@ -1346,7 +1343,6 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
             open={pushDialogOpen}
             onOpenChange={setPushDialogOpen}
             configId={config.configId}
-            baseUrl={BASE_URL}
             defaultCommitMessage={defaultCommitMessage}
             prefillProvider={effective?.provider}
             prefillUrl={effective?.url}
