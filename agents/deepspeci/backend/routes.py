@@ -39,6 +39,8 @@ class ProcessRequest(BaseModel):
     kb_enabled: bool = True  # Enable/disable KB context retrieval
     # Jira source issue tracking (for linking back when pushing to Jira)
     jira_source_issues: Optional[list[str]] = None  # List of source Jira issue keys
+    jira_source_types: Optional[list[str]] = None   # Parallel list of issue types ("Epic", "Story", ...)
+    jira_source_meta: Optional[dict] = None          # Issue details keyed by Jira key
 
 class JiraFetchRequest(BaseModel):
     issue_key: str
@@ -452,6 +454,8 @@ def _run_pipeline_with_progress(
     eval_llm_temperature: float = 0.1,
     sector_hint: str = None,
     jira_source_issues: list = None,
+    jira_source_types: list = None,
+    jira_source_meta: dict = None,
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
     from graph.nodes import set_progress_callback, set_cancel_event
@@ -593,6 +597,10 @@ def _run_pipeline_with_progress(
         # Add Jira source issues for linking back when pushing to Jira
         if jira_source_issues:
             result["jira_source_issues"] = jira_source_issues
+        if jira_source_types:
+            result["jira_source_types"] = jira_source_types
+        if jira_source_meta:
+            result["jira_source_meta"] = jira_source_meta
         # Add LLM metadata
         from llm.model_adapter import get_active_model, get_active_provider, get_eval_model, get_actual_model_used
         _main_model = get_actual_model_used() or get_active_model() or llm_model or "unknown"
@@ -672,6 +680,8 @@ def process_document_stream(req: ProcessRequest):
                 "eval_llm_endpoint": req.eval_llm_endpoint if req.eval_llm_endpoint else None,
                 "sector_hint": req.sector_hint,
                 "jira_source_issues": req.jira_source_issues,
+                "jira_source_types": req.jira_source_types,
+                "jira_source_meta": req.jira_source_meta,
                 **azure_kwargs,
                 **google_kwargs,
                 **openai_kwargs,

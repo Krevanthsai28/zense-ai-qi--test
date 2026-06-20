@@ -3,6 +3,13 @@ import { kbService } from "./kb.service.js";
 import type { KBCreateProjectInput, KBBulkSaveInput } from "./kb.types.js";
 import { BadRequestError } from "../../core/errors/index.js";
 
+interface GenerateSampleStoriesBody {
+  kbProjectId: string;
+  projectName: string;
+  sectorLabel: string;
+  jiraProjectKey: string;
+}
+
 export const kbController = {
   async listProjects(_req: Request, res: Response, next: NextFunction) {
     try {
@@ -29,6 +36,47 @@ export const kbController = {
         req.body as KBBulkSaveInput,
       );
       res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async generateSampleStories(req: Request, res: Response, next: NextFunction) {
+    try {
+      const body = req.body as GenerateSampleStoriesBody;
+      if (!body.kbProjectId || !body.projectName || !body.jiraProjectKey) {
+        throw new BadRequestError("kbProjectId, projectName and jiraProjectKey are required");
+      }
+      const stories = await kbService.generateSampleStories(req.user!.tenantId, {
+        kbProjectId: body.kbProjectId,
+        projectName: body.projectName,
+        sectorLabel: body.sectorLabel ?? body.projectName,
+        jiraProjectKey: body.jiraProjectKey,
+      });
+      res.json({ success: true, data: { stories } });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async enrichWithWebContext(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { kbProjectId, projectName, appDescription, sectorLabel } = req.body as {
+        kbProjectId: string;
+        projectName: string;
+        appDescription?: string;
+        sectorLabel?: string;
+      };
+      if (!kbProjectId || !projectName) {
+        throw new BadRequestError("kbProjectId and projectName are required");
+      }
+      const result = await kbService.enrichWithWebContext(req.user!.tenantId, {
+        kbProjectId,
+        projectName,
+        appDescription,
+        sectorLabel: sectorLabel ?? "General",
+      });
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

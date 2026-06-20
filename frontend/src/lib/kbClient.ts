@@ -65,3 +65,44 @@ export async function createKBProject(input: KBCreateProjectRequest): Promise<KB
 export async function bulkSaveKBItems(input: KBBulkSaveRequest): Promise<KBBulkSaveResponse> {
   return apiPost<KBBulkSaveResponse>("/kb/items/bulk", input);
 }
+
+export interface KBSampleStory {
+  storyId: string;
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  projectKey: string;
+  mode: "create" | "update";
+}
+
+export async function generateKBSampleStories(input: {
+  kbProjectId: string;
+  projectName: string;
+  sectorLabel: string;
+  jiraProjectKey: string;
+}): Promise<KBSampleStory[]> {
+  const res = await apiPost<{ stories: KBSampleStory[] }>(
+    "/kb/generate-sample-stories",
+    input,
+  );
+  return res?.stories ?? [];
+}
+
+/**
+ * Enriches the KB project with internet-sourced context:
+ *   - Wikipedia summary for the project/company name
+ *   - LLM-generated domain & sector context document
+ * Non-fatal: resolve to { itemsAdded: 0 } on any failure.
+ */
+export async function enrichKBWithWebContext(input: {
+  kbProjectId: string;
+  projectName: string;
+  appDescription?: string;
+  sectorLabel?: string;
+}): Promise<{ itemsAdded: number }> {
+  const res = await apiPost<{ itemsAdded: number }>(
+    "/kb/enrich-with-web-context",
+    input,
+  );
+  return res ?? { itemsAdded: 0 };
+}

@@ -327,6 +327,8 @@ export interface DeepSpecResult {
 
   // Jira source tracking for creating Related links when pushing back
   jira_source_issues?: string[];  // Array of Jira issue keys (e.g., ["ZQ-30", "ZQ-31"])
+  jira_source_types?: string[];   // Parallel array of issue types ("Epic", "Story", etc.)
+  jira_source_meta?: Record<string, JiraSourceMeta>;  // Full issue details keyed by Jira key
 }
 
 export interface JiraPushRow {
@@ -411,6 +413,15 @@ export interface JiraCreateResult {
   key: string;
   url: string;
   status: string;
+}
+
+/** Lightweight snapshot of a Jira issue's metadata stored alongside the result for offline display. */
+export interface JiraSourceMeta {
+  summary: string;
+  type: string;
+  status?: string | null;
+  priority?: string | null;
+  labels?: string[];
 }
 
 export interface JiraPushPayload {
@@ -528,6 +539,8 @@ export interface GenerationConfig {
   sector_hint?: string;               // e.g. "bfsi", "mcs", "hls", "tmt"
   // Jira source issue tracking (for linking back when pushing to Jira)
   jira_source_issues?: string[];      // array of source Jira issue keys
+  jira_source_types?: string[];       // parallel array of issue types ("Epic", "Story", ...)
+  jira_source_meta?: Record<string, JiraSourceMeta>;  // issue details keyed by Jira key
 }
 
 export interface KnowledgeBase {

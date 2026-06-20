@@ -1,5 +1,6 @@
 import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
 import { llmIntegrationRepository } from "../llm-integration/llm-integration.repository.js";
+import { llmService } from "../llm/llm.service.js";
 import { decryptSecret } from "../../shared/utils/crypto.util.js";
 import { resolveBaseUrl } from "../../integrations/ai/upstream-http.client.js";
 import { assertAllowedUpstreamUrl } from "../../integrations/ai/ssrf-guard.js";
@@ -9,6 +10,7 @@ import type {
   KBProjectDTO,
   KBCreateProjectInput,
   KBBulkSaveInput,
+  KBBulkSaveItem,
   KBBulkSaveResponse,
 } from "./kb.types.js";
 
@@ -328,5 +330,289 @@ export const kbService = {
       );
     }
     return parsed;
+  },
+
+  /**
+   * Search the KB for content about this project, then use the tenant's
+   * configured LLM to generate 3 context-aware draft user stories.
+   * Returns JiraPushRow-compatible objects ready for Jira bulk-create.
+   */
+  async generateSampleStories(
+    tenantId: string,
+    input: {
+      kbProjectId: string;
+      projectName: string;
+      sectorLabel: string;
+      jiraProjectKey: string;
+    },
+  ): Promise<Array<{
+    storyId: string;
+    title: string;
+    description: string;
+    acceptanceCriteria: string[];
+    projectKey: string;
+    mode: "create" | "update";
+  }>> {
+    // 1. Retrieve relevant content snippets from the crawled KB
+    let kbContext = "";
+    try {
+      const { data } = await callKB<{
+        items?: Array<{ title: string; content: string }>;
+      }>("/api/retrieve", "POST", {
+        project_id: input.kbProjectId,
+        query: "main features user actions workflows overview",
+        limit: 6,
+        filters: {},
+        include_global: false,
+      });
+      const items = data.items ?? [];
+      if (items.length > 0) {
+        kbContext = items
+          .map((it, i) => `[Page ${i + 1}] ${it.title}\n${it.content.slice(0, 400)}`)
+          .join("\n\n");
+      }
+    } catch (retrieveErr) {
+      logger.warn("[kb.generateSampleStories] KB retrieve failed, will use project name only", retrieveErr);
+    }
+
+    // 2. Build LLM prompt
+    const contextBlock = kbContext.length > 0
+      ? `\nThe following content was crawled from the application:\n\n${kbContext}\n`
+      : `\nNo crawled content is available — use the project name and sector to infer likely features.\n`;
+
+    const prompt = `You are a Business Analyst writing rough FIRST-DRAFT user stories for a demo.
+
+Project: "${input.projectName}"
+Sector: ${input.sectorLabel}
+${contextBlock}
+Generate exactly 3 user stories based on the application content above.
+These stories are INTENTIONALLY incomplete drafts — they will be refined live using an AI tool during the demo.
+
+Return ONLY valid JSON in this exact shape (no markdown, no commentary):
+{
+  "stories": [
+    {
+      "title": "<Short feature-oriented title, e.g. 'Real-Time Flight Operations Dashboard'>",
+      "description": "<one-sentence plain description of the need>",
+      "acceptanceCriteria": ["<AC 1>", "<AC 2>", "<AC 3>"]
+    }
+  ]
+}
+
+Rules:
+- Titles must be short, descriptive feature titles (3-7 words) — NOT the "As a..." user story format
+- Acceptance criteria should be brief and slightly vague (they'll be refined)
+- Stories must be specific to the application content, not generic
+- Each story should cover a different functional area visible in the crawled content`;
+
+    let stories: Array<{ title: string; description: string; acceptanceCriteria: string[] }> = [];
+    const result = await llmService.complete(tenantId, {
+      prompt,
+      temperature: 0.4,
+      maxTokens: 1200,
+    });
+    // Parse the JSON from LLM response (strip any surrounding markdown fences)
+    const raw = result.content.replace(/```(?:json)?/g, "").trim();
+    let parsed: { stories?: typeof stories };
+    try {
+      parsed = JSON.parse(raw) as { stories: typeof stories };
+    } catch {
+      throw new AppError(
+        "LLM returned invalid JSON when generating sample stories. Check your LLM configuration and try again.",
+        502,
+      );
+    }
+    stories = (parsed.stories ?? []).slice(0, 3);
+    if (stories.length === 0) {
+      throw new AppError(
+        "LLM did not return any stories. The model may not have had enough context from the crawled application.",
+        502,
+      );
+    }
+
+    return stories.map((s, i) => ({
+      storyId: `sample-${i + 1}`,
+      title: s.title,
+      description: s.description,
+      acceptanceCriteria: s.acceptanceCriteria,
+      projectKey: input.jiraProjectKey,
+      mode: "create" as const,
+    }));
+  },
+
+  /**
+   * Enriches the KB project with multiple free, no-auth web sources, all
+   * fetched in parallel:
+   *   1. Wikipedia direct lookup — company / product name
+   *   2. Wikipedia sector article — e.g. "E-commerce", "Healthcare IT"
+   *   3. DuckDuckGo Instant Answer — broader web summary for the product
+   *   4. LLM domain synthesis — sector-aware context doc using all of the above
+   *
+   * Designed to run in parallel with the URL crawl — all sources are non-fatal.
+   * Returns the number of KB items successfully ingested.
+   */
+  async enrichWithWebContext(
+    tenantId: string,
+    input: {
+      kbProjectId: string;
+      projectName: string;
+      appDescription?: string;
+      sectorLabel: string;
+    },
+  ): Promise<{ itemsAdded: number }> {
+
+    /** Fetch a Wikipedia summary by exact title. Returns empty string if not found. */
+    async function wikiSummary(title: string): Promise<{ title: string; extract: string }> {
+      const encoded = encodeURIComponent(title.replace(/\s+/g, "_"));
+      const res = await fetch(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encoded}`,
+        { headers: { accept: "application/json; charset=utf-8" }, signal: AbortSignal.timeout(5000) },
+      );
+      if (!res.ok) return { title, extract: "" };
+      const data = await res.json() as { extract?: string; title?: string; type?: string };
+      if (data.type === "disambiguation" || !data.extract || data.extract.length < 80) {
+        return { title, extract: "" };
+      }
+      return { title: data.title ?? title, extract: data.extract };
+    }
+
+    /** DuckDuckGo Instant Answer API — returns AbstractText if available. */
+    async function duckduckgo(query: string): Promise<string> {
+      const encoded = encodeURIComponent(query);
+      const res = await fetch(
+        `https://api.duckduckgo.com/?q=${encoded}&format=json&no_html=1&skip_disambig=1`,
+        { headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000) },
+      );
+      if (!res.ok) return "";
+      const data = await res.json() as { AbstractText?: string; Answer?: string };
+      return (data.AbstractText ?? data.Answer ?? "").trim();
+    }
+
+    // ── 1-3. Fetch all sources in parallel ───────────────────────────────────
+    const SECTOR_WIKI_MAP: Record<string, string> = {
+      "E-Commerce": "Electronic commerce",
+      "Manufacturing, Consumer & Services": "Manufacturing",
+      "Travel & Transport": "Travel technology",
+      "Healthcare": "Health information technology",
+      "Finance & Banking": "Financial technology",
+      "Retail": "Retail",
+      "Insurance": "Insurance",
+      "Telecommunications": "Telecommunications",
+      "Energy & Utilities": "Energy industry",
+      "Education": "Educational technology",
+      "Government": "E-government",
+      "Media & Entertainment": "Media technology",
+    };
+    const sectorWikiTitle = SECTOR_WIKI_MAP[input.sectorLabel] ?? input.sectorLabel;
+
+    const [productWikiResult, sectorWikiResult, ddgResult] = await Promise.allSettled([
+      wikiSummary(input.projectName),
+      wikiSummary(sectorWikiTitle),
+      duckduckgo(`${input.projectName} software`),
+    ]);
+
+    const productWiki = productWikiResult.status === "fulfilled" ? productWikiResult.value : { title: input.projectName, extract: "" };
+    const sectorWiki  = sectorWikiResult.status  === "fulfilled" ? sectorWikiResult.value  : { title: sectorWikiTitle, extract: "" };
+    const ddgText     = ddgResult.status          === "fulfilled" ? ddgResult.value          : "";
+
+    // ── 4. LLM domain synthesis ──────────────────────────────────────────────
+    const webContext = [
+      productWiki.extract ? `Wikipedia on "${productWiki.title}":\n${productWiki.extract}` : "",
+      sectorWiki.extract  ? `Wikipedia on "${sectorWiki.title}" (sector):\n${sectorWiki.extract}` : "",
+      ddgText             ? `DuckDuckGo summary:\n${ddgText}` : "",
+    ].filter(Boolean).join("\n\n");
+
+    const descBlock = input.appDescription ? `\nApplication description: ${input.appDescription}\n` : "";
+    const webBlock  = webContext ? `\nPublic web context:\n${webContext}\n` : "";
+
+    const prompt = `You are a technical business analyst. Write a concise domain context document (3-4 paragraphs) for the following software application. This document will be stored as background QA context.
+
+Application: "${input.projectName}"
+Sector: ${input.sectorLabel}${descBlock}${webBlock}
+Generate a structured overview covering:
+1. What the application does and who the primary users are
+2. Core business processes and key user workflows
+3. Critical quality areas, compliance considerations, and risk zones for this sector
+
+Be specific and factual. Do NOT include generic filler sentences. Output plain text only.`;
+
+    let contextDoc: string;
+    try {
+      const result = await llmService.complete(tenantId, { prompt, temperature: 0.1, maxTokens: 700 });
+      contextDoc = result.content.trim();
+    } catch (llmErr) {
+      logger.warn("[kb.enrichWithWebContext] LLM failed — skipping enrichment", llmErr);
+      return { itemsAdded: 0 };
+    }
+
+    // ── 5. Build KB item list ────────────────────────────────────────────────
+    const items: KBBulkSaveItem[] = [
+      {
+        title: `${input.projectName} — Domain & Industry Context`,
+        content: contextDoc,
+        content_type: "text",
+        external_id: `web-ctx-${input.kbProjectId}`,
+        metadata: { source_type: "web_enrichment", sector: input.sectorLabel },
+      },
+    ];
+
+    if (productWiki.extract) {
+      items.push({
+        title: `${productWiki.title} — Overview (Wikipedia)`,
+        content: productWiki.extract,
+        content_type: "text",
+        external_id: `wiki-product-${input.kbProjectId}`,
+        metadata: {
+          source_type: "wikipedia",
+          source_url: `https://en.wikipedia.org/wiki/${encodeURIComponent(productWiki.title.replace(/\s+/g, "_"))}`,
+        },
+      });
+    }
+
+    if (sectorWiki.extract) {
+      items.push({
+        title: `${sectorWiki.title} — Sector Overview (Wikipedia)`,
+        content: sectorWiki.extract,
+        content_type: "text",
+        external_id: `wiki-sector-${input.kbProjectId}`,
+        metadata: {
+          source_type: "wikipedia_sector",
+          source_url: `https://en.wikipedia.org/wiki/${encodeURIComponent(sectorWiki.title.replace(/\s+/g, "_"))}`,
+        },
+      });
+    }
+
+    if (ddgText) {
+      items.push({
+        title: `${input.projectName} — Web Summary (DuckDuckGo)`,
+        content: ddgText,
+        content_type: "text",
+        external_id: `ddg-${input.kbProjectId}`,
+        metadata: { source_type: "duckduckgo" },
+      });
+    }
+
+    // ── 6. Ingest into KB ────────────────────────────────────────────────────
+    try {
+      const integration = await buildEmbeddingIntegration(tenantId);
+      const body: Record<string, unknown> = {
+        project_id: input.kbProjectId,
+        agent_source: "web_enrichment",
+        items,
+        skip_duplicates: true,
+      };
+      if (integration) body.integration = integration;
+      const { data } = await callKB<KBBulkSaveResponse>(
+        `/api/projects/${encodeURIComponent(input.kbProjectId)}/items/bulk`,
+        "POST",
+        body,
+      );
+      const added = (data.items_created ?? 0) + (data.items_updated ?? 0);
+      logger.info(`[kb.enrichWithWebContext] Ingested ${added} items for "${input.projectName}" (product wiki: ${!!productWiki.extract}, sector wiki: ${!!sectorWiki.extract}, DDG: ${!!ddgText})`);
+      return { itemsAdded: added };
+    } catch (ingestErr) {
+      logger.warn("[kb.enrichWithWebContext] KB ingest failed (non-fatal)", ingestErr);
+      return { itemsAdded: 0 };
+    }
   },
 };

@@ -30,6 +30,8 @@ interface PushToJiraModalProps {
     rows: JiraPushRow[];
     createRelatedLinks: boolean;
   }) => Promise<PushResult>;
+  /** Pre-select this Jira project key when the modal opens (Demo Pack target). */
+  defaultProjectKey?: string;
 }
 
 interface StoryPushMode {
@@ -38,7 +40,7 @@ interface StoryPushMode {
   source?: string;
 }
 
-export function PushToJiraModal({ stories, sourceIssueKeys = [], onClose, onPush }: PushToJiraModalProps) {
+export function PushToJiraModal({ stories, sourceIssueKeys = [], onClose, onPush, defaultProjectKey }: PushToJiraModalProps) {
   const [selectedStoryIds, setSelectedStoryIds] = useState<Set<string>>(new Set(stories.map(s => s.story_id)));
   const [expandedStoryIds, setExpandedStoryIds] = useState<Set<string>>(new Set());
   const [createRelatedLinks, setCreateRelatedLinks] = useState(false);
@@ -58,7 +60,10 @@ export function PushToJiraModal({ stories, sourceIssueKeys = [], onClose, onPush
         const projects = await listJiraProjects();
         if (projects.length > 0) {
           setJiraProjects(projects);
-          setSelectedProjectKey(projects[0].key);
+          const initialKey = defaultProjectKey && projects.find(p => p.key === defaultProjectKey)
+            ? defaultProjectKey
+            : projects[0].key;
+          setSelectedProjectKey(initialKey);
           const anyUrl = (projects[0] as JiraProjectDTO & { self?: string }).self ?? "";
           if (anyUrl) {
             try { setJiraBaseUrl(new URL(anyUrl).origin); } catch { /* ignore */ }

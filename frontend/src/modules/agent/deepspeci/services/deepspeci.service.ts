@@ -107,6 +107,8 @@ export function streamAnalysis(
     if (config?.kb_connector_ids?.length) requestBody.kb_connector_ids = config.kb_connector_ids;
     if (config?.required_kb_connector) requestBody.required_kb_connector = config.required_kb_connector;
     if (config?.jira_source_issues?.length) requestBody.jira_source_issues = config.jira_source_issues;
+    if (config?.jira_source_types?.length) requestBody.jira_source_types = config.jira_source_types;
+    if (config?.jira_source_meta && Object.keys(config.jira_source_meta).length) requestBody.jira_source_meta = config.jira_source_meta;
 
     try {
       await streamAgent({
@@ -368,9 +370,12 @@ export async function getJiraConfig(): Promise<{ baseUrl: string; email: string 
 export async function pushStoriesToJira(
   rows: JiraPushRow[],
   createRelatedLinks: boolean = false,
+  epicName?: string,
+  existingEpicKey?: string,
 ): Promise<{
   results: JiraPushResultEntry[];
   summary: { total: number; created: number; failed: number };
+  epicKey?: string;
 }> {
   console.log("[pushStoriesToJira] Starting push for", rows.length, "rows");
 
@@ -399,9 +404,11 @@ export async function pushStoriesToJira(
     const response = await apiPost<{
       results: JiraPushResultEntry[];
       summary: { total: number; created: number; failed: number };
+      epicKey?: string;
     }>("/integrations/sources/jira/issues/bulk-create", {
       issues,
       createLinks: createRelatedLinks,
+      ...(existingEpicKey ? { existingEpicKey } : epicName ? { epicSummary: epicName } : {}),
     });
     
     console.log("[pushStoriesToJira] Response:", response);

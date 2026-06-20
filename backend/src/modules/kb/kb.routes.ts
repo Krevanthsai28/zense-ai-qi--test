@@ -60,6 +60,8 @@ const router = Router();
 router.get("/projects", kbController.listProjects);
 router.post("/projects", validate(createProjectSchema), kbController.createProject);
 router.post("/items/bulk", json({ limit: "10mb" }), validate(bulkSaveSchema), kbController.bulkSave);
+router.post("/generate-sample-stories", json(), kbController.generateSampleStories);
+router.post("/enrich-with-web-context", json(), kbController.enrichWithWebContext);
 
 // ── Generic JSON proxy ──
 // `*` here captures the whole upstream path. Express 5 surfaces it on

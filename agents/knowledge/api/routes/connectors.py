@@ -1036,6 +1036,7 @@ async def crawl_url(
                 metadata_={
                     **(item.metadata or {}),
                     "source_url": item.external_url,
+                    "parent_file": item.title,
                     "chunk_index": chunk_index,
                     "total_chunks": total_item_chunks,
                 },

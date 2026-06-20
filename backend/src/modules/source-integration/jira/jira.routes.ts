@@ -11,5 +11,6 @@ router.get("/issues/:issueKey", jiraController.getIssue);
 router.post("/issues/bulk", jiraController.bulkGetIssues);
 router.post("/issues", jiraController.createIssue);
 router.post("/issues/bulk-create", jiraController.bulkCreateIssues);
+router.post("/issues/bulk-delete", jiraController.bulkDeleteIssues);
 
 export const jiraRoutes = router;

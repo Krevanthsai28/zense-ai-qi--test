@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Link2, Type, Upload, X, ClipboardPaste, Settings2, ChevronDown, ChevronUp, ChevronRight, Trash2, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
-import type { GenerationConfig, NormalizedRequirement, JiraProjectDTO } from "../types";
+import type { GenerationConfig, NormalizedRequirement, JiraProjectDTO, JiraSourceMeta } from "../types";
 import { DomainSamplePicker } from "@/modules/agent/components/DomainSamplePicker";
 import { DEEPSPECI_DOMAIN_SAMPLES } from "../sample-stories";
 import { useSector } from "@/modules/sector";
@@ -28,18 +28,28 @@ type ImportedJiraRequirement = NormalizedRequirement;
 const JIRA_LOGO_URL = "https://cdn.worldvectorlogo.com/logos/jira-1.svg";
 
 interface InputPanelProps {
-  onAnalyze: (text: string, jiraSourceKeys?: string[]) => void;
+  onAnalyze: (text: string, jiraSourceKeys?: string[], jiraSourceTypes?: string[], jiraSourceMeta?: Record<string, JiraSourceMeta>) => void;
   config: GenerationConfig;
   onConfigChange: (config: GenerationConfig) => void;
   disabled?: boolean;
+  /** Prefill the text tab with this value (Demo Pack seed). Only applied once on mount if text is empty. */
+  initialText?: string;
 }
 
 type Tab = "text" | "file" | "jira";
 
-export function InputPanel({ onAnalyze, config, onConfigChange, disabled }: InputPanelProps) {
+export function InputPanel({ onAnalyze, config, onConfigChange, disabled, initialText }: InputPanelProps) {
   const [activeTab, setActiveTab] = useState<Tab>("text");
   const { sectorConfig } = useSector();
   const [textInput, setTextInput] = useState("");
+
+  // Prefill text input from demo pack seed (applied once when initialText becomes available)
+  useEffect(() => {
+    if (initialText && !textInput) {
+      setTextInput(initialText);
+      setActiveTab("text");
+    }
+  }, [initialText]); // eslint-disable-line react-hooks/exhaustive-deps
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileText, setFileText] = useState("");
   const [isDragging, setIsDragging] = useState(false);
@@ -478,7 +488,19 @@ export function InputPanel({ onAnalyze, config, onConfigChange, disabled }: Inpu
         className="w-full"
         size="lg"
         disabled={!activeText.trim() || disabled}
-        onClick={() => onAnalyze(activeText, activeTab === "jira" ? jiraSourceKeys : undefined)}
+        onClick={() => onAnalyze(
+          activeText,
+          activeTab === "jira" ? jiraSourceKeys : undefined,
+          activeTab === "jira" ? importedJiraIssues.map((i) => i.type) : undefined,
+          activeTab === "jira"
+            ? Object.fromEntries(
+                importedJiraIssues.map((i) => [
+                  i.key,
+                  { summary: i.summary, type: i.type, status: i.status, priority: i.priority, labels: i.labels },
+                ])
+              )
+            : undefined,
+        )}
       >
         Analyze Requirements
       </Button>

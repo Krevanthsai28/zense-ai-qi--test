@@ -409,6 +409,7 @@ export class JiraClient {
     issueType?: string;
     labels?: string[];
     priority?: string;
+    parentKey?: string;
   }): Promise<{ key: string; id: string; self: string }> {
     // Convert description to ADF format - split by newlines and create proper paragraph/list structure
     const descriptionLines = payload.description.split("\n").filter(line => line.trim().length > 0);
@@ -485,6 +486,7 @@ export class JiraClient {
         issuetype: { name: payload.issueType ?? "Story" },
         ...(payload.labels && payload.labels.length > 0 ? { labels: payload.labels } : {}),
         ...(payload.priority ? { priority: { name: payload.priority } } : {}),
+        ...(payload.parentKey ? { parent: { key: payload.parentKey } } : {}),
       },
     };
 
@@ -571,6 +573,12 @@ export class JiraClient {
         }),
       }
     );
+  }
+
+  async deleteIssue(issueKey: string): Promise<void> {
+    await this.request<undefined>(`/rest/api/3/issue/${encodeURIComponent(issueKey)}`, {
+      method: "DELETE",
+    });
   }
 
   async getProjectIssueTypes(projectKey: string): Promise<string[]> {
