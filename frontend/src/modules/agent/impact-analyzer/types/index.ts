@@ -1,6 +1,7 @@
 // ─── Core Types ──────────────────────────────────────────────────────────
 
 export type AnalysisStatus = "idle" | "running" | "complete" | "error" | "cancelled";
+export type ImpactPriority = "Mandatory" | "High" | "Medium" | "Exclusions";
 
 // ─── Request/Response Types ──────────────────────────────────────────────────
 
@@ -30,6 +31,10 @@ export interface GraphTraceSegment {
   toLabel: string;
   toType: string;
   traversedForward: boolean;
+  score?: number;
+  confidence?: number;
+  hops?: number;
+  isInferred?: boolean;
 }
 
 // ─── Impacted Test Cases ─────────────────────────────────────────────────────
@@ -37,7 +42,7 @@ export interface GraphTraceSegment {
 export interface ImpactedTestCase {
   test_case_id: string;
   test_case_title: string;
-  priority: "P0" | "P1" | "P2" | "P3";
+  priority: ImpactPriority;
   impact_level: "High" | "Medium" | "Low";
   impact_reason: string;
   linked_requirement_id?: string;
@@ -54,6 +59,7 @@ export interface ImpactedTestCase {
   trace_summary?: string;
   source_project_id?: string;
   impact_score?: number;
+  priority_score?: number;
 }
 
 export interface ImpactedTestCaseWithExpanded extends ImpactedTestCase {
@@ -87,7 +93,7 @@ export interface GeneratedTestCase {
   test_case_title: string;
   description: string;
   acceptance_criteria: string[];
-  priority: "P0" | "P1" | "P2" | "P3";
+  priority: ImpactPriority;
   generated_by: string;
 }
 
@@ -95,7 +101,7 @@ export interface TestCaseTreeNode {
   id: string;
   title: string;
   type: "existing" | "generated";
-  priority: "P0" | "P1" | "P2" | "P3";
+  priority: ImpactPriority;
   children?: TestCaseTreeNode[];
   impactLevel?: "High" | "Medium" | "Low";
 }

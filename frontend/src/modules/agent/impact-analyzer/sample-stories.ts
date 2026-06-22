@@ -35,7 +35,7 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
     {
       test_case_id: "TC-AUTH-001",
       test_case_title: "Verify login with valid credentials",
-      priority: "P0",
+      priority: "Mandatory",
       impact_level: "High",
       impact_reason: "Authentication flow is directly modified by 2FA addition",
       linked_requirement_id: "REQ-AUTH-001",
@@ -48,7 +48,7 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
     {
       test_case_id: "TC-AUTH-002",
       test_case_title: "Verify login with invalid credentials fails",
-      priority: "P1",
+      priority: "High",
       impact_level: "High",
       impact_reason: "Error handling and security validation affected",
       linked_requirement_id: "REQ-AUTH-001",
@@ -61,7 +61,7 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
     {
       test_case_id: "TC-AUTH-003",
       test_case_title: "Verify 2FA code validation",
-      priority: "P0",
+      priority: "Mandatory",
       impact_level: "High",
       impact_reason: "New 2FA component requires comprehensive testing",
       linked_requirement_id: "REQ-AUTH-002",
@@ -73,7 +73,7 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
     {
       test_case_id: "TC-AUTH-004",
       test_case_title: "Verify 2FA code expiration",
-      priority: "P1",
+      priority: "High",
       impact_level: "Medium",
       impact_reason: "Time-based validation logic needs testing",
       linked_requirement_id: "REQ-AUTH-002",
@@ -85,7 +85,7 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
     {
       test_case_id: "TC-SESS-001",
       test_case_title: "Session management with 2FA",
-      priority: "P1",
+      priority: "High",
       impact_level: "Medium",
       impact_reason: "Session handling may interact with 2FA flow",
       linked_requirement_id: "REQ-SESSION-001",
@@ -142,7 +142,7 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
         "Then the user should receive 10 unique backup codes",
         "And each code can be used exactly once as 2FA authentication",
       ],
-      priority: "P1",
+      priority: "High",
       generated_by: "casegeni",
     },
     {
@@ -155,7 +155,7 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
         "Then both devices should recognize the 2FA setting",
         "And authentication should require 2FA on device B",
       ],
-      priority: "P2",
+      priority: "Medium",
       generated_by: "casegeni",
     },
     {
@@ -169,7 +169,7 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
         "Then 99% of requests should complete within 500ms",
         "And no token generation should exceed 1000ms",
       ],
-      priority: "P2",
+      priority: "Medium",
       generated_by: "casegeni",
     },
     {
@@ -182,7 +182,7 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
         "Then the request should be rejected with clear error message",
         "And the user should be allowed to retry",
       ],
-      priority: "P1",
+      priority: "High",
       generated_by: "casegeni",
     },
   ],

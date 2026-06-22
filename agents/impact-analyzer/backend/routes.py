@@ -39,7 +39,7 @@ class ImpactedTestCase(BaseModel):
     """A test case impacted by the change request."""
     test_case_id: str
     test_case_title: str
-    priority: str  # P0, P1, P2, P3
+    priority: str  # Mandatory, High, Medium, Exclusions
     impact_level: str  # High, Medium, Low
     impact_reason: str
     linked_requirement_id: Optional[str] = None
@@ -272,7 +272,7 @@ def _derive_impacted_test_cases(
     impacted_cases = list(by_key.values())
 
     # Sort by priority and impact level
-    priority_order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+    priority_order = {"Mandatory": 0, "High": 1, "Medium": 2, "Exclusions": 3}
     impact_order = {"High": 0, "Medium": 1, "Low": 2}
 
     impacted_cases.sort(
@@ -339,7 +339,7 @@ def _generate_summary_stats(
         coverage_gaps=coverage_gaps,
         optimization_opportunities=[
             "Consolidate duplicate impacted tests by scenario tag and expected outcome",
-            "Prioritize automation for P0/P1 impacted tests before broader regression",
+            "Prioritize automation for Mandatory and High impacted tests before broader regression",
             "Link generated tests back to affected requirements for traceability coverage",
         ],
     )
@@ -407,12 +407,12 @@ def _kb_search(query: str, project_id: str, limit: int = 12) -> List[dict[str, A
 def _infer_priority(text: str) -> str:
     t = text.lower()
     if any(k in t for k in ["critical", "auth", "payment", "security", "login", "p0"]):
-        return "P0"
+        return "Mandatory"
     if any(k in t for k in ["high", "session", "transaction", "p1"]):
-        return "P1"
+        return "High"
     if any(k in t for k in ["medium", "api", "integration", "p2"]):
-        return "P2"
-    return "P3"
+        return "Medium"
+    return "Exclusions"
 
 
 def _infer_impact(score: float) -> str:
@@ -519,9 +519,18 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
     title = tc.get("title") or tc.get("test_case_title") or tc.get("name") or f"Generated test case {idx}"
     tc_id = tc.get("test_id") or tc.get("id") or tc.get("test_case_id") or f"GEN-TC-{idx:03d}"
     objective = tc.get("objective") or tc.get("description") or "Generated from CaseGeni for impact coverage."
-    priority = str(tc.get("priority") or "P2").upper()
-    if priority not in {"P0", "P1", "P2", "P3"}:
-        priority = "P2"
+    raw_priority = str(tc.get("priority") or "Medium").strip()
+    normalized = raw_priority.lower()
+    if normalized in {"p0", "mandatory"}:
+        priority = "Mandatory"
+    elif normalized in {"p1", "high"}:
+        priority = "High"
+    elif normalized in {"p2", "medium"}:
+        priority = "Medium"
+    elif normalized in {"p3", "exclusions", "excluded"}:
+        priority = "Exclusions"
+    else:
+        priority = "Medium"
 
     ac: List[str] = []
     raw_steps = tc.get("steps")

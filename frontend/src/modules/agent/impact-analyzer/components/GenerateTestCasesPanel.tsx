@@ -13,10 +13,10 @@ interface GenerateTestCasesPanelProps {
 }
 
 const priorityColors: Record<string, string> = {
-  P0: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400",
-  P1: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400",
-  P2: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400",
-  P3: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400",
+  Mandatory: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400",
+  High: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400",
+  Medium: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400",
+  Exclusions: "bg-slate-100 text-slate-800 dark:bg-slate-900/30 dark:text-slate-300",
 };
 
 export function GenerateTestCasesPanel({ generatedTestCases }: GenerateTestCasesPanelProps) {

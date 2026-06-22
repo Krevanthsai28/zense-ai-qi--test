@@ -8,12 +8,19 @@ import type {
   CoverageGap,
   GraphTraceSegment,
   TraceNodeRef,
+  ImpactPriority,
+  GeneratedTestCase,
 } from "../types";
 
 const NON_PROJECT_PREFIX = "connector::";
 const DEFAULT_MAX_HOPS = 5;
 
-const PRIORITY_ORDER: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
+const PRIORITY_ORDER: Record<ImpactPriority, number> = {
+  Mandatory: 0,
+  High: 1,
+  Medium: 2,
+  Exclusions: 3,
+};
 const IMPACT_ORDER: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
 
 const ALLOWED_EDGE_RELATIONSHIPS = new Set<string>([
@@ -77,6 +84,7 @@ type GraphImpactCandidate = {
   testCaseTitle: string;
   sourceProjectId: string;
   hops: number;
+  matchConfidence: number;
   relationshipStrength: number;
   pathNodes: TraceNodeRef[];
   tracePath: GraphTraceSegment[];
@@ -89,6 +97,7 @@ type GraphImpactCandidate = {
   impactReason: string;
   impactLevel: ImpactedTestCase["impact_level"];
   priority: ImpactedTestCase["priority"];
+  priorityScore: number;
   coverageType: string;
 };
 
@@ -96,6 +105,11 @@ type NodeMatch = {
   nodeId: string;
   score: number;
   reason: string;
+};
+
+type PriorityComputation = {
+  priority: ImpactPriority;
+  score: number;
 };
 
 function normalizeToken(value: string): string {
@@ -467,6 +481,9 @@ function labelForTrace(node: GraphNode): string {
 
 function buildTraceData(graph: KnowledgeGraph, steps: PathStep[]): { pathNodes: TraceNodeRef[]; tracePath: GraphTraceSegment[] } {
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+  const edgeByKey = new Map(
+    graph.edges.map((edge) => [`${edge.source}|${edge.target}|${edge.relationship}`, edge]),
+  );
   const pathNodes: TraceNodeRef[] = [];
   const tracePath: GraphTraceSegment[] = [];
 
@@ -493,6 +510,10 @@ function buildTraceData(graph: KnowledgeGraph, steps: PathStep[]): { pathNodes: 
       toLabel: labelForTrace(toNode),
       toType: toNode.type,
       traversedForward: step.via.traversedForward,
+      score: edgeByKey.get(step.via.edgeKey)?.score,
+      confidence: edgeByKey.get(step.via.edgeKey)?.confidence,
+      hops: edgeByKey.get(step.via.edgeKey)?.hops,
+      isInferred: edgeByKey.get(step.via.edgeKey)?.isInferred,
     });
   }
 
@@ -536,14 +557,6 @@ function collectPathArtifacts(pathNodes: TraceNodeRef[]): {
   };
 }
 
-function inferPriority(text: string): ImpactedTestCase["priority"] {
-  const value = text.toLowerCase();
-  if (/(critical|auth|payment|security|login|p0)/.test(value)) return "P0";
-  if (/(high|session|transaction|p1)/.test(value)) return "P1";
-  if (/(medium|api|integration|p2)/.test(value)) return "P2";
-  return "P3";
-}
-
 function inferCoverageType(pathNodes: TraceNodeRef[], tracePath: GraphTraceSegment[]): string {
   const relationships = new Set(tracePath.map((segment) => segment.relationship));
   if (relationships.has("REVEALED_BY") || pathNodes.some((node) => node.type === "bug")) return "Bug Regression";
@@ -559,6 +572,13 @@ function inferImpactLevel(hops: number, pathNodes: TraceNodeRef[]): ImpactedTest
   const includesRule = pathNodes.some((node) => node.type === "business_rule");
   if (hops <= 2 || includesBug) return "High";
   if (hops <= 4 || includesRule) return "Medium";
+  return "Low";
+}
+
+function normalizeImpactLevel(value: string | null | undefined): ImpactedTestCase["impact_level"] {
+  const normalized = normalizeToken(value ?? "");
+  if (normalized === "high") return "High";
+  if (normalized === "medium" || normalized === "medum") return "Medium";
   return "Low";
 }
 
@@ -589,17 +609,161 @@ function traceStrengthForPath(pathNodes: TraceNodeRef[], tracePath: GraphTraceSe
   return Math.max(0.45, Math.min(1, strength));
 }
 
-function buildImpactReason(pathNodes: TraceNodeRef[], sourceProjectId: string): string {
-  const labels = pathNodes.map((node) => node.label);
-  return `Explicit graph trace in ${sourceProjectId}: ${labels.join(" → ")}`;
+function averageEdgeConfidence(tracePath: GraphTraceSegment[]): number {
+  const confidences = tracePath
+    .map((segment) => segment.confidence)
+    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+
+  if (confidences.length === 0) {
+    return tracePath.length === 0 ? 0.72 : 0.68;
+  }
+
+  return confidences.reduce((sum, value) => sum + value, 0) / confidences.length;
+}
+
+function countInferredEdges(tracePath: GraphTraceSegment[]): number {
+  return tracePath.filter((segment) => segment.isInferred).length;
+}
+
+function deriveTestCaseCriticality(
+  impactLevel: ImpactedTestCase["impact_level"],
+  pathNodes: TraceNodeRef[],
+  tracePath: GraphTraceSegment[],
+): number {
+  const relationships = new Set(tracePath.map((segment) => segment.relationship));
+  const includesRule = pathNodes.some((node) => node.type === "business_rule");
+  const includesBug = pathNodes.some((node) => node.type === "bug");
+  const includesCapability = pathNodes.some((node) => node.type === "business_capability");
+
+  let score = 0.35;
+  if (impactLevel === "High") score += 0.3;
+  else if (impactLevel === "Medium") score += 0.18;
+  if (includesRule) score += 0.16;
+  if (includesBug) score += 0.1;
+  if (includesCapability) score += 0.07;
+  if (relationships.has("PROVES_PROTECTION_OF")) score += 0.12;
+  if (relationships.has("VALIDATES")) score += 0.05;
+
+  return Math.max(0, Math.min(1, score));
+}
+
+function deriveDefectSignal(linkedDefectIds: string[], pathNodes: TraceNodeRef[]): number {
+  const explicitDefectCount = new Set(linkedDefectIds).size;
+  const pathBugCount = new Set(pathNodes.filter((node) => node.type === "bug").map((node) => node.label)).size;
+  const totalDefects = Math.max(explicitDefectCount, pathBugCount);
+
+  if (totalDefects <= 0) return 0;
+  if (totalDefects === 1) return 0.45;
+  if (totalDefects <= 3) return 0.72;
+  return 0.88;
+}
+
+function computePriorityFromGraphSignals(params: {
+  matchConfidence: number;
+  relationshipStrength: number;
+  pathNodes: TraceNodeRef[];
+  tracePath: GraphTraceSegment[];
+  impactLevel: ImpactedTestCase["impact_level"];
+  linkedDefectIds: string[];
+  hops: number;
+}): PriorityComputation {
+  const {
+    matchConfidence,
+    relationshipStrength,
+    pathNodes,
+    tracePath,
+    impactLevel,
+    linkedDefectIds,
+    hops,
+  } = params;
+
+  const averageConfidence = averageEdgeConfidence(tracePath);
+  const inferredEdges = countInferredEdges(tracePath);
+  const includesRule = pathNodes.some((node) => node.type === "business_rule");
+  const includesCapability = pathNodes.some((node) => node.type === "business_capability");
+  const coverageAlignment = includesRule && includesCapability ? 1 : includesRule ? 0.86 : includesCapability ? 0.7 : 0.35;
+  const defectSignal = deriveDefectSignal(linkedDefectIds, pathNodes);
+  const testCriticality = deriveTestCaseCriticality(impactLevel, pathNodes, tracePath);
+
+  const hopPenalty = Math.min(0.24, Math.max(0, hops - 1) * 0.04);
+  const inferredPenalty = Math.min(0.18, inferredEdges * 0.05 + (averageConfidence < 0.6 ? 0.05 : 0));
+
+  const rawScore =
+    matchConfidence * 0.3 +
+    relationshipStrength * 0.27 +
+    averageConfidence * 0.18 +
+    coverageAlignment * 0.13 +
+    defectSignal * 0.06 +
+    testCriticality * 0.06 -
+    hopPenalty -
+    inferredPenalty;
+
+  const score = Math.max(0, Math.min(1, Number(rawScore.toFixed(3))));
+
+  if (score >= 0.82) return { priority: "Mandatory", score };
+  if (score >= 0.64) return { priority: "High", score };
+  if (score >= 0.45) return { priority: "Medium", score };
+  return { priority: "Exclusions", score };
+}
+
+function normalizePriorityLabel(priority: string | null | undefined): ImpactPriority {
+  const normalized = normalizeToken(priority ?? "");
+  if (normalized === "mandatory" || normalized === "p0") return "Mandatory";
+  if (normalized === "high" || normalized === "p1") return "High";
+  if (normalized === "medium" || normalized === "p2") return "Medium";
+  return "Exclusions";
+}
+
+function normalizeGeneratedTestPriorities(testCases: GeneratedTestCase[] | undefined): GeneratedTestCase[] | undefined {
+  if (!testCases) return undefined;
+  return testCases.map((testCase) => ({
+    ...testCase,
+    priority: normalizePriorityLabel(testCase.priority),
+  }));
+}
+
+function buildImpactReason(
+  pathNodes: TraceNodeRef[],
+  tracePath: GraphTraceSegment[],
+  sourceProjectId: string,
+  impactLevel: ImpactedTestCase["impact_level"],
+): string {
+  const relationships = new Set(tracePath.map((segment) => segment.relationship));
+  const includesBug = pathNodes.some((node) => node.type === "bug");
+  const includesRule = pathNodes.some((node) => node.type === "business_rule");
+  const includesAc = pathNodes.some((node) => node.type === "acceptance_criteria");
+  const includesCapability = pathNodes.some((node) => node.type === "business_capability");
+
+  if (impactLevel === "High") {
+    if (includesBug) {
+      return `High impact: your change touches an area where defects were already observed, so this regression test is critical.`;
+    }
+    if (relationships.has("PROVES_PROTECTION_OF") || includesRule) {
+      return `High impact: this test directly protects business rules affected by your change.`;
+    }
+    return `High impact: this test is directly connected to the changed flow and should run in the first regression batch.`;
+  }
+
+  if (impactLevel === "Medium") {
+    if (includesAc) {
+      return `Medium impact: this test validates acceptance criteria linked to the changed story and may be indirectly affected.`;
+    }
+    if (includesCapability) {
+      return `Medium impact: this test covers related business capabilities connected to your change.`;
+    }
+    return `Medium impact: this test is connected through nearby functional links and is recommended for regression.`;
+  }
+
+  return `Low impact: this test is linked through longer trace paths in ${sourceProjectId}, so run it after high and medium priorities.`;
 }
 
 function toImpactedTestCase(candidate: GraphImpactCandidate): ImpactedTestCase {
+  const normalizedImpactLevel = normalizeImpactLevel(candidate.impactLevel);
   return {
     test_case_id: candidate.testCaseId,
     test_case_title: candidate.testCaseTitle,
     priority: candidate.priority,
-    impact_level: candidate.impactLevel,
+    impact_level: normalizedImpactLevel,
     impact_reason: candidate.impactReason,
     linked_user_story_ids: candidate.linkedUserStoryIds,
     linked_business_capabilities: candidate.linkedBusinessCapabilities,
@@ -613,12 +777,13 @@ function toImpactedTestCase(candidate: GraphImpactCandidate): ImpactedTestCase {
     trace_summary: candidate.pathNodes.map((node) => node.label).join(" → "),
     source_project_id: candidate.sourceProjectId,
     impact_score: Math.max(0.35, Number((candidate.relationshipStrength - candidate.hops * 0.06).toFixed(2))),
+    priority_score: candidate.priorityScore,
   };
 }
 
 function betterCandidate(left: GraphImpactCandidate, right: GraphImpactCandidate): GraphImpactCandidate {
-  const leftScore = left.relationshipStrength - left.hops * 0.06;
-  const rightScore = right.relationshipStrength - right.hops * 0.06;
+  const leftScore = left.priorityScore;
+  const rightScore = right.priorityScore;
   if (rightScore > leftScore) return right;
   if (rightScore < leftScore) return left;
   if (right.hops < left.hops) return right;
@@ -631,6 +796,8 @@ function sortImpactedTests(testCases: ImpactedTestCase[]): ImpactedTestCase[] {
     if (priorityDiff !== 0) return priorityDiff;
     const impactDiff = (IMPACT_ORDER[left.impact_level] ?? 999) - (IMPACT_ORDER[right.impact_level] ?? 999);
     if (impactDiff !== 0) return impactDiff;
+    const priorityScoreDiff = (right.priority_score ?? 0) - (left.priority_score ?? 0);
+    if (priorityScoreDiff !== 0) return priorityScoreDiff;
     return (right.impact_score ?? 0) - (left.impact_score ?? 0);
   });
 }
@@ -714,8 +881,18 @@ async function computeGraphCandidatesForProject(
       const impactLevel = inferImpactLevel(path.hops, pathNodes);
       const testCaseId = Array.from(canonicalIdsForNode(testNode))[0] ?? testNode.label;
       const testCaseTitle = testNode.label;
-      const priority = inferPriority(`${testCaseTitle} ${artifacts.linkedBusinessRules.join(" ")} ${artifacts.linkedDefectIds.join(" ")}`);
       const relationshipStrength = traceStrengthForPath(pathNodes, tracePath);
+      const normalizedImpactLevel = normalizeImpactLevel(impactLevel);
+      const matchConfidence = Math.max(0.35, Math.min(1, seed.score / 100));
+      const priorityComputation = computePriorityFromGraphSignals({
+        matchConfidence,
+        relationshipStrength,
+        pathNodes,
+        tracePath,
+        impactLevel: normalizedImpactLevel,
+        linkedDefectIds: artifacts.linkedDefectIds,
+        hops: path.hops,
+      });
 
       const candidate: GraphImpactCandidate = {
         testCaseId,
@@ -723,6 +900,7 @@ async function computeGraphCandidatesForProject(
         testCaseTitle,
         sourceProjectId: projectId,
         hops: path.hops,
+        matchConfidence,
         relationshipStrength,
         pathNodes,
         tracePath,
@@ -732,9 +910,10 @@ async function computeGraphCandidatesForProject(
         linkedAcceptanceCriteriaIds: artifacts.linkedAcceptanceCriteriaIds,
         linkedDefectIds: artifacts.linkedDefectIds,
         linkedSystemOperationIds: artifacts.linkedSystemOperationIds,
-        impactReason: buildImpactReason(pathNodes, projectId),
-        impactLevel,
-        priority,
+        impactReason: buildImpactReason(pathNodes, tracePath, projectId, normalizedImpactLevel),
+        impactLevel: normalizedImpactLevel,
+        priority: priorityComputation.priority,
+        priorityScore: priorityComputation.score,
         coverageType,
       };
 
@@ -792,7 +971,9 @@ export async function enrichAnalysisWithGraphImpact(
     change_request: changeRequest,
     impacted_test_cases: impactedTestCases,
     summary_stats: generateSummaryStats(impactedTestCases),
-    generated_test_cases: impactedTestCases.length > 0 ? baseResult.generated_test_cases : undefined,
+    generated_test_cases: impactedTestCases.length > 0
+      ? normalizeGeneratedTestPriorities(baseResult.generated_test_cases)
+      : undefined,
     timestamp: baseResult.timestamp ?? new Date().toISOString(),
   };
 }
