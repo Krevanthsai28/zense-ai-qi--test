@@ -93,7 +93,9 @@ _ACTOR_RE = re.compile(
     r"\b(originator|originating\s+bank|ODFI|beneficiary|beneficiary\s+bank"
     r"|RDFI|acquirer|acquiring\s+bank|issuer|issuing\s+bank|clearing\s+house"
     r"|settlement\s+bank|central\s+bank|federal\s+reserve|SARB|PASA|FedNow"
-    r"|PayShap|scheme|participant|debtor|creditor|customer|merchant)\b",
+    r"|PayShap|scheme|participant|debtor\s+bank|debtor|creditor\s+bank|creditor"
+    r"|customer|merchant|payee|payer|AEDO|DebiCheck\s+Hub|collection\s+bank"
+    r"|service\s+provider|sponsor\s+bank|regulated\s+entity)\b",
     re.IGNORECASE,
 )
 _RULE_RE = re.compile(
@@ -104,7 +106,8 @@ _RULE_RE = re.compile(
 _STATE_RE = re.compile(
     r"\b(initiated|pending|submitted|accepted|rejected|cleared|settled"
     r"|returned|reversed|failed|cancelled|expired|authenticated"
-    r"|authorised|authorized|completed|disputed|refunded)\b",
+    r"|authorised|authorized|completed|disputed|refunded|suspended"
+    r"|active|inactive|registered|deregistered|amended|declined|blocked)\b",
     re.IGNORECASE,
 )
 _EXCEPTION_RE = re.compile(
@@ -353,13 +356,15 @@ class PaymentsFlowExtractor:
     # ── Field helpers ──────────────────────────────────────────────
 
     def _extract_flow_name(self, text: str) -> str:
-        """Take the first heading or first substantive line."""
+        """Take the first heading or first substantive line, stripping PPTX markers."""
         for line in text.splitlines():
             line = line.strip().lstrip("#").strip()
             if len(line) > 3:
                 # Strip slide markers like "--- Slide 3 ---"
                 line = re.sub(r"^---\s*Slide\s+\d+\s*---\s*", "", line)
-                if line:
+                # Strip PPTX extraction prefixes like "Title: " and "Content:"
+                line = re.sub(r"^(?:Title|Content|Notes):\s*", "", line)
+                if line and not re.match(r"^---", line):
                     return line[:120]
         return "Unnamed Flow"
 
@@ -369,11 +374,20 @@ class PaymentsFlowExtractor:
                 return cat
         return "supporting_rule"
 
+    # Patterns to exclude from business rules (noise)
+    _RULE_NOISE_RE = re.compile(
+        r"(?:^Title:|^Content:|^Notes:|^---\s*Slide|^ISO20022|^SWIFT Standards"
+        r"|^US Clearing|^UK Clearing|^South Africa|^ROA"
+        r"|start again\.?$|^-+$)",
+        re.IGNORECASE,
+    )
+
     def _extract_rules(self, text: str) -> List[str]:
         rules: List[str] = []
         for m in _RULE_RE.finditer(text):
             rule = (m.group(1) or m.group(2) or "").strip()
-            if rule and len(rule) > 8:
+            # Filter: must be substantive (>15 chars) and not noise
+            if rule and len(rule) > 15 and not self._RULE_NOISE_RE.search(rule):
                 rules.append(rule)
         return self._dedupe(rules)[:20]
 
