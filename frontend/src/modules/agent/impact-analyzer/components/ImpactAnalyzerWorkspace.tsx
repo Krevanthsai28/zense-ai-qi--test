@@ -1,0 +1,434 @@
+"use client";
+
+import { useState, useEffect, useRef } from "react";
+import { Card } from "@/components/ui/card";
+import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useImpactAnalyzer } from "../hooks/use-impact-analyzer";
+import { InputPanel } from "./InputPanel";
+import { ImpactedTestCasesPanel } from "./ImpactedTestCasesPanel";
+import { SummaryPanel } from "./SummaryPanel";
+import { GenerateTestCasesPanel } from "./GenerateTestCasesPanel";
+import { TestCaseTreePanel } from "./TestCaseTreePanel";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { cn } from "@/lib/utils";
+import type { AnalysisResult } from "../types";
+import type { SelectedConnectorInfo } from "@/components/knowledge";
+import { fetchKBProjects } from "../services/impact-analyzer.service";
+
+export function ImpactAnalyzerWorkspace() {
+  const { status, progress, result, error, analyze, cancel, reset } = useImpactAnalyzer();
+  const [activeTab, setActiveTab] = useState("impacted");
+  const [previousResultsVisible, setPreviousResultsVisible] = useState(false);
+  const [savedResults, setSavedResults] = useState<AnalysisResult | null>(null);
+  
+  // Knowledge Base configuration
+  const [config, setConfig] = useState<any>({
+    kb_project_ids: ["global"],
+    kb_enabled: true,
+  });
+  const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
+  const knowledgeRef = useRef<HTMLDivElement>(null);
+
+  // Load results from sessionStorage on mount
+  useEffect(() => {
+    const stored = sessionStorage.getItem("impact_analyzer_result");
+    if (stored) {
+      try {
+        setSavedResults(JSON.parse(stored));
+      } catch (e) {
+        console.error("Failed to parse stored results:", e);
+      }
+    }
+  }, []);
+
+  // Save results to sessionStorage when they change
+  useEffect(() => {
+    if (result) {
+      sessionStorage.setItem("impact_analyzer_result", JSON.stringify(result));
+      setSavedResults(result);
+    }
+  }, [result]);
+
+  const displayResult = result || savedResults;
+  const isAnalyzing = status === "running";
+  const isComplete = status === "complete";
+  const hasError = status === "error";
+
+  console.log('[ImpactAnalyzerWorkspace] Render state:', {
+    status,
+    isAnalyzing,
+    isComplete,
+    hasError,
+    hasResult: !!displayResult,
+  });
+
+  const handleAnalyze = (changeRequest: string) => {
+    setPreviousResultsVisible(false);
+    setActiveTab("impacted");
+    analyze(changeRequest, config);
+  };
+
+  const handleReset = () => {
+    reset();
+    setPreviousResultsVisible(false);
+    setSavedResults(null);
+    sessionStorage.removeItem("impact_analyzer_result");
+  };
+
+  // Show input panel + analysis or previous results
+  if (!isComplete && !displayResult) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <h1 className="text-3xl font-bold mb-2">Change Impact Analyzer</h1>
+            <p className="text-muted-foreground">
+              Analyze how a change request impacts existing test cases, identify coverage gaps, and
+              generate new test cases automatically.
+            </p>
+          </div>
+
+          {/* Knowledge Settings Button */}
+          <div className="relative" ref={knowledgeRef}>
+            <Button
+              variant={showKnowledgePanel ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowKnowledgePanel(!showKnowledgePanel)}
+              className={cn(
+                "gap-1.5 group/kb",
+                config.kb_project_ids && config.kb_project_ids.length > 0 && "border-purple-500/50 hover:border-purple-400"
+              )}
+            >
+              <Brain className={cn(
+                "w-3.5 h-3.5 transition-colors",
+                showKnowledgePanel
+                  ? "text-purple-300"
+                  : config.kb_project_ids && config.kb_project_ids.length > 0
+                    ? "text-purple-500 group-hover/kb:text-purple-300"
+                    : "text-muted-foreground group-hover/kb:text-foreground"
+              )} />
+              <span className="hidden sm:inline">Knowledge</span>
+              {config.kb_project_ids && config.kb_project_ids.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.5 text-xs bg-purple-500 group-hover/kb:bg-purple-400 text-white rounded-full transition-colors">
+                  {config.kb_project_ids.length}
+                </span>
+              )}
+              <ChevronDown className={cn("w-3 h-3 transition-transform", showKnowledgePanel && "rotate-180")} />
+            </Button>
+
+            {/* Knowledge Settings Popover */}
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
+              </div>
+              <KnowledgeBaseMultiSelect
+                selectedIds={config.kb_project_ids || []}
+                onChange={(ids) => {
+                  setConfig((prev: any) => ({
+                    ...prev,
+                    kb_project_ids: ids,
+                    kb_enabled: ids.length > 0,
+                  }));
+                }}
+                onConnectorsChange={(connectors: SelectedConnectorInfo[]) => {
+                  console.log('[ImpactAnalyzer] KB connectors selected:', connectors.map(c => c.name));
+                }}
+                disabled={status === "running"}
+                fetchProjects={fetchKBProjects}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment impact analysis and test generation with domain context.
+              </p>
+            </KnowledgePopover>
+          </div>
+        </div>
+
+        <InputPanel
+          onAnalyze={handleAnalyze}
+          disabled={isAnalyzing}
+          isLoading={isAnalyzing}
+          error={error}
+        />
+
+        {isAnalyzing && (
+          <Card className="p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="space-y-2 flex-1">
+                <h3 className="font-semibold text-foreground">Analyzing Impact...</h3>
+                <p className="text-sm text-muted-foreground capitalize">{progress.stage}</p>
+              </div>
+              <Loader2 className="w-6 h-6 animate-spin text-primary" />
+            </div>
+
+            {/* Progress Bar */}
+            <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
+              <div
+                className="bg-primary h-full transition-all duration-300 ease-out"
+                style={{ width: `${progress.percent}%` }}
+              />
+            </div>
+
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>{progress.percent}% complete</span>
+              <Button size="sm" variant="destructive" onClick={cancel}>
+                Cancel
+              </Button>
+            </div>
+          </Card>
+        )}
+      </div>
+    );
+  }
+
+  // Show results with tabs
+  if (isComplete && displayResult) {
+    return (
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex items-start justify-between">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={handleReset}
+                className="gap-2"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                New Analysis
+              </Button>
+            </div>
+            <h1 className="text-3xl font-bold">Impact Analysis Results</h1>
+            <p className="text-muted-foreground text-sm">
+              {displayResult.change_request}
+            </p>
+          </div>
+          <div className="text-right text-xs text-muted-foreground">
+            <p>Analysis ID: {displayResult.analysis_id}</p>
+            {displayResult.timestamp && (
+              <p>
+                {new Date(displayResult.timestamp).toLocaleString()}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <TabsList className="grid w-full grid-cols-4">
+            <TabsTrigger value="impacted">
+              Impacted Tests
+              {displayResult.impacted_test_cases && (
+                <span className="ml-2 text-xs bg-primary/10 px-2 py-0.5 rounded">
+                  {displayResult.impacted_test_cases.length}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="summary">Summary</TabsTrigger>
+            <TabsTrigger value="generate">Generate Tests</TabsTrigger>
+            <TabsTrigger value="tree">Tree View</TabsTrigger>
+          </TabsList>
+
+          {/* Tab 1: Impacted Test Cases */}
+          <TabsContent value="impacted" className="space-y-4 mt-6">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-semibold">Test Cases Impacted by Change</h2>
+                <Button size="sm" variant="outline" onClick={() => window.print()}>
+                  Print / Export
+                </Button>
+              </div>
+              {displayResult.impacted_test_cases ? (
+                <ImpactedTestCasesPanel testCases={displayResult.impacted_test_cases} />
+              ) : (
+                <Card className="p-6 text-center text-muted-foreground">
+                  No impacted test cases found.
+                </Card>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Tab 2: Summary & Statistics */}
+          <TabsContent value="summary" className="space-y-4 mt-6">
+            <div className="space-y-4">
+              <h2 className="text-xl font-semibold">Analysis Summary & Statistics</h2>
+              {displayResult.summary_stats ? (
+                <SummaryPanel stats={displayResult.summary_stats} />
+              ) : (
+                <Card className="p-6 text-center text-muted-foreground">
+                  No summary data available.
+                </Card>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Tab 3: Generate New Test Cases */}
+          <TabsContent value="generate" className="space-y-4 mt-6">
+            <div className="space-y-4">
+              <h2 className="text-xl font-semibold">Generated Test Cases for Coverage Gaps</h2>
+              {displayResult.generated_test_cases ? (
+                <GenerateTestCasesPanel generatedTestCases={displayResult.generated_test_cases} />
+              ) : (
+                <Card className="p-6 text-center text-muted-foreground">
+                  No new test cases were generated.
+                </Card>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Tab 4: Test Case Tree View */}
+          <TabsContent value="tree" className="space-y-4 mt-6">
+            <div className="space-y-4">
+              <h2 className="text-xl font-semibold">Test Case Coverage Map</h2>
+              {displayResult.impacted_test_cases || displayResult.generated_test_cases ? (
+                <TestCaseTreePanel
+                  existingTestCases={displayResult.impacted_test_cases || []}
+                  generatedTestCases={displayResult.generated_test_cases || []}
+                />
+              ) : (
+                <Card className="p-6 text-center text-muted-foreground">
+                  No test cases available for tree view.
+                </Card>
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
+      </div>
+    );
+  }
+
+  // Show error state
+  if (hasError) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-3xl font-bold">Analysis Error</h1>
+        <Card className="p-6 border-red-200 bg-red-50 dark:bg-red-900/10">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-6 h-6 text-red-600 flex-shrink-0 mt-0.5" />
+            <div className="space-y-3 flex-1">
+              <p className="font-semibold text-red-900 dark:text-red-100">{error}</p>
+              <Button onClick={handleReset} variant="outline">
+                Try Again
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  // Fallback - should never reach here, but render the input panel as a safe default
+  return (
+    <div className="space-y-6">
+      <div className="flex items-start justify-between gap-4">
+        <div className="max-w-3xl">
+          <h1 className="text-3xl font-bold mb-2">Change Impact Analyzer</h1>
+          <p className="text-muted-foreground">
+            Analyze how a change request impacts existing test cases, identify coverage gaps, and
+            generate new test cases automatically.
+          </p>
+        </div>
+
+        {/* Knowledge Settings Button */}
+        <div className="relative" ref={knowledgeRef}>
+          <Button
+            variant={showKnowledgePanel ? "secondary" : "outline"}
+            size="sm"
+            onClick={() => setShowKnowledgePanel(!showKnowledgePanel)}
+            className={cn(
+              "gap-1.5 group/kb",
+              config.kb_project_ids && config.kb_project_ids.length > 0 && "border-purple-500/50 hover:border-purple-400"
+            )}
+          >
+            <Brain className={cn(
+              "w-3.5 h-3.5 transition-colors",
+              showKnowledgePanel
+                ? "text-purple-300"
+                : config.kb_project_ids && config.kb_project_ids.length > 0
+                  ? "text-purple-500 group-hover/kb:text-purple-300"
+                  : "text-muted-foreground group-hover/kb:text-foreground"
+            )} />
+            <span className="hidden sm:inline">Knowledge</span>
+            {config.kb_project_ids && config.kb_project_ids.length > 0 && (
+              <span className="ml-1 px-1.5 py-0.5 text-xs bg-purple-500 group-hover/kb:bg-purple-400 text-white rounded-full transition-colors">
+                {config.kb_project_ids.length}
+              </span>
+            )}
+            <ChevronDown className={cn("w-3 h-3 transition-transform", showKnowledgePanel && "rotate-180")} />
+          </Button>
+
+          {/* Knowledge Settings Popover */}
+          <KnowledgePopover
+            open={showKnowledgePanel}
+            onClose={() => setShowKnowledgePanel(false)}
+            anchorRef={knowledgeRef}
+          >
+            <div className="flex items-center gap-2 pb-2 border-b border-border">
+              <Brain className="w-4 h-4 text-purple-500" />
+              <span className="text-sm font-medium">Knowledge Settings</span>
+            </div>
+            <KnowledgeBaseMultiSelect
+              selectedIds={config.kb_project_ids || []}
+              onChange={(ids) => {
+                setConfig((prev: any) => ({
+                  ...prev,
+                  kb_project_ids: ids,
+                  kb_enabled: ids.length > 0,
+                }));
+              }}
+              onConnectorsChange={(connectors: SelectedConnectorInfo[]) => {
+                console.log('[ImpactAnalyzer] KB connectors selected:', connectors.map(c => c.name));
+              }}
+              disabled={status === "running"}
+              fetchProjects={fetchKBProjects}
+            />
+            <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+              Select knowledge bases to augment impact analysis and test generation with domain context.
+            </p>
+          </KnowledgePopover>
+        </div>
+      </div>
+
+      <InputPanel
+        onAnalyze={handleAnalyze}
+        disabled={isAnalyzing}
+        isLoading={isAnalyzing}
+        error={error}
+      />
+
+      {isAnalyzing && (
+        <Card className="p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="space-y-2 flex-1">
+              <h3 className="font-semibold text-foreground">Analyzing Impact...</h3>
+              <p className="text-sm text-muted-foreground capitalize">{progress.stage}</p>
+            </div>
+            <Loader2 className="w-6 h-6 animate-spin text-primary" />
+          </div>
+
+          {/* Progress Bar */}
+          <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
+            <div
+              className="bg-primary h-full transition-all duration-300 ease-out"
+              style={{ width: `${progress.percent}%` }}
+            />
+          </div>
+
+          <div className="flex justify-between text-xs text-muted-foreground">
+            <span>{progress.percent}% complete</span>
+            <Button size="sm" variant="destructive" onClick={cancel}>
+              Cancel
+            </Button>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}

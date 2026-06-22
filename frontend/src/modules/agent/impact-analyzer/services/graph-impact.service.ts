@@ -1,0 +1,798 @@
+import { getCurrentProjectId } from "@/lib/agentClient";
+import { getKnowledgeGraph } from "@/app/(dashboard)/knowledge/api";
+import type { GraphEdge, GraphNode, KnowledgeGraph } from "@/app/(dashboard)/knowledge/types";
+import type {
+  AnalysisResult,
+  ImpactedTestCase,
+  SummaryStats,
+  CoverageGap,
+  GraphTraceSegment,
+  TraceNodeRef,
+} from "../types";
+
+const NON_PROJECT_PREFIX = "connector::";
+const DEFAULT_MAX_HOPS = 5;
+
+const PRIORITY_ORDER: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
+const IMPACT_ORDER: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
+
+const ALLOWED_EDGE_RELATIONSHIPS = new Set<string>([
+  "HAS_AC",
+  "IMPLEMENTS",
+  "CONSTRAINED_BY",
+  "BINDS_TO",
+  "TRIGGERS",
+  "TESTS",
+  "VALIDATES",
+  "PROVES_PROTECTION_OF",
+  "TESTS_OPERATION",
+  "FOUND_IN",
+  "VIOLATES",
+  "BROKE",
+  "REVEALED_BY",
+]);
+
+const ELIGIBLE_SEED_TYPES = new Set<GraphNode["type"]>([
+  "user_story",
+  "business_capability",
+  "business_rule",
+  "acceptance_criteria",
+  "bug",
+  "system_operation",
+  "test_case",
+]);
+
+const ELIGIBLE_PATH_TYPES = new Set<GraphNode["type"]>([
+  "user_story",
+  "business_capability",
+  "business_rule",
+  "acceptance_criteria",
+  "bug",
+  "system_operation",
+  "test_case",
+  "entity",
+  "state",
+  "business_process",
+  "role",
+  "configuration",
+  "api",
+]);
+
+type CanonicalType = "user_story" | "acceptance_criteria" | "business_rule" | "test_case" | "bug";
+
+type PathStep = {
+  nodeId: string;
+  via?: {
+    edgeKey: string;
+    relationship: string;
+    fromNodeId: string;
+    toNodeId: string;
+    traversedForward: boolean;
+  };
+};
+
+type GraphImpactCandidate = {
+  testCaseId: string;
+  testCaseNodeId: string;
+  testCaseTitle: string;
+  sourceProjectId: string;
+  hops: number;
+  relationshipStrength: number;
+  pathNodes: TraceNodeRef[];
+  tracePath: GraphTraceSegment[];
+  linkedUserStoryIds: string[];
+  linkedBusinessCapabilities: string[];
+  linkedBusinessRules: string[];
+  linkedAcceptanceCriteriaIds: string[];
+  linkedDefectIds: string[];
+  linkedSystemOperationIds: string[];
+  impactReason: string;
+  impactLevel: ImpactedTestCase["impact_level"];
+  priority: ImpactedTestCase["priority"];
+  coverageType: string;
+};
+
+type NodeMatch = {
+  nodeId: string;
+  score: number;
+  reason: string;
+};
+
+function normalizeToken(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function normalizeCompact(value: string): string {
+  return normalizeToken(value).replace(/\s+/g, "");
+}
+
+function normalizeBusinessCapabilityToken(value: string): string {
+  return normalizeToken(value)
+    .replace(/\b(business|capability|capabilities|module|modules|feature|features|system|platform|application|workflow|journey|process|management)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function businessCapabilityTokenSet(value: string): Set<string> {
+  return new Set(
+    normalizeBusinessCapabilityToken(value)
+      .split(/\s+/)
+      .map((token) => token.trim())
+      .filter((token) => token.length > 1),
+  );
+}
+
+function jaccardSimilarity(left: Set<string>, right: Set<string>): number {
+  if (left.size === 0 || right.size === 0) return 0;
+  let intersection = 0;
+  left.forEach((token) => {
+    if (right.has(token)) intersection += 1;
+  });
+  const union = left.size + right.size - intersection;
+  return union > 0 ? intersection / union : 0;
+}
+
+function hasBusinessCapabilityTokenMatch(left: string, right: string): boolean {
+  if (!left || !right) return false;
+  if (left === right) return true;
+  if (left.length >= 5 && right.length >= 5) {
+    return left.startsWith(right.slice(0, 5)) || right.startsWith(left.slice(0, 5));
+  }
+  return false;
+}
+
+function businessCapabilitySemanticSimilarity(reference: string, candidateLabel: string): number {
+  const referenceTokens = Array.from(businessCapabilityTokenSet(reference));
+  const candidateTokens = Array.from(businessCapabilityTokenSet(candidateLabel));
+  if (referenceTokens.length === 0 || candidateTokens.length === 0) return 0;
+
+  let overlap = 0;
+  const usedCandidateTokenIndexes = new Set<number>();
+
+  for (const referenceToken of referenceTokens) {
+    for (let index = 0; index < candidateTokens.length; index += 1) {
+      if (usedCandidateTokenIndexes.has(index)) continue;
+      if (!hasBusinessCapabilityTokenMatch(referenceToken, candidateTokens[index])) continue;
+      usedCandidateTokenIndexes.add(index);
+      overlap += 1;
+      break;
+    }
+  }
+
+  return overlap / Math.max(referenceTokens.length, candidateTokens.length);
+}
+
+function areBusinessCapabilityLabelsEquivalent(leftLabel: string, rightLabel: string): boolean {
+  const left = normalizeToken(leftLabel);
+  const right = normalizeToken(rightLabel);
+  if (!left || !right) return false;
+  if (left === right) return true;
+
+  const leftCompact = normalizeCompact(left);
+  const rightCompact = normalizeCompact(right);
+  if (!leftCompact || !rightCompact) return false;
+  if (leftCompact.includes(rightCompact) || rightCompact.includes(leftCompact)) return true;
+
+  const leftTokens = businessCapabilityTokenSet(left);
+  const rightTokens = businessCapabilityTokenSet(right);
+  return jaccardSimilarity(leftTokens, rightTokens) >= 0.8;
+}
+
+function extractBusinessCapabilityHints(changeRequest: string): string[] {
+  const hints: string[] = [];
+  const addHint = (value: string | null | undefined): void => {
+    if (!value) return;
+    const cleaned = normalizeToken(value);
+    if (!cleaned || cleaned.length < 8) return;
+    hints.push(cleaned);
+  };
+
+  const explicitPatterns = [
+    /\bbusiness\s+capability\s*[:\-]\s*([^\n.;]{4,220})/gi,
+    /\bcapability\s*[:\-]\s*([^\n.;]{4,220})/gi,
+  ];
+
+  for (const pattern of explicitPatterns) {
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(changeRequest)) !== null) {
+      addHint(match[1]);
+    }
+  }
+
+  const userStoryIntent = /\bi\s+want\s+(?:to\s+)?([^\n.;]{6,220})/gi;
+  let storyIntentMatch: RegExpExecArray | null;
+  while ((storyIntentMatch = userStoryIntent.exec(changeRequest)) !== null) {
+    addHint(storyIntentMatch[1]);
+  }
+
+  addHint(changeRequest);
+
+  const deduped = new Map<string, string>();
+  for (const hint of hints) {
+    const compact = normalizeCompact(hint);
+    if (!compact || deduped.has(compact)) continue;
+    deduped.set(compact, hint);
+  }
+
+  return Array.from(deduped.values()).slice(0, 10);
+}
+
+function slugTail(value: string): string {
+  return value.includes(":") ? value.split(":").slice(1).join(":") : value;
+}
+
+function extractCanonicalEntityIds(value: string, type: Exclude<CanonicalType, "bug">): Set<string> {
+  const refs = new Set<string>();
+  const normalizeDigits = (raw: string): string => {
+    const normalized = String(parseInt(raw, 10));
+    return Number.isNaN(Number(normalized)) ? raw : normalized;
+  };
+  const pushMatches = (regex: RegExp, prefix: string) => {
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(value)) !== null) {
+      const digits = match[1];
+      if (!digits) continue;
+      refs.add(`${prefix}-${normalizeDigits(digits)}`);
+    }
+  };
+
+  if (type === "user_story") {
+    pushMatches(/\b(?:US|STORY)[-_\s]?(\d{1,8})\b/gi, "US");
+  } else if (type === "acceptance_criteria") {
+    pushMatches(/\b(?:AC|ACCEPTANCE(?:[_\s-]?CRITERIA|[_\s-]?CRITERION)?)[-_\s]?(\d{1,8})\b/gi, "AC");
+  } else if (type === "business_rule") {
+    pushMatches(/\b(?:BR|RULE)[-_\s]?(\d{1,8})\b/gi, "BR");
+  } else if (type === "test_case") {
+    pushMatches(/\b(?:TC|TEST(?:[_\s-]?CASE)?)[-_\s]?(\d{1,10})\b/gi, "TC");
+  }
+
+  return refs;
+}
+
+function extractCanonicalDefectId(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const match = value.match(/\b(?:DF|BUG|DEFECT|ISSUE)[-_\s]?(\d{1,10})\b/i);
+  if (!match?.[1]) return null;
+  const digits = String(parseInt(match[1], 10));
+  if (!digits || Number.isNaN(Number(digits))) return null;
+  return `DF-${digits}`;
+}
+
+function canonicalIdsForNode(node: GraphNode): Set<string> {
+  const ids = new Set<string>();
+  if (node.type === "user_story" || node.type === "acceptance_criteria" || node.type === "business_rule" || node.type === "test_case") {
+    extractCanonicalEntityIds(node.label, node.type).forEach((id) => ids.add(id));
+    extractCanonicalEntityIds(node.id, node.type).forEach((id) => ids.add(id));
+    extractCanonicalEntityIds(slugTail(node.id), node.type).forEach((id) => ids.add(id));
+  }
+  if (node.type === "bug") {
+    const defectId = extractCanonicalDefectId(node.label) ?? extractCanonicalDefectId(node.id) ?? extractCanonicalDefectId(slugTail(node.id));
+    if (defectId) ids.add(defectId);
+  }
+  return ids;
+}
+
+function canonicalIdsFromRequest(changeRequest: string): Record<CanonicalType, Set<string>> {
+  return {
+    user_story: extractCanonicalEntityIds(changeRequest, "user_story"),
+    acceptance_criteria: extractCanonicalEntityIds(changeRequest, "acceptance_criteria"),
+    business_rule: extractCanonicalEntityIds(changeRequest, "business_rule"),
+    test_case: extractCanonicalEntityIds(changeRequest, "test_case"),
+    bug: (() => {
+      const ids = new Set<string>();
+      const bugId = extractCanonicalDefectId(changeRequest);
+      if (bugId) ids.add(bugId);
+      return ids;
+    })(),
+  };
+}
+
+function isAllowedEdge(edge: GraphEdge, nodeById: Map<string, GraphNode>): boolean {
+  if (ALLOWED_EDGE_RELATIONSHIPS.has(edge.relationship)) {
+    return true;
+  }
+
+  const sourceType = nodeById.get(edge.source)?.type;
+  const targetType = nodeById.get(edge.target)?.type;
+  return Boolean(
+    sourceType &&
+      targetType &&
+      sourceType === targetType &&
+      (sourceType === "business_capability" || sourceType === "business_rule"),
+  );
+}
+
+function buildAdjacency(graph: KnowledgeGraph): {
+  nodeById: Map<string, GraphNode>;
+  adjacency: Map<string, Array<NonNullable<PathStep["via"]>>>;
+} {
+  const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+  const adjacency = new Map<string, Array<NonNullable<PathStep["via"]>>>();
+
+  for (const edge of graph.edges) {
+    const sourceNode = nodeById.get(edge.source);
+    const targetNode = nodeById.get(edge.target);
+    if (!sourceNode || !targetNode) continue;
+    if (!ELIGIBLE_PATH_TYPES.has(sourceNode.type) || !ELIGIBLE_PATH_TYPES.has(targetNode.type)) continue;
+    if (!isAllowedEdge(edge, nodeById)) continue;
+
+    const edgeKey = `${edge.source}|${edge.target}|${edge.relationship}`;
+    const forward = {
+      edgeKey,
+      relationship: edge.relationship,
+      fromNodeId: edge.source,
+      toNodeId: edge.target,
+      traversedForward: true,
+    };
+    const reverse = {
+      edgeKey,
+      relationship: edge.relationship,
+      fromNodeId: edge.target,
+      toNodeId: edge.source,
+      traversedForward: false,
+    };
+
+    if (!adjacency.has(edge.source)) adjacency.set(edge.source, []);
+    if (!adjacency.has(edge.target)) adjacency.set(edge.target, []);
+    adjacency.get(edge.source)?.push(forward);
+    adjacency.get(edge.target)?.push(reverse);
+  }
+
+  return { nodeById, adjacency };
+}
+
+function collectExplicitSeedMatches(graph: KnowledgeGraph, changeRequest: string): NodeMatch[] {
+  const idsByType = canonicalIdsFromRequest(changeRequest);
+  const normalizedRequest = ` ${normalizeToken(changeRequest)} `;
+  const businessCapabilityHints = extractBusinessCapabilityHints(changeRequest);
+  const matches = new Map<string, NodeMatch>();
+
+  for (const node of graph.nodes) {
+    if (!ELIGIBLE_SEED_TYPES.has(node.type)) continue;
+
+    let score = 0;
+    let reason = "";
+    const nodeCanonicalIds = canonicalIdsForNode(node);
+
+    if (node.type === "user_story" || node.type === "acceptance_criteria" || node.type === "business_rule" || node.type === "test_case") {
+      const requestIds = idsByType[node.type];
+      if (Array.from(nodeCanonicalIds).some((id) => requestIds.has(id))) {
+        score = 100;
+        reason = "canonical-id";
+      }
+    } else if (node.type === "bug") {
+      if (Array.from(nodeCanonicalIds).some((id) => idsByType.bug.has(id))) {
+        score = 100;
+        reason = "canonical-id";
+      }
+    }
+
+    if (score === 0) {
+      const normalizedLabel = normalizeToken(node.label);
+      if (normalizedLabel.length >= 5 && normalizedRequest.includes(` ${normalizedLabel} `)) {
+        score = Math.min(90, 40 + normalizedLabel.length);
+        reason = "label-exact";
+      }
+    }
+
+    if (score === 0 && node.type === "business_capability") {
+      const normalizedLabel = normalizeToken(node.label);
+      if (normalizedLabel.length >= 8 && normalizedRequest.includes(` ${normalizedLabel} `)) {
+        score = Math.min(84, 40 + normalizedLabel.length);
+        reason = "capability-label";
+      }
+
+      for (const hint of businessCapabilityHints) {
+        if (areBusinessCapabilityLabelsEquivalent(hint, node.label)) {
+          score = Math.max(score, 90);
+          reason = "capability-equivalent";
+          break;
+        }
+
+        const similarity = businessCapabilitySemanticSimilarity(hint, node.label);
+        if (similarity >= 0.62) {
+          const similarityScore = Math.min(82, Math.round(56 + similarity * 30));
+          if (similarityScore > score) {
+            score = similarityScore;
+            reason = "capability-similarity";
+          }
+        }
+      }
+    }
+
+    if (score === 0) continue;
+    const existing = matches.get(node.id);
+    if (!existing || score > existing.score) {
+      matches.set(node.id, { nodeId: node.id, score, reason });
+    }
+  }
+
+  return Array.from(matches.values()).sort((left, right) => right.score - left.score);
+}
+
+function bfsPathsToTests(
+  graph: KnowledgeGraph,
+  seedNodeId: string,
+  maxHops = DEFAULT_MAX_HOPS,
+): Array<{ testNodeId: string; steps: PathStep[]; hops: number }> {
+  const { nodeById, adjacency } = buildAdjacency(graph);
+  const queue: Array<{ nodeId: string; steps: PathStep[] }> = [{ nodeId: seedNodeId, steps: [{ nodeId: seedNodeId }] }];
+  const visited = new Map<string, number>([[seedNodeId, 0]]);
+  const found = new Map<string, { testNodeId: string; steps: PathStep[]; hops: number }>();
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) continue;
+    const currentNode = nodeById.get(current.nodeId);
+    if (!currentNode) continue;
+
+    const hops = current.steps.length - 1;
+    if (currentNode.type === "test_case" && hops > 0) {
+      const existing = found.get(current.nodeId);
+      if (!existing || hops < existing.hops) {
+        found.set(current.nodeId, { testNodeId: current.nodeId, steps: current.steps, hops });
+      }
+      continue;
+    }
+
+    if (hops >= maxHops) continue;
+
+    for (const via of adjacency.get(current.nodeId) ?? []) {
+      const nextNodeId = via.toNodeId;
+      const nextNode = nodeById.get(nextNodeId);
+      if (!nextNode || !ELIGIBLE_PATH_TYPES.has(nextNode.type)) continue;
+
+      const nextHops = hops + 1;
+      const previousBest = visited.get(nextNodeId);
+      if (previousBest !== undefined && previousBest < nextHops) continue;
+      visited.set(nextNodeId, nextHops);
+      queue.push({
+        nodeId: nextNodeId,
+        steps: [...current.steps, { nodeId: nextNodeId, via }],
+      });
+    }
+  }
+
+  return Array.from(found.values()).sort((left, right) => left.hops - right.hops);
+}
+
+function labelForTrace(node: GraphNode): string {
+  const canonicalIds = canonicalIdsForNode(node);
+  const primaryCanonicalId = Array.from(canonicalIds)[0] ?? null;
+  return primaryCanonicalId ?? node.label;
+}
+
+function buildTraceData(graph: KnowledgeGraph, steps: PathStep[]): { pathNodes: TraceNodeRef[]; tracePath: GraphTraceSegment[] } {
+  const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+  const pathNodes: TraceNodeRef[] = [];
+  const tracePath: GraphTraceSegment[] = [];
+
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index];
+    const node = nodeById.get(step.nodeId);
+    if (!node) continue;
+    pathNodes.push({
+      id: step.nodeId,
+      label: labelForTrace(node),
+      type: node.type,
+    });
+
+    if (!step.via || index === 0) continue;
+    const fromNode = nodeById.get(step.via.fromNodeId);
+    const toNode = nodeById.get(step.via.toNodeId);
+    if (!fromNode || !toNode) continue;
+    tracePath.push({
+      fromId: step.via.fromNodeId,
+      fromLabel: labelForTrace(fromNode),
+      fromType: fromNode.type,
+      relationship: step.via.relationship,
+      toId: step.via.toNodeId,
+      toLabel: labelForTrace(toNode),
+      toType: toNode.type,
+      traversedForward: step.via.traversedForward,
+    });
+  }
+
+  return { pathNodes, tracePath };
+}
+
+function uniqueStrings(values: Array<string | null | undefined>): string[] {
+  return Array.from(new Set(values.filter((value): value is string => Boolean(value && value.trim()))));
+}
+
+function collectPathArtifacts(pathNodes: TraceNodeRef[]): {
+  linkedUserStoryIds: string[];
+  linkedBusinessCapabilities: string[];
+  linkedBusinessRules: string[];
+  linkedAcceptanceCriteriaIds: string[];
+  linkedDefectIds: string[];
+  linkedSystemOperationIds: string[];
+} {
+  const idsByType: Record<string, string[]> = {
+    user_story: [],
+    business_capability: [],
+    business_rule: [],
+    acceptance_criteria: [],
+    bug: [],
+    system_operation: [],
+  };
+
+  for (const node of pathNodes) {
+    if (node.type in idsByType) {
+      idsByType[node.type].push(node.label);
+    }
+  }
+
+  return {
+    linkedUserStoryIds: uniqueStrings(idsByType.user_story),
+    linkedBusinessCapabilities: uniqueStrings(idsByType.business_capability),
+    linkedBusinessRules: uniqueStrings(idsByType.business_rule),
+    linkedAcceptanceCriteriaIds: uniqueStrings(idsByType.acceptance_criteria),
+    linkedDefectIds: uniqueStrings(idsByType.bug),
+    linkedSystemOperationIds: uniqueStrings(idsByType.system_operation),
+  };
+}
+
+function inferPriority(text: string): ImpactedTestCase["priority"] {
+  const value = text.toLowerCase();
+  if (/(critical|auth|payment|security|login|p0)/.test(value)) return "P0";
+  if (/(high|session|transaction|p1)/.test(value)) return "P1";
+  if (/(medium|api|integration|p2)/.test(value)) return "P2";
+  return "P3";
+}
+
+function inferCoverageType(pathNodes: TraceNodeRef[], tracePath: GraphTraceSegment[]): string {
+  const relationships = new Set(tracePath.map((segment) => segment.relationship));
+  if (relationships.has("REVEALED_BY") || pathNodes.some((node) => node.type === "bug")) return "Bug Regression";
+  if (relationships.has("PROVES_PROTECTION_OF")) return "Business Rule";
+  if (relationships.has("VALIDATES")) return "Acceptance Criteria";
+  if (relationships.has("TESTS_OPERATION")) return "System Operation";
+  if (relationships.has("TESTS")) return "User Story";
+  return "Regression";
+}
+
+function inferImpactLevel(hops: number, pathNodes: TraceNodeRef[]): ImpactedTestCase["impact_level"] {
+  const includesBug = pathNodes.some((node) => node.type === "bug");
+  const includesRule = pathNodes.some((node) => node.type === "business_rule");
+  if (hops <= 2 || includesBug) return "High";
+  if (hops <= 4 || includesRule) return "Medium";
+  return "Low";
+}
+
+function traceStrengthForPath(pathNodes: TraceNodeRef[], tracePath: GraphTraceSegment[]): number {
+  if (tracePath.length === 0) return 0.6;
+
+  const relationships = new Set(tracePath.map((segment) => segment.relationship));
+  const strongEdges = tracePath.filter((segment) =>
+    ["TESTS", "VALIDATES", "PROVES_PROTECTION_OF", "REVEALED_BY", "FOUND_IN", "VIOLATES"].includes(segment.relationship),
+  ).length;
+
+  let strength = 0.55 + strongEdges * 0.1;
+  const includesBusinessRule = pathNodes.some((node) => node.type === "business_rule");
+  const includesBusinessCapability = pathNodes.some((node) => node.type === "business_capability");
+
+  if (relationships.has("PROVES_PROTECTION_OF")) strength += 0.15;
+  if (relationships.has("BINDS_TO")) strength += 0.1;
+  if (relationships.has("CONSTRAINED_BY")) strength += 0.06;
+
+  if (includesBusinessRule) strength += 0.08;
+  if (includesBusinessCapability) strength += 0.04;
+  if (includesBusinessRule && includesBusinessCapability) strength += 0.05;
+
+  if (includesBusinessCapability && !includesBusinessRule && !relationships.has("VALIDATES")) {
+    strength -= 0.06;
+  }
+
+  return Math.max(0.45, Math.min(1, strength));
+}
+
+function buildImpactReason(pathNodes: TraceNodeRef[], sourceProjectId: string): string {
+  const labels = pathNodes.map((node) => node.label);
+  return `Explicit graph trace in ${sourceProjectId}: ${labels.join(" → ")}`;
+}
+
+function toImpactedTestCase(candidate: GraphImpactCandidate): ImpactedTestCase {
+  return {
+    test_case_id: candidate.testCaseId,
+    test_case_title: candidate.testCaseTitle,
+    priority: candidate.priority,
+    impact_level: candidate.impactLevel,
+    impact_reason: candidate.impactReason,
+    linked_user_story_ids: candidate.linkedUserStoryIds,
+    linked_business_capabilities: candidate.linkedBusinessCapabilities,
+    linked_business_rules: candidate.linkedBusinessRules,
+    linked_acceptance_criteria_ids: candidate.linkedAcceptanceCriteriaIds,
+    linked_defect_ids: candidate.linkedDefectIds,
+    linked_system_operation_ids: candidate.linkedSystemOperationIds,
+    coverage_type: candidate.coverageType,
+    trace_path: candidate.tracePath,
+    trace_nodes: candidate.pathNodes,
+    trace_summary: candidate.pathNodes.map((node) => node.label).join(" → "),
+    source_project_id: candidate.sourceProjectId,
+    impact_score: Math.max(0.35, Number((candidate.relationshipStrength - candidate.hops * 0.06).toFixed(2))),
+  };
+}
+
+function betterCandidate(left: GraphImpactCandidate, right: GraphImpactCandidate): GraphImpactCandidate {
+  const leftScore = left.relationshipStrength - left.hops * 0.06;
+  const rightScore = right.relationshipStrength - right.hops * 0.06;
+  if (rightScore > leftScore) return right;
+  if (rightScore < leftScore) return left;
+  if (right.hops < left.hops) return right;
+  return left;
+}
+
+function sortImpactedTests(testCases: ImpactedTestCase[]): ImpactedTestCase[] {
+  return [...testCases].sort((left, right) => {
+    const priorityDiff = (PRIORITY_ORDER[left.priority] ?? 999) - (PRIORITY_ORDER[right.priority] ?? 999);
+    if (priorityDiff !== 0) return priorityDiff;
+    const impactDiff = (IMPACT_ORDER[left.impact_level] ?? 999) - (IMPACT_ORDER[right.impact_level] ?? 999);
+    if (impactDiff !== 0) return impactDiff;
+    return (right.impact_score ?? 0) - (left.impact_score ?? 0);
+  });
+}
+
+function generateSummaryStats(impactedTestCases: ImpactedTestCase[]): SummaryStats {
+  const highCount = impactedTestCases.filter((testCase) => testCase.impact_level === "High").length;
+  const mediumCount = impactedTestCases.filter((testCase) => testCase.impact_level === "Medium").length;
+  const lowCount = impactedTestCases.filter((testCase) => testCase.impact_level === "Low").length;
+  const coverageTypes = new Set(impactedTestCases.map((testCase) => testCase.coverage_type.toLowerCase()));
+  const coverageGaps: CoverageGap[] = [];
+
+  if (!coverageTypes.has("acceptance criteria")) {
+    coverageGaps.push({
+      gap_id: "GAP-AC",
+      description: "No explicitly impacted acceptance-criteria coverage was found in the graph.",
+      affected_area: "Acceptance Criteria",
+      severity: "Medium",
+      suggested_test_count: 2,
+    });
+  }
+  if (!coverageTypes.has("business rule")) {
+    coverageGaps.push({
+      gap_id: "GAP-BR",
+      description: "No business-rule-linked regression tests were found for this change scope.",
+      affected_area: "Business Rules",
+      severity: "Medium",
+      suggested_test_count: 2,
+    });
+  }
+  if (!coverageTypes.has("bug regression")) {
+    coverageGaps.push({
+      gap_id: "GAP-BUG",
+      description: "No defect-linked regression evidence was found in the explicit graph paths.",
+      affected_area: "Bug Regression",
+      severity: "Low",
+      suggested_test_count: 1,
+    });
+  }
+
+  return {
+    total_impacted_test_cases: impactedTestCases.length,
+    high_impact_count: highCount,
+    medium_impact_count: mediumCount,
+    low_impact_count: lowCount,
+    coverage_percentage: impactedTestCases.length > 0 ? Math.min(100, 55 + impactedTestCases.length * 3) : 0,
+    coverage_gaps: coverageGaps,
+    optimization_opportunities: impactedTestCases.length > 0
+      ? [
+          "Prioritize direct graph-linked tests in the core regression suite.",
+          "Review traced business-rule and defect coverage before adding generated tests.",
+        ]
+      : ["No explicit graph path was found from the change request to existing tests."],
+  };
+}
+
+async function computeGraphCandidatesForProject(
+  projectId: string,
+  changeRequest: string,
+): Promise<GraphImpactCandidate[]> {
+  const graph = await getKnowledgeGraph(projectId);
+  if (!graph || graph.nodes.length === 0 || graph.edges.length === 0) return [];
+
+  const seedMatches = collectExplicitSeedMatches(graph, changeRequest);
+  if (seedMatches.length === 0) return [];
+
+  const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+  const candidates = new Map<string, GraphImpactCandidate>();
+
+  for (const seed of seedMatches.slice(0, 12)) {
+    const seedNode = nodeById.get(seed.nodeId);
+    if (!seedNode) continue;
+
+    const paths = bfsPathsToTests(graph, seed.nodeId);
+    for (const path of paths) {
+      const testNode = nodeById.get(path.testNodeId);
+      if (!testNode) continue;
+
+      const { pathNodes, tracePath } = buildTraceData(graph, path.steps);
+      const artifacts = collectPathArtifacts(pathNodes);
+      const coverageType = inferCoverageType(pathNodes, tracePath);
+      const impactLevel = inferImpactLevel(path.hops, pathNodes);
+      const testCaseId = Array.from(canonicalIdsForNode(testNode))[0] ?? testNode.label;
+      const testCaseTitle = testNode.label;
+      const priority = inferPriority(`${testCaseTitle} ${artifacts.linkedBusinessRules.join(" ")} ${artifacts.linkedDefectIds.join(" ")}`);
+      const relationshipStrength = traceStrengthForPath(pathNodes, tracePath);
+
+      const candidate: GraphImpactCandidate = {
+        testCaseId,
+        testCaseNodeId: testNode.id,
+        testCaseTitle,
+        sourceProjectId: projectId,
+        hops: path.hops,
+        relationshipStrength,
+        pathNodes,
+        tracePath,
+        linkedUserStoryIds: artifacts.linkedUserStoryIds,
+        linkedBusinessCapabilities: artifacts.linkedBusinessCapabilities,
+        linkedBusinessRules: artifacts.linkedBusinessRules,
+        linkedAcceptanceCriteriaIds: artifacts.linkedAcceptanceCriteriaIds,
+        linkedDefectIds: artifacts.linkedDefectIds,
+        linkedSystemOperationIds: artifacts.linkedSystemOperationIds,
+        impactReason: buildImpactReason(pathNodes, projectId),
+        impactLevel,
+        priority,
+        coverageType,
+      };
+
+      const existing = candidates.get(testCaseId);
+      candidates.set(testCaseId, existing ? betterCandidate(existing, candidate) : candidate);
+    }
+  }
+
+  return Array.from(candidates.values());
+}
+
+function resolveProjectIds(kbProjectIds?: string[]): string[] {
+  const explicitProjectIds = (kbProjectIds ?? []).filter(
+    (projectId) => projectId && projectId !== "global" && !projectId.startsWith(NON_PROJECT_PREFIX),
+  );
+  if (explicitProjectIds.length > 0) {
+    return Array.from(new Set(explicitProjectIds));
+  }
+
+  const currentProjectId = getCurrentProjectId();
+  return currentProjectId ? [currentProjectId] : [];
+}
+
+export async function enrichAnalysisWithGraphImpact(
+  changeRequest: string,
+  kbProjectIds: string[] | undefined,
+  baseResult: AnalysisResult,
+): Promise<AnalysisResult> {
+  const projectIds = resolveProjectIds(kbProjectIds);
+  if (projectIds.length === 0) {
+    return {
+      ...baseResult,
+      impacted_test_cases: [],
+      summary_stats: generateSummaryStats([]),
+      generated_test_cases: undefined,
+    };
+  }
+
+  const projectCandidates = await Promise.all(
+    projectIds.map(async (projectId) => computeGraphCandidatesForProject(projectId, changeRequest)),
+  );
+
+  const byTestCaseId = new Map<string, GraphImpactCandidate>();
+  for (const candidate of projectCandidates.flat()) {
+    const existing = byTestCaseId.get(candidate.testCaseId);
+    byTestCaseId.set(candidate.testCaseId, existing ? betterCandidate(existing, candidate) : candidate);
+  }
+
+  const impactedTestCases = sortImpactedTests(
+    Array.from(byTestCaseId.values()).map((candidate) => toImpactedTestCase(candidate)),
+  );
+
+  return {
+    ...baseResult,
+    change_request: changeRequest,
+    impacted_test_cases: impactedTestCases,
+    summary_stats: generateSummaryStats(impactedTestCases),
+    generated_test_cases: impactedTestCases.length > 0 ? baseResult.generated_test_cases : undefined,
+    timestamp: baseResult.timestamp ?? new Date().toISOString(),
+  };
+}

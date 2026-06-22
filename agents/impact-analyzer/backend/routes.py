@@ -1,0 +1,618 @@
+"""Impact Analyzer API Routes."""
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from typing import Optional, List, Any
+import json
+import uuid
+import traceback
+import logging
+import os
+import httpx
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+
+KB_BASE_URL = os.getenv("KB_BASE_URL", "http://localhost:8009")
+CASEGENI_URL = os.getenv("CASEGENI_URL", "http://localhost:8001")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Request/Response Models
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class ImpactAnalyzerRequest(BaseModel):
+    """Request to analyze impact of a change request."""
+    change_request: str  # Description of the change request
+    llm_model: str = "gemini-2.5-flash"
+    llm_temperature: float = 1.0
+    llm_provider: Optional[str] = None
+    llm_api_key: Optional[str] = None
+    llm_endpoint: Optional[str] = None
+    # Knowledge base integration
+    kb_project_ids: Optional[List[str]] = ["global"]
+    kb_enabled: bool = True
+
+
+class ImpactedTestCase(BaseModel):
+    """A test case impacted by the change request."""
+    test_case_id: str
+    test_case_title: str
+    priority: str  # P0, P1, P2, P3
+    impact_level: str  # High, Medium, Low
+    impact_reason: str
+    linked_requirement_id: Optional[str] = None
+    linked_requirement_title: Optional[str] = None
+    linked_user_story_ids: Optional[List[str]] = None
+    linked_defect_ids: Optional[List[str]] = None
+    linked_business_rules: Optional[List[str]] = None
+    coverage_type: str  # Positive, Negative, Edge Case, etc.
+
+
+class CoverageGap(BaseModel):
+    """A test coverage gap identified during analysis."""
+    gap_id: str
+    description: str
+    affected_area: str
+    severity: str  # High, Medium, Low
+    suggested_test_count: int
+
+
+class SummaryStats(BaseModel):
+    """Summary statistics for impact analysis."""
+    total_impacted_test_cases: int
+    high_impact_count: int
+    medium_impact_count: int
+    low_impact_count: int
+    coverage_percentage: float
+    coverage_gaps: List[CoverageGap]
+    optimization_opportunities: List[str]
+
+
+class GeneratedTestCase(BaseModel):
+    """A newly generated test case."""
+    test_case_id: str
+    test_case_title: str
+    description: str
+    acceptance_criteria: List[str]
+    priority: str
+    generated_by: str  # Agent name (deepspeci, casegeni, etc.)
+
+
+class AnalysisResponse(BaseModel):
+    """Response from impact analysis."""
+    analysis_id: str
+    change_request: str
+    impacted_test_cases: List[ImpactedTestCase]
+    summary_stats: SummaryStats
+    generated_test_cases: Optional[List[GeneratedTestCase]] = None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Health & Status Endpoints
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+@router.get("/health")
+def health():
+    """Health check endpoint."""
+    return {
+        "status": "ok",
+        "service": "impact-analyzer",
+        "version": "1.0.0",
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Main Analysis Endpoints
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+@router.post("/analyze")
+async def analyze_impact(request: ImpactAnalyzerRequest):
+    """
+    Analyze the impact of a change request on existing test cases.
+    Returns impacted test cases, coverage gaps, and generated test cases.
+    """
+    analysis_id = str(uuid.uuid4())
+    
+    try:
+        logger.info(f"[{analysis_id}] Starting impact analysis for CR: {request.change_request[:100]}")
+        
+        # ─── Step 1: Derive impacted test cases ───────────────────────────────
+        impacted_test_cases = _derive_impacted_test_cases(
+            request.change_request,
+            request.llm_model,
+            request.llm_temperature,
+            request.llm_provider,
+            request.llm_api_key,
+            request.llm_endpoint,
+            request.kb_project_ids,
+            request.kb_enabled,
+        )
+        logger.info(f"[{analysis_id}] Derived {len(impacted_test_cases)} impacted test cases")
+        
+        # ─── Step 2: Generate summary statistics ──────────────────────────────
+        summary_stats = _generate_summary_stats(impacted_test_cases)
+        logger.info(f"[{analysis_id}] Generated summary statistics")
+        
+        # ─── Step 3: Generate new test cases ──────────────────────────────────
+        generated_test_cases = _generate_new_test_cases(
+            request.change_request,
+            impacted_test_cases,
+            summary_stats.coverage_gaps,
+            request.llm_model,
+            request.llm_temperature,
+            request.llm_provider,
+            request.llm_api_key,
+            request.llm_endpoint,
+            request.kb_project_ids,
+            request.kb_enabled,
+        )
+        logger.info(f"[{analysis_id}] Generated {len(generated_test_cases)} new test cases")
+        
+        response = AnalysisResponse(
+            analysis_id=analysis_id,
+            change_request=request.change_request,
+            impacted_test_cases=impacted_test_cases,
+            summary_stats=summary_stats,
+            generated_test_cases=generated_test_cases,
+        )
+        
+        return response
+        
+    except Exception as e:
+        logger.error(f"[{analysis_id}] Error during analysis: {str(e)}\n{traceback.format_exc()}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/analyze/stream")
+async def analyze_impact_stream(request: ImpactAnalyzerRequest):
+    """
+    Analyze impact with streaming progress updates.
+    """
+    analysis_id = str(uuid.uuid4())
+    
+    async def event_generator():
+        try:
+            # Yield initial start event
+            yield f"data: {json.dumps({'type': 'start', 'analysis_id': analysis_id})}\n\n"
+            
+            # Step 1: Derive impacted test cases
+            yield f"data: {json.dumps({'type': 'progress', 'stage': 'deriving_impacted_tests', 'percent': 10})}\n\n"
+            impacted_test_cases = _derive_impacted_test_cases(
+                request.change_request,
+                request.llm_model,
+                request.llm_temperature,
+                request.llm_provider,
+                request.llm_api_key,
+                request.llm_endpoint,
+                request.kb_project_ids,
+                request.kb_enabled,
+            )
+            yield f"data: {json.dumps({'type': 'progress', 'stage': 'impacted_tests_derived', 'percent': 40, 'count': len(impacted_test_cases)})}\n\n"
+            
+            # Step 2: Generate summary statistics
+            yield f"data: {json.dumps({'type': 'progress', 'stage': 'generating_statistics', 'percent': 50})}\n\n"
+            summary_stats = _generate_summary_stats(impacted_test_cases)
+            yield f"data: {json.dumps({'type': 'progress', 'stage': 'statistics_generated', 'percent': 65})}\n\n"
+            
+            # Step 3: Generate new test cases
+            yield f"data: {json.dumps({'type': 'progress', 'stage': 'generating_new_tests', 'percent': 70})}\n\n"
+            generated_test_cases = _generate_new_test_cases(
+                request.change_request,
+                impacted_test_cases,
+                summary_stats.coverage_gaps,
+                request.llm_model,
+                request.llm_temperature,
+                request.llm_provider,
+                request.llm_api_key,
+                request.llm_endpoint,
+                request.kb_project_ids,
+                request.kb_enabled,
+            )
+            yield f"data: {json.dumps({'type': 'progress', 'stage': 'new_tests_generated', 'percent': 90, 'count': len(generated_test_cases)})}\n\n"
+            
+            # Final response
+            response = AnalysisResponse(
+                analysis_id=analysis_id,
+                change_request=request.change_request,
+                impacted_test_cases=impacted_test_cases,
+                summary_stats=summary_stats,
+                generated_test_cases=generated_test_cases,
+            )
+            
+            yield f"data: {json.dumps({'type': 'complete', 'result': response.model_dump(), 'percent': 100})}\n\n"
+            
+        except Exception as e:
+            logger.error(f"[{analysis_id}] Stream error: {str(e)}\n{traceback.format_exc()}")
+            yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
+    
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Helper Functions
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _derive_impacted_test_cases(
+    change_request: str,
+    llm_model: str,
+    llm_temperature: float,
+    llm_provider: Optional[str],
+    llm_api_key: Optional[str],
+    llm_endpoint: Optional[str],
+    kb_project_ids: Optional[List[str]],
+    kb_enabled: bool,
+) -> List[ImpactedTestCase]:
+    """
+    Derive impacted test cases based on the change request.
+    This will analyze how the change impacts existing business capabilities
+    and map to impacted test cases.
+    """
+    
+    if not kb_enabled:
+        return []
+
+    query = f"{change_request}\n\nIdentify impacted test cases, acceptance criteria, and regression risks."
+    project_ids = _normalized_kb_project_ids(kb_project_ids)
+
+    by_key: dict[str, ImpactedTestCase] = {}
+    for pid in project_ids:
+        kb_items = _kb_search(query=query, project_id=pid, limit=18)
+        for idx, item in enumerate(kb_items, start=1):
+            candidate = _to_impacted_test_case(item, change_request, idx)
+            if not candidate:
+                continue
+            dedupe_key = f"{candidate.test_case_id}|{candidate.test_case_title.lower()}"
+            by_key[dedupe_key] = candidate
+
+    impacted_cases = list(by_key.values())
+
+    # Sort by priority and impact level
+    priority_order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+    impact_order = {"High": 0, "Medium": 1, "Low": 2}
+
+    impacted_cases.sort(
+        key=lambda x: (priority_order.get(x.priority, 999), impact_order.get(x.impact_level, 999))
+    )
+
+    return impacted_cases[:50]
+
+
+def _generate_summary_stats(
+    impacted_test_cases: List[ImpactedTestCase],
+) -> SummaryStats:
+    """Generate summary statistics from impacted test cases."""
+    
+    high_count = sum(1 for tc in impacted_test_cases if tc.impact_level == "High")
+    medium_count = sum(1 for tc in impacted_test_cases if tc.impact_level == "Medium")
+    low_count = sum(1 for tc in impacted_test_cases if tc.impact_level == "Low")
+    
+    coverage_types = {tc.coverage_type.lower() for tc in impacted_test_cases if tc.coverage_type}
+    coverage_gaps: List[CoverageGap] = []
+
+    if "negative" not in coverage_types:
+        coverage_gaps.append(
+            CoverageGap(
+                gap_id="GAP-NEGATIVE",
+                description="Negative path coverage appears limited for the impacted scope",
+                affected_area="Validation and error handling",
+                severity="High" if high_count > 0 else "Medium",
+                suggested_test_count=max(1, min(4, len(impacted_test_cases) // 2 or 1)),
+            )
+        )
+
+    if "edge case" not in coverage_types:
+        coverage_gaps.append(
+            CoverageGap(
+                gap_id="GAP-EDGE",
+                description="Edge-condition scenarios are not sufficiently represented",
+                affected_area="Boundary and resilience",
+                severity="Medium",
+                suggested_test_count=max(1, min(3, len(impacted_test_cases) // 3 or 1)),
+            )
+        )
+
+    if high_count >= max(1, len(impacted_test_cases) // 2):
+        coverage_gaps.append(
+            CoverageGap(
+                gap_id="GAP-REGRESSION",
+                description="High-impact concentration suggests regression pack hardening is needed",
+                affected_area="Regression suite",
+                severity="High",
+                suggested_test_count=max(2, min(6, high_count)),
+            )
+        )
+
+    gap_penalty = min(45.0, len(coverage_gaps) * 9.0)
+    coverage_percentage = max(35.0, min(98.0, 92.0 - gap_penalty + (len(impacted_test_cases) * 0.5)))
+    
+    return SummaryStats(
+        total_impacted_test_cases=len(impacted_test_cases),
+        high_impact_count=high_count,
+        medium_impact_count=medium_count,
+        low_impact_count=low_count,
+        coverage_percentage=round(coverage_percentage, 1),
+        coverage_gaps=coverage_gaps,
+        optimization_opportunities=[
+            "Consolidate duplicate impacted tests by scenario tag and expected outcome",
+            "Prioritize automation for P0/P1 impacted tests before broader regression",
+            "Link generated tests back to affected requirements for traceability coverage",
+        ],
+    )
+
+
+def _generate_new_test_cases(
+    change_request: str,
+    impacted_test_cases: List[ImpactedTestCase],
+    coverage_gaps: List[CoverageGap],
+    llm_model: str,
+    llm_temperature: float,
+    llm_provider: Optional[str],
+    llm_api_key: Optional[str],
+    llm_endpoint: Optional[str],
+    kb_project_ids: Optional[List[str]],
+    kb_enabled: bool,
+) -> List[GeneratedTestCase]:
+    """
+    Generate new test cases to cover identified gaps.
+    Uses DeepSpeci for requirement analysis and CaseGeni for test generation.
+    """
+    
+    generated = _generate_tests_via_casegeni(
+        change_request=change_request,
+        impacted_test_cases=impacted_test_cases,
+        coverage_gaps=coverage_gaps,
+        llm_model=llm_model,
+        llm_temperature=llm_temperature,
+        llm_provider=llm_provider,
+        llm_api_key=llm_api_key,
+        llm_endpoint=llm_endpoint,
+        kb_project_ids=kb_project_ids,
+        kb_enabled=kb_enabled,
+    )
+    return generated
+
+
+def _normalized_kb_project_ids(project_ids: Optional[List[str]]) -> List[str]:
+    ids = [p for p in (project_ids or ["global"]) if isinstance(p, str) and p.strip()]
+    filtered = [p for p in ids if not p.startswith("connector::")]
+    return filtered or ["global"]
+
+
+def _kb_search(query: str, project_id: str, limit: int = 12) -> List[dict[str, Any]]:
+    try:
+        payload: dict[str, Any] = {
+            "query": query,
+            "project_id": project_id,
+            "limit": limit,
+            "search_mode": "hybrid",
+            "filters": {"min_score": 0.2},
+        }
+        resp = httpx.post(f"{KB_BASE_URL}/api/search", json=payload, timeout=30)
+        if resp.status_code != 200:
+            logger.warning("[ImpactAnalyzer] KB search failed (%s): %s", resp.status_code, resp.text[:200])
+            return []
+        data = resp.json() or {}
+        items = data.get("items") or data.get("results") or data.get("chunks") or []
+        return [it for it in items if isinstance(it, dict)]
+    except Exception as exc:
+        logger.warning("[ImpactAnalyzer] KB search exception: %s", exc)
+        return []
+
+
+def _infer_priority(text: str) -> str:
+    t = text.lower()
+    if any(k in t for k in ["critical", "auth", "payment", "security", "login", "p0"]):
+        return "P0"
+    if any(k in t for k in ["high", "session", "transaction", "p1"]):
+        return "P1"
+    if any(k in t for k in ["medium", "api", "integration", "p2"]):
+        return "P2"
+    return "P3"
+
+
+def _infer_impact(score: float) -> str:
+    if score >= 0.8:
+        return "High"
+    if score >= 0.5:
+        return "Medium"
+    return "Low"
+
+
+def _to_impacted_test_case(item: dict[str, Any], change_request: str, idx: int) -> Optional[ImpactedTestCase]:
+    metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    title = (
+        metadata.get("test_case_title")
+        or metadata.get("title")
+        or item.get("title")
+        or item.get("source")
+        or ""
+    )
+    content = item.get("content") or item.get("text") or item.get("chunk") or ""
+    if not title and not content:
+        return None
+
+    score_raw = item.get("score") or item.get("similarity_score") or metadata.get("score") or 0.4
+    try:
+        score = float(score_raw)
+    except Exception:
+        score = 0.4
+
+    joined = f"{title} {content}"
+    coverage_type = metadata.get("coverage_type") or ("Negative" if "negative" in joined.lower() else "Positive")
+    test_case_id = (
+        metadata.get("test_case_id")
+        or item.get("external_id")
+        or f"TC-KB-{idx:03d}"
+    )
+
+    def _ensure_list(v: Any) -> Optional[List[str]]:
+        if v is None:
+            return None
+        if isinstance(v, list):
+            return [str(x) for x in v if str(x).strip()]
+        return [str(v)] if str(v).strip() else None
+
+    reason = (
+        f"Matched Knowledge Base artifact for requested change scope. "
+        f"Relevance={score:.2f} against current change request."
+    )
+
+    return ImpactedTestCase(
+        test_case_id=str(test_case_id),
+        test_case_title=str(title) if title else f"Impacted scenario derived from KB item {idx}",
+        priority=_infer_priority(joined),
+        impact_level=_infer_impact(score),
+        impact_reason=reason,
+        linked_requirement_id=metadata.get("requirement_id") or metadata.get("linked_requirement_id"),
+        linked_requirement_title=metadata.get("requirement_title") or metadata.get("linked_requirement_title"),
+        linked_user_story_ids=_ensure_list(metadata.get("user_story_ids") or metadata.get("linked_user_story_ids")),
+        linked_defect_ids=_ensure_list(metadata.get("defect_ids") or metadata.get("linked_defect_ids")),
+        linked_business_rules=_ensure_list(metadata.get("business_rules") or metadata.get("linked_business_rules")),
+        coverage_type=str(coverage_type),
+    )
+
+
+def _extract_casegeni_result_from_sse(lines: Any) -> Optional[dict[str, Any]]:
+    for line in lines:
+        if not line:
+            continue
+        if isinstance(line, bytes):
+            try:
+                line = line.decode("utf-8", errors="replace")
+            except Exception:
+                continue
+        if not isinstance(line, str) or not line.startswith("data: "):
+            continue
+        raw = line[6:]
+        try:
+            evt = json.loads(raw)
+        except Exception:
+            continue
+        if evt.get("event") == "complete":
+            result = evt.get("result")
+            if isinstance(result, dict):
+                return result
+        if evt.get("event") == "error":
+            logger.warning("[ImpactAnalyzer] CaseGeni stream error: %s", evt.get("detail") or evt)
+            return None
+    return None
+
+
+def _format_casegeni_input(change_request: str, coverage_gaps: List[CoverageGap]) -> str:
+    gaps_text = "\n".join(
+        [f"- {g.gap_id}: {g.description} (severity={g.severity}, suggested_tests={g.suggested_test_count})" for g in coverage_gaps]
+    )
+    return (
+        "# Impact Analyzer Request\n\n"
+        f"Change Request:\n{change_request}\n\n"
+        "## Coverage Gaps to Address\n"
+        f"{gaps_text or '- No explicit gaps; generate regression-strengthening tests.'}\n"
+    )
+
+
+def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
+    title = tc.get("title") or tc.get("test_case_title") or tc.get("name") or f"Generated test case {idx}"
+    tc_id = tc.get("test_id") or tc.get("id") or tc.get("test_case_id") or f"GEN-TC-{idx:03d}"
+    objective = tc.get("objective") or tc.get("description") or "Generated from CaseGeni for impact coverage."
+    priority = str(tc.get("priority") or "P2").upper()
+    if priority not in {"P0", "P1", "P2", "P3"}:
+        priority = "P2"
+
+    ac: List[str] = []
+    raw_steps = tc.get("steps")
+    if isinstance(raw_steps, list):
+        for s in raw_steps[:6]:
+            if isinstance(s, dict):
+                step_txt = s.get("step") or s.get("action") or s.get("description")
+                expected_txt = s.get("expected") or s.get("expected_result")
+                if step_txt and expected_txt:
+                    ac.append(f"When {step_txt}, then {expected_txt}")
+                elif step_txt:
+                    ac.append(str(step_txt))
+            elif isinstance(s, str) and s.strip():
+                ac.append(s.strip())
+
+    if not ac:
+        expected = tc.get("expected_result") or tc.get("expected")
+        if expected:
+            ac = [f"Then {expected}"]
+        else:
+            ac = ["Then the system should behave as expected for the impacted change scope"]
+
+    return GeneratedTestCase(
+        test_case_id=str(tc_id),
+        test_case_title=str(title),
+        description=str(objective),
+        acceptance_criteria=ac,
+        priority=priority,
+        generated_by="casegeni",
+    )
+
+
+def _generate_tests_via_casegeni(
+    change_request: str,
+    impacted_test_cases: List[ImpactedTestCase],
+    coverage_gaps: List[CoverageGap],
+    llm_model: str,
+    llm_temperature: float,
+    llm_provider: Optional[str],
+    llm_api_key: Optional[str],
+    llm_endpoint: Optional[str],
+    kb_project_ids: Optional[List[str]],
+    kb_enabled: bool,
+) -> List[GeneratedTestCase]:
+    payload: dict[str, Any] = {
+        "text": _format_casegeni_input(change_request, coverage_gaps),
+        "execution_mode": "online",
+        "reviewer_mode": "online",
+        "layers": ["UI", "API", "Database", "ETL"],
+        "test_types": ["Functional"],
+        "nf_subtypes": ["Security", "Performance", "Compatibility"],
+        "execution_tags": ["Regression", "Smoke"],
+        "max_test_count": max(10, min(60, len(impacted_test_cases) * 3 or 12)),
+        "max_per_ac": 6,
+        "use_llm": True,
+        "llm_model": llm_model,
+        "llm_temperature": llm_temperature,
+        "llm_provider": llm_provider,
+        "llm_api_key": llm_api_key,
+        "llm_endpoint": llm_endpoint,
+        "kb_enabled": kb_enabled,
+        "kb_project_ids": _normalized_kb_project_ids(kb_project_ids),
+    }
+
+    try:
+        with httpx.stream(
+            "POST",
+            f"{CASEGENI_URL}/generate/stream",
+            json=payload,
+            timeout=240,
+        ) as resp:
+            if resp.status_code != 200:
+                body = resp.read().decode("utf-8", errors="replace")
+                logger.warning("[ImpactAnalyzer] CaseGeni call failed (%s): %s", resp.status_code, body[:300])
+                return []
+
+            result = _extract_casegeni_result_from_sse(resp.iter_lines())
+            if not result:
+                return []
+
+        test_cases = result.get("test_cases")
+        if not isinstance(test_cases, list):
+            return []
+
+        generated: List[GeneratedTestCase] = []
+        for idx, tc in enumerate(test_cases, start=1):
+            if not isinstance(tc, dict):
+                continue
+            generated.append(_to_generated_test_case(tc, idx))
+
+        return generated[:40]
+    except Exception as exc:
+        logger.warning("[ImpactAnalyzer] CaseGeni integration exception: %s", exc)
+        return []

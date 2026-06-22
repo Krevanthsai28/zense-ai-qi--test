@@ -17,6 +17,7 @@ import {
   ScanText,
   type LucideIcon,
   Gamepad2,
+  GitBranch,
 } from "lucide-react";
 
 export interface AgentIconConfig {
@@ -150,6 +151,13 @@ export const AGENT_ICONS: Record<string, AgentIconConfig> = {
     solidBg: "bg-fuchsia-100 dark:bg-fuchsia-900/30",
     iconColor: "text-fuchsia-600 dark:text-fuchsia-400",
     borderColor: "border-fuchsia-500/50",
+  },
+  "impact-analyzer": {
+    Icon: GitBranch,
+    gradient: "from-purple-500 to-pink-600",
+    solidBg: "bg-purple-100 dark:bg-purple-900/30",
+    iconColor: "text-purple-600 dark:text-purple-400",
+    borderColor: "border-purple-500/50",
   },
 };
 

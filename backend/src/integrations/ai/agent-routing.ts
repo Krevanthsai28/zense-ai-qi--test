@@ -116,6 +116,11 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
       chat: "/chat/stream",
     },
   },
+  "impact-analyzer": {
+    baseUrlEnv: "IMPACT_ANALYZER_URL",
+    syncPath: "/analyze",
+    streamPath: "/analyze/stream",
+  },
   "visual-detector": {
     baseUrlEnv: "VISUAL_DETECTOR_URL",
     syncPath: "/run",
