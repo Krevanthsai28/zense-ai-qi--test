@@ -442,19 +442,20 @@ function preInstallExecutionDeps(projectPath) {
       return;
     }
 
-    // Use a small shell script so we can chain npm install → playwright install
-    // in a single detached process without blocking the event loop.
-    const script = [
-      `cd '${projectPath}'`,
-      'npm install',
-      `node_modules/.bin/playwright install chromium 2>/dev/null || npx playwright install chromium`,
-    ].join(' && ');
+    // Cross-platform: execute through host shell (cmd.exe on Windows, sh/bash on Unix).
+    // Keep it cwd-scoped so path quoting remains stable.
+    const script = 'npm install && npx playwright install chromium';
 
     console.log('[preInstall] Launching background dependency install for', projectPath);
-    const child = spawn('sh', ['-c', script], {
+    const child = spawn(script, [], {
       cwd: projectPath,
+      shell: true,
       stdio: 'ignore',
       detached: true,
+    });
+    child.on('error', (err) => {
+      // Non-fatal: generation has already completed; runtime install remains fallback.
+      console.warn('[preInstall] Background install process error (non-fatal):', err.message);
     });
     child.unref(); // allow parent process to exit/continue without waiting
   } catch (err) {
@@ -2422,7 +2423,9 @@ async function generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap
 function patchPageObjectGoto(code, pageUrl, isTs) {
   if (!code || typeof code !== 'string') return code;
   const urlLit = JSON.stringify(pageUrl || '');
-
+  // Strip `export default` statements (LLM-generated page objects use named export only)
+    code = code.replace(/\n\s*export\s+default\s+\w+\s*;?\s*$/m, '');
+    code = code.replace(/\n\s*module\.exports\s*=\s*\w+\s*;?\s*$/m, '');
   // TS variants:
   //   async goto(): Promise<void> { await this.page.goto(this.url); }
   //   goto() { return this.page.goto('https://...'); }
@@ -2443,6 +2446,21 @@ function patchPageObjectGoto(code, pageUrl, isTs) {
       /(\basync\s+)?goto\s*\(\s*\)\s*\{\s*(?:return\s+)?(?:await\s+)?this\.page\.goto\([^)]*\)\s*;?\s*\}/g,
       `async goto(url) { await this.page.goto(url || ${urlLit}); }`,
     );
+  }
+   const trimmed = code.trimEnd();
+  // Ensure the class is properly closed. The LLM sometimes emits `};`,
+  // a trailing comment, or simply omits the closing brace entirely.
+  const hasClass = /\bexport\s+class\b|\bclass\s+[A-Z][A-Za-z0-9_]*\b/.test(trimmed);
+  const endsWithClassBrace = /\}\s*;?\s*$/.test(trimmed);
+  // Count open vs close braces to decide if an extra `}` is actually needed.
+  const openCount = (trimmed.match(/\{/g) || []).length;
+  const closeCount = (trimmed.match(/\}/g) || []).length;
+  if (hasClass && openCount > closeCount) {
+    code = trimmed + '\n}\n';
+  } else if (hasClass && !endsWithClassBrace) {
+    code = trimmed + '\n}\n';
+  } else {
+    code = trimmed + '\n';
   }
   return code;
 }
@@ -2504,6 +2522,36 @@ function sanitizeFeatureContent(content) {
   }).join('\n');
 
   if (!out.endsWith('\n')) out += '\n';
+  return out;
+}
+
+/**
+ * Force page-object imports to named form so generated code consistently uses:
+ *   import { LoginPage } from '../pages/LoginPage';
+ * Also normalizes CommonJS require default patterns for page-object paths.
+ */
+function normalizePageObjectImports(code) {
+  if (!code || typeof code !== 'string') return code;
+  let out = code;
+
+  // ESM default import -> named import
+  out = out.replace(
+    /^import\s+([A-Z][A-Za-z0-9_$]*)\s+from\s+(['"][^'"]*\/pages\/[^'"]+['"])\s*;?$/gm,
+    'import { $1 } from $2;'
+  );
+
+  // CommonJS default import -> named destructuring
+  out = out.replace(
+    /^(?:const|let|var)\s+([A-Z][A-Za-z0-9_$]*)\s*=\s*require\(\s*(['"][^'"]*\/pages\/[^'"]+['"])\s*\)\s*;?$/gm,
+    'const { $1 } = require($2);'
+  );
+
+  // CommonJS require(...).default -> named destructuring
+  out = out.replace(
+    /^(?:const|let|var)\s+([A-Z][A-Za-z0-9_$]*)\s*=\s*require\(\s*(['"][^'"]*\/pages\/[^'"]+['"])\s*\)\s*\.default\s*;?$/gm,
+    'const { $1 } = require($2);'
+  );
+
   return out;
 }
 
@@ -2589,7 +2637,8 @@ function sanitizeStepDefinitions(code, isTs) {
       return `${kw}(${q}${escaped}${q}`;
     },
   );
-
+  // Normalize all page-object imports to named style.
+  out = normalizePageObjectImports(out);
   // For TS files, add ts-nocheck to avoid implicit-any/strict failures under
   // transpile-only (it still transpiles cleanly).
   if (isTs && !/^\s*\/\/\s*@ts-nocheck\b/.test(out)) {
@@ -2624,6 +2673,11 @@ function sanitizeGeneratedStepBodies(code) {
       '$1',
     );
 
+    // Remove semantically duplicate consecutive actions that LLM often emits:
+    // 1) two immediate navigations on the same page object
+    // 2) login/submit click variants fired back-to-back on the same object
+    fixed = stripConsecutiveConflictingPageCalls(fixed);
+
     const firstParam = extractFirstStepCallbackParam(fixed);
     if (firstParam) {
       fixed = fixed.replace(
@@ -2636,6 +2690,29 @@ function sanitizeGeneratedStepBodies(code) {
       out = out.slice(0, b.blockStart) + fixed + out.slice(b.blockEnd);
     }
   }
+
+  return out;
+}
+
+function stripConsecutiveConflictingPageCalls(code) {
+  let out = String(code || '');
+
+  // Consecutive `.goto(...)` on the same variable is almost always accidental.
+  // Keep the first call and drop immediate repeats.
+  out = out.replace(
+    /(^[ \t]*await\s+([A-Za-z_$][\w$]*)\.goto\([^\n;]*\)\s*;\s*\n)([ \t]*await\s+\2\.goto\([^\n;]*\)\s*;\s*\n)+/gm,
+    '$1',
+  );
+
+  const submitLike = '(?:clickLoginButton|clickSubmitButton|clickLogin|clickSubmit|submit|login)';
+  const submitPair = new RegExp(
+    '(^[ \\t]*await\\s+([A-Za-z_$][\\w$]*)\\.' + submitLike + '\\([^\\n;]*\\)\\s*;\\s*\\n)' +
+    '([ \\t]*await\\s+\\2\\.' + submitLike + '\\([^\\n;]*\\)\\s*;\\s*\\n)+',
+    'gm',
+  );
+
+  // Same object + back-to-back submit-like actions are treated as duplicates.
+  out = out.replace(submitPair, '$1');
 
   return out;
 }
@@ -3326,12 +3403,30 @@ function buildElementCatalogue(elements) {
       if (type === 'submit' || type === 'button') {
         methods.click = reserveMethod(`click${methodSubjectClick}`);
       } else {
+         const textInputTypes = new Set([
+        'text', 'password', 'email', 'search', 'tel', 'url',
+        'number', 'date', 'time', 'datetime-local', 'month', 'week',
+        ''
+      ]);
+      const clickInputTypes = new Set(['submit', 'button', 'image', 'reset']);
+
+      if (tag === 'select') {
+        methods.select = reserveMethod(`select${methodSubjectType}`);
+      } else if (tag === 'textarea' || textInputTypes.has(type)) {
         methods.type = type === 'password'
           ? reserveMethod('enterPassword')
           : reserveMethod(`enter${methodSubjectType}`);
+           } else if (clickInputTypes.has(type)) {
+        methods.click = reserveMethod(`click${methodSubjectClick}`);
+      }
+
+        if (type === 'checkbox' || type === 'radio') {
+        methods.check = reserveMethod(`check${methodSubjectCheck}`);
+      }
         if (tag === 'select') methods.select = reserveMethod(`select${methodSubjectType}`);
         if (type === 'checkbox') methods.check = reserveMethod(`check${methodSubjectCheck}`);
       }
+    
     } else if (el._kind === 'button' || el._kind === 'link') {
       methods.click = reserveMethod(`click${methodSubjectClick}`);
     } else if (el._kind === 'heading') {
@@ -3642,9 +3737,10 @@ function buildPageObjectFallback(className, url, catalogue, isTs) {
   const header = isTs
     ? `import { Page, Locator } from '@playwright/test';\n\nexport class ${className} {\n  readonly page: Page;\n  readonly url: string;\n${locatorFields.length ? '  ' + locatorFields.join('\n  ') + '\n' : ''}\n  constructor(page: Page) {\n    this.page = page;\n    this.url = ${JSON.stringify(url)};\n${ctorAssignments.length ? ctorAssignments.join('\n') + '\n' : ''}  }\n\n  async goto(): Promise<void> { await this.page.goto(this.url); }\n`
     : `class ${className} {\n  constructor(page) {\n    this.page = page;\n    this.url = ${JSON.stringify(url)};\n${ctorAssignments.length ? ctorAssignments.join('\n') + '\n' : ''}  }\n\n  async goto() { await this.page.goto(this.url); }\n`;
-
-  const footer = isTs ? '}\n\nexport default ' + className + ';\n' : '}\n\nmodule.exports = ' + className + ';\n';
-  return header + '\n' + actions.join('\n') + '\n' + footer;
+ // We emit a named export for both JS and TS page objects.
+  const body = actions.length ? actions.join('\n') + '\n' : '';
+  const footer = '}\n';
+  return header + '\n' + body + footer;
 }
 
 function locatorSuffixFor(el) {
@@ -3706,6 +3802,56 @@ function extractMethodNames(code) {
   while ((m = reGetter.exec(code))) names.add(m[1]);
   names.delete('constructor');
   return Array.from(names);
+}
+
+function sanitizeGeneratedPlaywrightSpec(code) {
+  let src = String(code || '');
+  if (!src) return src;
+
+  // Normalize default page-object imports to named imports.
+  src = src.replace(
+    /^import\s+([A-Z][A-Za-z0-9_$]*)\s+from\s+(['"](?:\.\.\/)+pages\/[^'"]+['"])\s*;/gm,
+    'import { $1 } from $2;'
+  );
+
+  // Remove duplicate awaited page-object calls within each test body.
+  // Tracks seen calls per-test so the same method+args cannot appear twice
+  // in one test (consecutive or not), while allowing reuse across tests.
+  const lines = src.split(/\r?\n/);
+  const out = [];
+  let previousAwait = null;
+  let insideTest = false;
+  const seenInCurrentTest = new Set();
+
+  for (const line of lines) {
+    const normalized = line.trim();
+
+    // Detect entry of a test(...) async block.
+    if (/^\s*test\s*\(/.test(line) && /=>\s*\{/.test(line)) {
+      insideTest = true;
+      seenInCurrentTest.clear();
+    }
+
+    const isAwaitCall = /^await\s+[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\([^)]*\);$/.test(normalized);
+
+    if (isAwaitCall) {
+      // Drop consecutive identical lines.
+      if (normalized === previousAwait) continue;
+      // Within a test body, drop non-consecutive repeats of the same call.
+      if (insideTest && seenInCurrentTest.has(normalized)) continue;
+      if (insideTest) seenInCurrentTest.add(normalized);
+    }
+
+    // Detect end of test block.
+    if (insideTest && /^\s*\}\s*\)\s*;?\s*$/.test(line)) {
+      insideTest = false;
+      seenInCurrentTest.clear();
+    }
+
+    out.push(line);
+    previousAwait = isAwaitCall ? normalized : null;
+  }
+  return out.join('\n');
 }
 
 function preservesDslStepOrder(code, annotatedDsl) {
@@ -3885,6 +4031,16 @@ function sanitizeGeneratedSpecCode(code) {
   let out = String(code || '');
   if (!out) return out;
 
+  // Ensure generated specs always navigate using env/config-driven URL.
+  // If LLM emits `await loginPage.goto();`, rewrite to use BASE_URL/APP_URL.
+  out = out.replace(
+    /(await\s+[A-Za-z_$][\w$]*\.goto\()\s*(\)\s*;)/g,
+    "$1process.env.BASE_URL || process.env.APP_URL || '/'$2",
+  );
+
+  // Normalize all page-object imports to named style.
+  out = normalizePageObjectImports(out);
+
   // Strip index-based and chained fallback locators before any other processing.
   out = stripForbiddenLocatorChaining(out);
 
@@ -3893,6 +4049,9 @@ function sanitizeGeneratedSpecCode(code) {
     /(^[ \t]*await\s+([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\(([^\n;]*)\)\s*;\s*\n)([ \t]*await\s+\2\.\3\(\4\)\s*;\s*\n)+/gm,
     '$1',
   );
+
+  // Remove common semantically-duplicate consecutive actions (goto/login/submit).
+  out = stripConsecutiveConflictingPageCalls(out);
 
   if (!out.endsWith('\n')) out += '\n';
   return out;
@@ -4149,7 +4308,6 @@ function annotateDSLWithPageObjects(dsl, pageObjectIndex) {
   let activePo = null;
   let lastTypeLocator = null;
   let lastTypeMethod = null;
-
   for (const step of dsl.steps || []) {
     const copy = { ...step };
     if (step.action === 'navigate') {
@@ -4246,9 +4404,13 @@ function buildSpecFallback(dsl, isTs, pageObjectIndex) {
   for (const [className, file] of usedPos) {
     const importPath = `../pages/${file.replace(/\.(ts|js)$/, '')}`;
     lines.push(isTs
-      ? `import ${className} from ${JSON.stringify(importPath)};`
+      ? `import { ${className} } from ${JSON.stringify(importPath)};`
       : `const ${className} = require(${JSON.stringify(importPath)});`);
   }
+
+  const envBaseExpr = "process.env.BASE_URL || process.env.APP_URL";
+  const dslBase = String((dsl && (dsl.appUrl || dsl.url)) || '').trim();
+  const fallbackBase = dslBase || '/';
 
   // ── Test-data block: externalise literal IDs / amounts ──────────────
   const testData = extractTestData(dsl);
@@ -4266,6 +4428,7 @@ function buildSpecFallback(dsl, isTs, pageObjectIndex) {
   lines.push(`// DSL: ${dsl.testCaseId}`);
   lines.push(`test.describe(${JSON.stringify(dsl.testCaseName)}, () => {`);
   lines.push(`  test(${JSON.stringify(dsl.testCaseId)}, async ({ page }) => {`);
+  lines.push(`    const baseUrl = ${envBaseExpr} || ${JSON.stringify(fallbackBase)};`);
 
   // Instantiate every page object up front so steps can reuse the variables.
   const instances = new Map();
@@ -4274,30 +4437,49 @@ function buildSpecFallback(dsl, isTs, pageObjectIndex) {
     instances.set(className, varName);
     lines.push(`    const ${varName} = new ${className}(page);`);
   }
-
+  let lastRenderedStep = null;
   for (const step of dsl.steps || []) {
-    lines.push('    ' + dslStepToPlaywright(step, instances, testData));
+    lines.push('    ' + dslStepToPlaywright(step, instances, testData, 'baseUrl'));
   }
   lines.push('  });');
   lines.push('});');
   return lines.join('\n') + '\n';
 }
 
-function dslStepToPlaywright(step, instances, testData) {
+function hasRenderableStepValue(step) {
+  if (!step || step.value === undefined || step.value === null) return false;
+  if (typeof step.value === 'string') return step.value.trim().length > 0;
+  return true;
+}
+
+function hasRenderableStepValue(step) {
+  if (!step || step.value === undefined || step.value === null) return false;
+  if (typeof step.value === 'string') return step.value.trim().length > 0;
+  return true;
+}
+
+function dslStepToPlaywright(step, instances, testData, baseUrlVar = 'baseUrl') {
   const value = step.value !== undefined ? JSON.stringify(step.value) : '';
 
   // Page-object path (preferred — never hardcodes a locator).
   if (step._po && instances && instances.has(step._po.className)) {
     const inst = instances.get(step._po.className);
+    const methodName = String(step._po.method || '').toLowerCase();
+    const isDataEntryMethod = /enter|type|fill|set|select/.test(methodName);
     if (step.action === 'navigate') {
-      return `await ${inst}.goto();`;
+      return `await ${inst}.goto(${baseUrlVar});`;
     }
     if (step.action === 'assert_visible') {
       // The PO method already encapsulates the visibility wait.
       return `await ${inst}.${step._po.method}();`;
     }
+      // Skip data-entry methods (enter*, type*, fill*, set*, select*) without values.
+    if (isDataEntryMethod && !hasRenderableStepValue(step)) {
+      return null;
+    }
     if (step.action === 'type' || step.action === 'select') {
-      return `await ${inst}.${step._po.method}(${value || '""'});`;
+      if (!hasRenderableStepValue(step)) return null;
+       return `await ${inst}.${step._po.method}(${value});`;
     }
     return `await ${inst}.${step._po.method}();`;
   }
@@ -4336,12 +4518,11 @@ function dslStepToPlaywright(step, instances, testData) {
   // Substitute testData references so values aren't hardcoded.
   if (target) target = resolveTestDataRef(target);
 
-  switch (step.action) {
+   switch (step.action) {
     case 'navigate':
-      return `await page.goto(${JSON.stringify(step.value || '/')});`;
+      return `await page.goto(${baseUrlVar});`;
     case 'type':
-      if (!target) return `// TODO: fill "${String(step.locator || '').replace(/"/g, '\\"')}" — locator could not be resolved`;
-      return `await ${target}.fill(${value || '""'});${bestEffortComment}`;
+      return `await ${target}.fill(${value || '""'});`;
     case 'click':
       if (!target) return `// TODO: click "${String(step.locator || '').replace(/"/g, '\\"')}" — locator could not be resolved`;
       return `await ${target}.click();${bestEffortComment}`;
@@ -5353,10 +5534,10 @@ function generateCommonStepsFile(isTs, appUrl, patterns, pageObjectIndex) {
     ? "import { Given, When, Then } from '@cucumber/cucumber';\nimport { expect } from '@playwright/test';"
     : "const { Given, When, Then } = require('@cucumber/cucumber');\nconst { expect } = require('@playwright/test');";
 
-  const pomImport = hasPOM && firstPO
+ const pomImport = hasPOM && firstPO
     ? (isTs
-      ? `\nimport ${firstPO.className} from '../../pages/${firstPO.file.replace(/\.(ts|js)$/, '')}';`
-      : `\nconst ${firstPO.className} = require('../../pages/${firstPO.file.replace(/\.(ts|js)$/, '')}');`)
+      ? `\nimport { ${firstPO.className} } from '../../pages/${firstPO.file.replace(/\.(ts|js)$/, '')}';`
+      : `\nconst { ${firstPO.className} } = require('../../pages/${firstPO.file.replace(/\.(ts|js)$/, '')}');`)
     : '';
 
   const pomVarDecl = hasPOM && firstPO
@@ -5600,8 +5781,8 @@ function bddStepDefinitionsTemplateWithPOM(isTs, appUrl, pageObjectIndex) {
 
   const imports = pageObjectIndex.map((po) =>
     isTs
-      ? `import ${po.className} from '../../pages/${po.file.replace(/\.(ts|js)$/, '')}';`
-      : `const ${po.className} = require('../../pages/${po.file.replace(/\.(ts|js)$/, '')}');`
+      ? `import { ${po.className} } from '../../pages/${po.file.replace(/\.(ts|js)$/, '')}';`
+      : `const { ${po.className} } = require('../../pages/${po.file.replace(/\.(ts|js)$/, '')}');`
   ).join('\n');
 
   // Build dispatch tables keyed by purpose (camelCase) so generic Gherkin
@@ -6461,7 +6642,6 @@ function basePageTemplate(isTs) {
     await this.page.waitForLoadState('networkidle');
   }
 }
-${isTs ? '\nexport default BasePage;' : ''}
 `;
 }
 
