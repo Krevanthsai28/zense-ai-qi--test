@@ -28,6 +28,8 @@ from db import (
 from core.embeddings import get_embedding_service, EmbeddingService, set_embedding_config, clear_embedding_config
 from core.chunking import ContentChunker
 from core.document_llm import normalize_document, describe_visual_content
+from core.payments_detector import detect_payments_domain
+from core.payments_auditor import get_payments_auditor
 from connectors import (
     JiraConnector,
     ConfluenceConnector,
@@ -805,12 +807,23 @@ async def upload_file(
                 llm_config=doc_llm_cfg,
             )
 
+        # ── Payments domain detection ────────────────────────────────────
+        detection = detect_payments_domain(content_item.content)
+        is_payments_doc = detection.is_payments
+        if is_payments_doc:
+            # Override content_type so chunker routes to PaymentsFlowExtractor
+            content_item.content_type = "payment_flow"
+
         # Chunk the document for optimal RAG retrieval
         chunker = ContentChunker()
         chunks = chunker.chunk_text(
             content_item.content,
             content_type=content_item.content_type,
-            metadata={"source_file": file.filename},
+            metadata={
+                "source_file": file.filename,
+                "parent_file": file.filename,
+                "file_name": file.filename or "",
+            },
         )
 
         if not chunks:
@@ -819,14 +832,31 @@ async def upload_file(
                 detail="Document could not be split into chunks."
             )
 
-        # Map content type
+        # Map content type to DB enum
         content_type_map = {
             "requirement": DBContentType.REQUIREMENT,
             "test_case": DBContentType.TEST_CASE,
             "user_story": DBContentType.USER_STORY,
             "documentation": DBContentType.DOCUMENTATION,
+            # Payments types — stored as DOMAIN_KNOWLEDGE; real category in metadata_
+            "payment_flow": DBContentType.DOMAIN_KNOWLEDGE,
+            "mandate_flow": DBContentType.DOMAIN_KNOWLEDGE,
+            "clearing_settlement_flow": DBContentType.DOMAIN_KNOWLEDGE,
+            "exception_flow": DBContentType.DOMAIN_KNOWLEDGE,
         }
         db_content_type = content_type_map.get(content_item.content_type, DBContentType.DOCUMENTATION)
+
+        # ── Payments completeness audit ──────────────────────────────────
+        payments_audit = None
+        if is_payments_doc:
+            from core.payments_extractor import get_payments_flow_extractor
+            extractor = get_payments_flow_extractor()
+            doc_id = content_item.external_id or ""
+            doc_title = content_item.title or file.filename or ""
+            flow_chunks = extractor.extract(content_item.content, doc_title=doc_title, doc_id=doc_id)
+            auditor = get_payments_auditor()
+            audit_report = auditor.audit(flow_chunks)
+            payments_audit = audit_report.to_dict()
 
         # Process each chunk: dedup → batch embed → store
         chunks_stored = 0
@@ -875,10 +905,13 @@ async def upload_file(
                     external_id=f"{content_item.external_id}:chunk:{i}",
                     metadata_={
                         **(content_item.metadata or {}),
+                        # Chunk-level metadata (for payments chunks this contains
+                        # the full PaymentFlowChunk metadata; for generic chunks
+                        # it just has the standard fields below)
+                        **chunks[i].get("metadata", {}),
                         "parent_file": file.filename,
                         "chunk_index": i,
                         "total_chunks": total_chunks,
-                        # Document-understanding LLM selection (Phase 1 — stored for audit/Phase 2 use)
                         "extraction_mode": extraction_mode or "native",
                         **({
                             "document_llm_provider": document_llm_provider,
@@ -905,6 +938,10 @@ async def upload_file(
                 "document_llm_model": document_llm_model,
                 "document_llm_provider": document_llm_provider,
             } if document_llm_provider else {}),
+            **({"is_payments_document": True, "payments_detection": {
+                "confidence": detection.confidence,
+                "domains_detected": detection.domains_detected,
+            }, "payments_audit": payments_audit} if is_payments_doc else {}),
         }
 
     except Exception as e:

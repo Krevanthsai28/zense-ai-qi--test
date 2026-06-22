@@ -45,6 +45,11 @@ class ContentTypeEnum(str, Enum):
     STANDARD = "standard"
     TEMPLATE = "template"
     DOCUMENTATION = "documentation"
+    # ── Payments domain ──────────────────────────────────────────────
+    PAYMENT_FLOW = "payment_flow"
+    MANDATE_FLOW = "mandate_flow"
+    CLEARING_SETTLEMENT_FLOW = "clearing_settlement_flow"
+    EXCEPTION_FLOW = "exception_flow"
     OTHER = "other"
 
 
