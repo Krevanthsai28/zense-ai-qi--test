@@ -99,8 +99,12 @@ _ACTOR_RE = re.compile(
     re.IGNORECASE,
 )
 _RULE_RE = re.compile(
-    r"(?m)^[-•*]\s*(.{10,200})$"
-    r"|(?:rule|policy|must|shall|should|required|mandatory)[:\s]+(.{10,200})",
+    # Pattern 1: bullet list items
+    r"(?m)^[-\u2022*]\s*(.{10,200})$"
+    # Pattern 2: keyword-prefixed rules (rule: / must: / shall: ...)
+    r"|(?:rule|policy|must|shall|should|required|mandatory)[:\s]+(.{10,200})"
+    # Pattern 3: standalone sentence-lines (no bullet) — caught by actionable filter
+    r"|(?m)^([A-Z][^\n]{25,200})$",
     re.IGNORECASE,
 )
 _STATE_RE = re.compile(
@@ -214,11 +218,17 @@ class PaymentFlowChunk:
             parts.append("\n## State Transitions\n" + "\n".join(f"- {s}" for s in self.state_transitions))
         if self.exceptions:
             parts.append("\n## Exceptions\n" + "\n".join(f"- {e}" for e in self.exceptions))
+        if self.uat_story_seeds:
+            parts.append("\n## UAT User Stories\n" + "\n".join(f"- {u}" for u in self.uat_story_seeds))
         if self.acceptance_criteria_seeds:
             parts.append(
-                "\n## Acceptance Criteria Seeds\n"
+                "\n## Acceptance Criteria\n"
                 + "\n".join(f"- {a}" for a in self.acceptance_criteria_seeds)
             )
+        if self.test_scenario_seeds:
+            parts.append("\n## Test Scenarios\n" + "\n".join(f"- {t}" for t in self.test_scenario_seeds))
+        if self.negative_case_seeds:
+            parts.append("\n## Negative Test Cases\n" + "\n".join(f"- {n}" for n in self.negative_case_seeds))
         return "\n".join(parts)
 
     def to_metadata(self) -> Dict[str, Any]:
@@ -292,9 +302,79 @@ class PaymentsFlowExtractor:
     # ── Internal ──────────────────────────────────────────────────
 
     def _split_sections(self, text: str) -> List[str]:
-        """Split document into candidate flow sections."""
+        """
+        Split document into candidate flow sections — two-strategy approach.
+
+        Strategy 1 (preferred): split on known structural markers:
+          --- Slide N ---, ## headings, numbered sections, etc.
+        Strategy 2 (fallback): paragraph-heading grouping for normalized text
+          (e.g. after LLM normalization removed slide markers).
+        """
         parts = _SECTION_RE.split(text)
-        return [p for p in parts if p.strip()]
+        parts = [p.strip() for p in parts if p.strip()]
+        if len(parts) > 1:
+            return parts
+        # No structural markers matched — use paragraph-heading fallback
+        return self._group_by_headings(text)
+
+    def _group_by_headings(self, text: str) -> List[str]:
+        """
+        Fallback splitter for normalized/plain text without structural markers.
+
+        Algorithm:
+          1. Split on blank lines → paragraph blocks.
+          2. A *single-line* block whose first word is uppercase, has ≤8 words,
+             and has no trailing punctuation is treated as a section heading.
+          3. Each heading starts a new section; non-headings append to the current.
+          4. Thin sections (≤80 chars) are merged into the preceding section so
+             that diagram-only slides don't create useless solo chunks.
+        """
+        raw_blocks = [b.strip() for b in re.split(r"\n{2,}", text) if b.strip()]
+        if len(raw_blocks) <= 1:
+            return [text.strip()] if text.strip() else []
+
+        sections: List[str] = []
+        current: List[str] = []
+
+        for block in raw_blocks:
+            block_lines = [ln for ln in block.splitlines() if ln.strip()]
+            first_line = block_lines[0].strip() if block_lines else ""
+            words = first_line.split()
+
+            is_heading = (
+                len(block_lines) == 1          # single-line block only
+                and 1 <= len(words) <= 8
+                and bool(first_line) and first_line[0].isupper()
+                and not first_line.endswith(("." , ",", ";", "!", "?", ":"))
+                and not re.match(
+                    r"^[-\u2022*\u2013]|^Notes:\s|^\d+[.)\s]",
+                    first_line, re.IGNORECASE,
+                )
+            )
+
+            if is_heading and current:
+                combined = "\n\n".join(current)
+                if len(combined.strip()) >= 80:
+                    sections.append(combined)
+                current = [block]
+            else:
+                current.append(block)
+
+        if current:
+            combined = "\n\n".join(current)
+            if combined.strip():
+                sections.append(combined)
+
+        # Merge thin sections (≤80 chars) into the preceding section
+        # so diagram-only slides don't create isolated near-empty chunks
+        merged: List[str] = []
+        for section in sections:
+            if merged and len(section.strip()) <= 80:
+                merged[-1] = merged[-1] + "\n\n" + section.strip()
+            else:
+                merged.append(section.strip())
+
+        return merged if merged else [text.strip()]
 
     def _build_chunk(
         self,
@@ -374,20 +454,38 @@ class PaymentsFlowExtractor:
                 return cat
         return "supporting_rule"
 
-    # Patterns to exclude from business rules (noise)
+    # Patterns to exclude from business rules (navigation labels, format names, noise)
     _RULE_NOISE_RE = re.compile(
         r"(?:^Title:|^Content:|^Notes:|^---\s*Slide|^ISO20022|^SWIFT Standards"
         r"|^US Clearing|^UK Clearing|^South Africa|^ROA"
-        r"|start again\.?$|^-+$)",
+        r"|start again\.?$|^-+$"
+        r"|^[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+){1,3}$"  # pure title-case noun phrases (nav labels)
+        r")",
+        re.IGNORECASE,
+    )
+
+    # A genuine business rule must contain action/conditional/constraint language
+    _RULE_ACTIONABLE_RE = re.compile(
+        r"\b(must|shall|should|will\s+be|required|mandatory|allowed|not\s+allowed"
+        r"|only|maximum|minimum|limit|exceed|within|before|after|cannot|may\s+not"
+        r"|no\s+more|at\s+least|up\s+to|processed|cancelled|suspended|rejected"
+        r"|failed|enabled|presentment"
+        r"|authorized|authorize|authoris[ae]|can\s+be|are\s+to|to\s+be"
+        r"|authenticat(?:ed|ion\s+\w+))\b",  # 'authenticated' or 'authentication requires' but not bare 'authentication'
         re.IGNORECASE,
     )
 
     def _extract_rules(self, text: str) -> List[str]:
         rules: List[str] = []
         for m in _RULE_RE.finditer(text):
-            rule = (m.group(1) or m.group(2) or "").strip()
-            # Filter: must be substantive (>15 chars) and not noise
-            if rule and len(rule) > 15 and not self._RULE_NOISE_RE.search(rule):
+            rule = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+            # Keep only: substantive (>15 chars), not noise, contains action language
+            if (
+                rule
+                and len(rule) > 15
+                and not self._RULE_NOISE_RE.search(rule)
+                and self._RULE_ACTIONABLE_RE.search(rule)
+            ):
                 rules.append(rule)
         return self._dedupe(rules)[:20]
 
@@ -440,11 +538,12 @@ class PaymentsFlowExtractor:
     def _primary_actor(self, actors: List[str]) -> str:
         if not actors:
             return "Customer"
-        # Prefer customer-facing actors
-        preferred = ["customer", "merchant", "originator", "debtor", "payer"]
-        for a in actors:
-            if any(p in a.lower() for p in preferred):
-                return a.title()
+        # Prefer the party initiating or experiencing the flow
+        preferred = ["customer", "debtor", "payer", "originator", "merchant"]
+        for p in preferred:
+            for a in actors:
+                if p in a.lower():
+                    return a.title()
         return actors[0].title()
 
     def _infer_goal(self, flow_name: str, category: str) -> str:
@@ -462,58 +561,196 @@ class PaymentsFlowExtractor:
     def _infer_outcome(self, text: str) -> str:
         """Extract the expected outcome or result statement."""
         m = re.search(
-            r"(?:expected\s+result|outcome|result|confirmation|success)[:\s]+(.{10,200})",
+            # Require a longer phrase (>30 chars) to avoid grabbing parentheticals
+            # from compound nouns like 'consumer confirmation (mandate authentication)'
+            r"(?:expected\s+result|outcome|result\s+in|confirmation\s*:\s*|success)\s+(.{30,200})",
             text, re.IGNORECASE,
         )
         if m:
             return re.split(r"[.\n]", m.group(1))[0].strip()
         return ""
 
+    # ── State classification helpers ──────────────────────────────
+
+    _POSITIVE_STATES = frozenset({
+        "authorized", "authenticated", "completed", "accepted", "cleared",
+        "settled", "active", "registered", "confirmed", "approved", "submitted",
+    })
+    _NEGATIVE_STATES = frozenset({
+        "suspended", "cancelled", "rejected", "failed", "returned",
+        "declined", "blocked", "expired", "disputed", "reversed", "refused",
+    })
+
+    def _classify_state(self, state: str) -> str:
+        s = state.lower()
+        if any(p in s for p in self._POSITIVE_STATES):
+            return "positive"
+        if any(n in s for n in self._NEGATIVE_STATES):
+            return "negative"
+        return "intermediate"
+
     # ── Generation seed builders ───────────────────────────────────
 
     def _build_uat_seeds(self, c: PaymentFlowChunk) -> List[str]:
         seeds: List[str] = []
         actor = c.business_actor or "User"
-        # Happy-path seed
+
+        # Primary happy-path story
         seeds.append(
             f"As a {actor}, I want to {c.business_goal} "
-            f"so that {c.business_outcome or 'the transaction is completed successfully'}."
+            f"so that {c.business_outcome or 'the transaction is completed successfully and is auditable'}."
         )
-        # One UAT seed per significant exception
+
+        # TT authentication type stories (DebiCheck-specific)
+        tt_types = sorted(set(re.findall(r"\bTT[123]\b", c.full_flow_text)))
+        for tt in tt_types:
+            seeds.append(
+                f"As a {actor}, I want to authenticate a mandate using {tt} "
+                f"so that the mandate is authorised according to the {tt} timing and channel rules."
+            )
+
+        # Lifecycle visibility / audit trail story
+        seeds.append(
+            f"As a {actor}, I want to track the real-time status of my "
+            f"{c.flow_name.lower()} so that I have full visibility over the transaction lifecycle."
+        )
+
+        # Exception-handling stories
         for exc in c.exceptions[:3]:
             seeds.append(
                 f"As a {actor}, I want the system to handle '{exc}' gracefully "
-                f"so that I receive a clear reason and can take corrective action."
+                f"so that I receive a clear reason code and can take corrective action without data loss."
             )
+
         return seeds
 
     def _build_ac_seeds(self, c: PaymentFlowChunk) -> List[str]:
         seeds: List[str] = []
-        # State-based AC
-        for state in c.state_transitions[:6]:
-            seeds.append(f"The transaction must reach '{state}' state when the expected conditions are met.")
-        # Rule-based AC
-        for rule in c.business_rules[:5]:
-            seeds.append(f"Given the rule '{rule[:100]}', the system shall enforce it.")
-        # Message-based AC
-        for msg in c.input_messages[:4]:
-            seeds.append(f"The system must correctly process {msg} messages for this flow.")
-        # Exception AC
+        actor = c.business_actor or "User"
+        positive_states = [s for s in c.state_transitions if self._classify_state(s) == "positive"]
+        negative_states = [s for s in c.state_transitions if self._classify_state(s) == "negative"]
+
+        # ── Happy Path ──────────────────────────────────────────────
+        for state in positive_states[:3]:
+            seeds.append(
+                f"[Happy Path] Given a valid {actor} request, "
+                f"the system shall transition to '{state}' state and send confirmation."
+            )
+        for msg in c.input_messages[:3]:
+            seeds.append(
+                f"[Happy Path] The system shall correctly process {msg} messages "
+                f"and return a successful acknowledgement within SLA."
+            )
+        for rule in c.business_rules[:3]:
+            seeds.append(
+                f"[Happy Path] Given the rule '{rule[:100]}', "
+                f"the system shall enforce it and allow the transaction to proceed."
+            )
+
+        # ── Negative Scenarios ──────────────────────────────────────
         for exc in c.exceptions[:3]:
-            seeds.append(f"When a '{exc}' occurs, the system must return the correct reason code and update state.")
+            seeds.append(
+                f"[Negative] When '{exc}' occurs, the system must reject the request, "
+                f"return the correct reason code, and update the transaction state."
+            )
+        for state in negative_states[:2]:
+            seeds.append(
+                f"[Negative] When error conditions are met, "
+                f"the system shall transition to '{state}' state and notify all affected parties."
+            )
+        for rule in c.business_rules[:2]:
+            seeds.append(
+                f"[Negative] When the rule '{rule[:80]}' is violated, "
+                f"the system shall reject the transaction with an appropriate error code."
+            )
+
+        # ── Boundary Cases ───────────────────────────────────────────
+        seeds.append(
+            f"[Boundary] The system shall accept {c.flow_name} requests at the exact "
+            f"maximum and minimum allowed values for all mandatory fields."
+        )
+        seeds.append(
+            f"[Boundary] The system shall reject {c.flow_name} requests that exceed "
+            f"the maximum allowed field values."
+        )
+        if c.actors:
+            seeds.append(
+                f"[Boundary] The system shall reject operations where the "
+                f"{c.actors[0].title()} role is not authorised for this action."
+            )
+
+        # ── Exception Cases ──────────────────────────────────────────
+        seeds.append(
+            f"[Exception] When a network timeout occurs during {c.flow_name}, "
+            f"the system shall roll back to a consistent state and enable retry."
+        )
+        seeds.append(
+            f"[Exception] When a duplicate request is submitted for {c.flow_name}, "
+            f"the system shall detect and reject the duplicate with an idempotency error."
+        )
+        if c.upstream_dependencies:
+            seeds.append(
+                f"[Exception] When the upstream dependency '{c.upstream_dependencies[0][:60]}' "
+                f"is unavailable, the system shall fail gracefully and queue for retry."
+            )
+
         return seeds
 
     def _build_test_seeds(self, c: PaymentFlowChunk) -> List[str]:
         seeds: List[str] = []
-        seeds.append(f"Happy path: {c.flow_name} completes end-to-end without errors.")
-        for state in c.state_transitions[:4]:
-            seeds.append(f"Verify state transition to '{state}'.")
+        positive_states = [s for s in c.state_transitions if self._classify_state(s) == "positive"]
+        negative_states = [s for s in c.state_transitions if self._classify_state(s) == "negative"]
+
+        # Happy path
+        seeds.append(
+            f"TC-HP-01: {c.flow_name} — end-to-end happy path completes "
+            f"without errors and all state transitions are confirmed."
+        )
+        for i, state in enumerate(positive_states[:3], 2):
+            seeds.append(f"TC-HP-{i:02d}: Verify transition to '{state}' state under expected conditions.")
         for msg in c.input_messages[:3]:
-            seeds.append(f"Validate {msg} message structure and mandatory fields.")
+            seeds.append(
+                f"TC-MSG: Validate {msg} message structure, mandatory fields, "
+                f"and acknowledgement SLA."
+            )
+
+        # Negative / exception
+        for i, exc in enumerate(c.exceptions[:4], 1):
+            seeds.append(
+                f"TC-EX-{i:02d}: Trigger '{exc}' — verify state rollback, "
+                f"correct reason code returned, and {c.business_actor or 'User'} notified."
+            )
+        for state in negative_states[:2]:
+            seeds.append(
+                f"TC-NEG: Force transition to '{state}' state — "
+                f"verify notification and audit log entry."
+            )
+        for rule in c.business_rules[:3]:
+            seeds.append(f"TC-RU: Violate rule '{rule[:60]}' — verify the system enforces the constraint.")
+
+        # Boundary
+        seeds.append(
+            f"TC-BC-01: Submit {c.flow_name} with maximum allowed field values — system must accept."
+        )
+        seeds.append(
+            f"TC-BC-02: Submit {c.flow_name} with minimum allowed field values — system must accept."
+        )
+        seeds.append(
+            f"TC-BC-03: Submit {c.flow_name} with invalid/missing mandatory fields — system must reject."
+        )
+
+        # Dependencies
         for dep in c.upstream_dependencies[:2]:
-            seeds.append(f"Verify upstream dependency: '{dep[:80]}' is satisfied before flow starts.")
+            seeds.append(
+                f"TC-DEP-UP: Confirm upstream '{dep[:60]}' is satisfied before "
+                f"{c.flow_name} starts."
+            )
         for dep in c.downstream_dependencies[:2]:
-            seeds.append(f"Verify downstream outcome: '{dep[:80]}' is triggered after flow completes.")
+            seeds.append(
+                f"TC-DEP-DN: Confirm downstream '{dep[:60]}' is triggered after "
+                f"{c.flow_name} completes."
+            )
+
         return seeds
 
     def _build_negative_seeds(self, c: PaymentFlowChunk) -> List[str]:
