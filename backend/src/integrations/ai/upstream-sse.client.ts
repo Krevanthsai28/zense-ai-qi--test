@@ -197,14 +197,20 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
 
           // Store progress events in the in-memory map so the frontend can
           // poll for them when the SSE connection is buffered by a proxy.
-          if (args.progressKey && parsed.event === "progress") {
+          if (args.progressKey) {
             try {
               const payload = JSON.parse(parsed.data) as Record<string, unknown>;
-              activeStreamProgress.set(args.progressKey, {
-                stage: typeof payload.stage === "string" ? payload.stage : "",
-                percent: typeof payload.percent === "number" ? payload.percent : 0,
-                updatedAt: Date.now(),
-              });
+              const payloadType = typeof payload.type === "string" ? payload.type : null;
+              const payloadEvent = typeof payload.event === "string" ? payload.event : null;
+              const isProgress =
+                parsed.event === "progress" || payloadType === "progress" || payloadEvent === "progress";
+              if (isProgress) {
+                activeStreamProgress.set(args.progressKey, {
+                  stage: typeof payload.stage === "string" ? payload.stage : "",
+                  percent: typeof payload.percent === "number" ? payload.percent : 0,
+                  updatedAt: Date.now(),
+                });
+              }
             } catch {
               // Non-JSON progress event — ignore.
             }

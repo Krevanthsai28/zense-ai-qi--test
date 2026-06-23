@@ -2,7 +2,7 @@
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ChevronDown, ChevronRight, AlertCircle, CheckCircle2, TrendingUp } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { ImpactedTestCase } from "../types";
@@ -11,23 +11,11 @@ interface ImpactedTestCasesPanelProps {
   testCases: ImpactedTestCase[];
 }
 
-const priorityColors: Record<string, string> = {
-  Mandatory: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400",
-  High: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400",
-  Medium: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400",
-  Exclusions: "bg-slate-100 text-slate-800 dark:bg-slate-900/30 dark:text-slate-300",
-};
-
-const impactColors: Record<string, string> = {
-  High: "text-red-600 dark:text-red-400",
-  Medium: "text-amber-600 dark:text-amber-400",
-  Low: "text-green-600 dark:text-green-400",
-};
-
-const impactIcons: Record<string, any> = {
-  High: <AlertCircle className="w-4 h-4" />,
-  Medium: <TrendingUp className="w-4 h-4" />,
-  Low: <CheckCircle2 className="w-4 h-4" />,
+const priorityTitleColors: Record<string, string> = {
+  Mandatory: "text-red-700 dark:text-red-400",
+  High: "text-orange-700 dark:text-orange-400",
+  Medium: "text-amber-700 dark:text-amber-400",
+  Exclusions: "text-slate-700 dark:text-slate-300",
 };
 
 const priorityOrder: Record<string, number> = { Mandatory: 0, High: 1, Medium: 2, Exclusions: 3 };
@@ -40,28 +28,60 @@ function normalizeImpactLevel(value: string): "High" | "Medium" | "Low" {
   return "Low";
 }
 
-function displayTitleWithoutDuplicatedId(title: string, testCaseId: string): string {
+function stripTestCaseId(text: string, testCaseId: string): string {
+  if (!text?.trim()) return "";
   const escapedId = testCaseId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const startsWithId = new RegExp(`^\\[?${escapedId}\\]?[\\s|:_-]+`, "i");
-  const withoutLeadingId = title.replace(startsWithId, "").trim();
-  if (withoutLeadingId) {
-    return withoutLeadingId;
-  }
-
-  const containsIdOnly = new RegExp(`^${escapedId}$`, "i");
-  if (containsIdOnly.test(title.trim())) {
-    return "Scenario derived from impacted change";
-  }
-
-  return title;
+  const idToken = new RegExp(`\\b${escapedId}\\b`, "ig");
+  return text
+    .replace(idToken, " ")
+    .replace(/[|:_-]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
-function buildTestCaseSummary(testCase: ImpactedTestCase): string {
-  if (testCase.impact_reason?.trim()) {
-    return testCase.impact_reason.trim();
+function isGenericImpactReason(text: string): boolean {
+  return /^(high|medium|low)\s+impact\s*:/i.test(text.trim());
+}
+
+function resolveTestCaseTitle(testCase: ImpactedTestCase): string {
+  const id = testCase.test_case_id;
+  const candidates = [
+    testCase.test_case_title,
+    testCase.test_case_summary,
+    testCase.linked_requirement_title,
+    testCase.trace_path?.find((segment) => segment.fromLabel && !new RegExp(`^${id}$`, "i").test(segment.fromLabel.trim()))?.fromLabel,
+    testCase.trace_path?.find((segment) => segment.toLabel && !new RegExp(`^${id}$`, "i").test(segment.toLabel.trim()))?.toLabel,
+  ];
+
+  for (const rawCandidate of candidates) {
+    const candidate = (rawCandidate ?? "").trim();
+    if (!candidate) continue;
+    const normalized = stripTestCaseId(candidate, id);
+    if (!normalized) continue;
+    if (isGenericImpactReason(normalized)) continue;
+    return normalized;
   }
 
-  return `${testCase.coverage_type} coverage · ${testCase.impact_level} impact`;
+  return "Scenario title unavailable";
+}
+
+function resolveTestCaseSummary(testCase: ImpactedTestCase): string | null {
+  const title = resolveTestCaseTitle(testCase);
+  const candidates = [testCase.test_case_summary, testCase.test_case_scenario];
+
+  for (const rawCandidate of candidates) {
+    const candidate = rawCandidate?.trim();
+    if (!candidate) continue;
+    if (candidate === title) continue;
+    return candidate;
+  }
+
+  return null;
+}
+
+function resolveTestCaseDescription(testCase: ImpactedTestCase): string | null {
+  const description = testCase.test_case_description?.trim();
+  return description ? description : null;
 }
 
 function getMandatoryRationale(): string {
@@ -77,26 +97,29 @@ function formatRelationship(value: string): string {
 
 function renderLinkedList(title: string, values: string[] | undefined, variant: "outline" | "secondary" | "destructive" = "outline") {
   const list = values ?? [];
+  if (list.length === 0) {
+    return null;
+  }
+
   return (
     <div>
       <h4 className="font-semibold text-muted-foreground mb-1">
         {title} ({list.length})
       </h4>
-      {list.length > 0 ? (
-        <div className="flex flex-wrap gap-1">
-          {list.map((value) => (
-            <Badge
-              key={`${title}-${value}`}
-              variant={variant}
-              className={cn("font-mono text-xs", variant === "secondary" && "bg-purple-100/50 dark:bg-purple-900/30")}
-            >
-              {value}
-            </Badge>
-          ))}
-        </div>
-      ) : (
-        <p className="text-xs text-muted-foreground">None linked</p>
-      )}
+      <div className="flex flex-wrap gap-1">
+        {list.map((value) => (
+          <Badge
+            key={`${title}-${value}`}
+            variant={variant}
+            className={cn(
+              "font-mono text-xs",
+              variant === "secondary" && "bg-purple-200 text-purple-900 border border-purple-300 dark:bg-purple-800/40 dark:text-purple-100 dark:border-purple-700"
+            )}
+          >
+            {value}
+          </Badge>
+        ))}
+      </div>
     </div>
   );
 }
@@ -164,9 +187,6 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
         {orderedPriorities.map((priority) => {
           const tests = groupedByPriority[priority] ?? [];
           const priorityExpanded = expandedPriorities.has(priority);
-          const highCount = tests.filter((test) => test.impact_level === "High").length;
-          const mediumCount = tests.filter((test) => test.impact_level === "Medium").length;
-          const lowCount = tests.filter((test) => test.impact_level === "Low").length;
 
           return (
             <Card key={priority} className="overflow-hidden">
@@ -174,21 +194,16 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
                 onClick={() => togglePriorityExpand(priority)}
                 className="w-full text-left hover:bg-muted/50 transition-colors"
               >
-                <div className="p-4 flex items-center justify-between gap-3">
+                <div className="p-4 flex items-center gap-3">
                   <div className="flex items-center gap-3">
                     {priorityExpanded ? (
                       <ChevronDown className="w-5 h-5 text-muted-foreground" />
                     ) : (
                       <ChevronRight className="w-5 h-5 text-muted-foreground" />
                     )}
-                    <Badge className={cn("font-semibold", priorityColors[priority])}>{priority}</Badge>
-                    <span className="font-semibold text-foreground">Test Cases</span>
+                    <span className={cn("text-lg font-bold", priorityTitleColors[priority])}>{priority}</span>
+                    <span className="font-medium text-foreground">Test Cases</span>
                     <Badge variant="outline" className="font-mono">{tests.length}</Badge>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span>H: {highCount}</span>
-                    <span>M: {mediumCount}</span>
-                    <span>L: {lowCount}</span>
                   </div>
                 </div>
               </button>
@@ -200,49 +215,66 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
                       {getMandatoryRationale()}
                     </div>
                   )}
-                  {tests.map((testCase) => (
-                    <Card key={testCase.test_case_id} className="overflow-hidden">
-                      <button
-                        onClick={() => toggleExpand(testCase.test_case_id)}
-                        className="w-full text-left hover:bg-muted/50 transition-colors"
-                      >
-                        <div className="p-4 flex items-start gap-3">
-                          <div className="mt-0.5">
-                            {expandedIds.has(testCase.test_case_id) ? (
-                              <ChevronDown className="w-5 h-5 text-muted-foreground" />
-                            ) : (
-                              <ChevronRight className="w-5 h-5 text-muted-foreground" />
-                            )}
-                          </div>
+                  {tests.map((testCase) => {
+                    const title = resolveTestCaseTitle(testCase);
+                    const summary = resolveTestCaseSummary(testCase);
+                    const description = resolveTestCaseDescription(testCase);
 
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-start gap-2 mb-1 flex-wrap">
-                              <span className="font-semibold text-foreground truncate">
-                                {displayTitleWithoutDuplicatedId(testCase.test_case_title, testCase.test_case_id)}
-                              </span>
-                              <Badge variant="outline" className="text-xs">{testCase.test_case_id}</Badge>
-                              <span className="text-xs text-muted-foreground line-clamp-1">
-                                {buildTestCaseSummary(testCase)}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-2 mt-2 flex-wrap">
-                              <Badge variant="outline" className={cn("flex items-center gap-1", impactColors[testCase.impact_level])}>
-                                {impactIcons[testCase.impact_level]}
-                                {testCase.impact_level}
-                              </Badge>
-                              <Badge variant="secondary" className="text-xs">{testCase.coverage_type}</Badge>
-                              {typeof testCase.priority_score === "number" && (
-                                <Badge variant="outline" className="text-xs font-mono">Score {testCase.priority_score.toFixed(2)}</Badge>
+                    return (
+                      <Card key={testCase.test_case_id} className="overflow-hidden">
+                        <button
+                          onClick={() => toggleExpand(testCase.test_case_id)}
+                          className="w-full text-left hover:bg-muted/50 transition-colors"
+                        >
+                          <div className="p-4 flex items-start gap-3">
+                            <div className="mt-0.5">
+                              {expandedIds.has(testCase.test_case_id) ? (
+                                <ChevronDown className="w-5 h-5 text-muted-foreground" />
+                              ) : (
+                                <ChevronRight className="w-5 h-5 text-muted-foreground" />
                               )}
                             </div>
-                          </div>
-                        </div>
-                      </button>
 
-                      {expandedIds.has(testCase.test_case_id) && (
-                        <CardContent className="pt-0 pb-4 px-4 bg-muted/20 border-t">
-                          <div className="space-y-3 text-sm">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-start justify-between gap-3 mb-1">
+                                <div className="min-w-0 space-y-1">
+                                  <div className="min-w-0 flex items-start gap-2">
+                                    <span className="text-xs font-mono text-muted-foreground shrink-0">{testCase.test_case_id}</span>
+                                    <span className="font-semibold text-foreground truncate">
+                                      {title}
+                                    </span>
+                                  </div>
+                                  {summary && (
+                                    <p className="text-sm text-muted-foreground line-clamp-2 pl-[4.5rem]">
+                                      {summary}
+                                    </p>
+                                  )}
+                                </div>
+                                {typeof testCase.priority_score === "number" && (
+                                  <Badge variant="outline" className="text-xs font-mono shrink-0">Score {testCase.priority_score.toFixed(2)}</Badge>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+
+                        {expandedIds.has(testCase.test_case_id) && (
+                          <CardContent className="pt-0 pb-4 px-4 bg-muted/20 border-t">
+                            <div className="space-y-3 text-sm">
+                              {testCase.test_case_scenario && (
+                                <div>
+                                  <h4 className="font-semibold text-muted-foreground mb-1">Scenario</h4>
+                                  <p className="text-foreground">{testCase.test_case_scenario}</p>
+                                </div>
+                              )}
+
+                              {description && (
+                                <div>
+                                  <h4 className="font-semibold text-muted-foreground mb-1">Description</h4>
+                                  <p className="text-foreground whitespace-pre-wrap line-clamp-6">{description}</p>
+                                </div>
+                              )}
+
                             {testCase.linked_requirement_id && (
                               <div>
                                 <h4 className="font-semibold text-muted-foreground mb-1">Requirement Link</h4>
@@ -262,11 +294,11 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
                             {renderLinkedList("System Operation Links", testCase.linked_system_operation_ids)}
                             {renderLinkedList("Business Rule Links", testCase.linked_business_rules, "secondary")}
 
-                            <div>
-                              <h4 className="font-semibold text-muted-foreground mb-1">
-                                Trace Links ({testCase.trace_path?.length ?? 0})
-                              </h4>
-                              {testCase.trace_path && testCase.trace_path.length > 0 ? (
+                            {testCase.trace_path && testCase.trace_path.length > 0 && (
+                              <div>
+                                <h4 className="font-semibold text-muted-foreground mb-1">
+                                  Trace Links ({testCase.trace_path.length})
+                                </h4>
                                 <div className="space-y-1">
                                   {testCase.trace_path.map((segment, index) => (
                                     <div
@@ -280,15 +312,14 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
                                     </div>
                                   ))}
                                 </div>
-                              ) : (
-                                <p className="text-xs text-muted-foreground">No explicit graph links available for this test case.</p>
-                              )}
-                            </div>
+                              </div>
+                            )}
                           </div>
-                        </CardContent>
-                      )}
-                    </Card>
-                  ))}
+                          </CardContent>
+                        )}
+                      </Card>
+                    );
+                  })}
                 </CardContent>
               )}
             </Card>

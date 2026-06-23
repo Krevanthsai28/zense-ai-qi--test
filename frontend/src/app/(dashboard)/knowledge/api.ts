@@ -1690,7 +1690,7 @@ const graphBuildCache = new Map<string, KnowledgeGraph>();
 // Bump this string whenever the LLM extraction prompt changes significantly.
 // This automatically invalidates all cached extraction results from older prompt versions.
 const EXTRACTION_PROMPT_VERSION = 'v19';
-const GRAPH_BUILD_VERSION = 'v17';
+const GRAPH_BUILD_VERSION = 'v19';
 
 function buildBusinessRuleFallbackByStory(graph: KnowledgeGraph): Map<string, string[]> {
   const nodeTypeById = new Map<string, EnterpriseNodeKind>();
@@ -2228,6 +2228,9 @@ type LLMDefectRelationExtraction = {
 
 type StructuredTestCaseRow = {
   title: string;
+  summary?: string;
+  scenario?: string;
+  description?: string;
   refs: {
     tcIds: string[];
     usIds: string[];
@@ -3467,7 +3470,40 @@ export function invalidateGraphBuildOnly(projectId?: string): void {
 }
 
 function pushNodeIfMissing(graph: KnowledgeGraph, node: KnowledgeGraph['nodes'][number]): void {
-  if (graph.nodes.some((existing) => existing.id === node.id)) return;
+  const existingNode = graph.nodes.find((existing) => existing.id === node.id);
+  if (existingNode) {
+    const existingMetadata =
+      existingNode.metadata && typeof existingNode.metadata === 'object'
+        ? (existingNode.metadata as Record<string, unknown>)
+        : {};
+    const incomingMetadata =
+      node.metadata && typeof node.metadata === 'object'
+        ? (node.metadata as Record<string, unknown>)
+        : null;
+
+    if (incomingMetadata) {
+      const mergedMetadata: Record<string, unknown> = {
+        ...existingMetadata,
+        ...incomingMetadata,
+      };
+      const existingHidden =
+        existingMetadata.hidden && typeof existingMetadata.hidden === 'object'
+          ? (existingMetadata.hidden as Record<string, unknown>)
+          : {};
+      const incomingHidden =
+        incomingMetadata.hidden && typeof incomingMetadata.hidden === 'object'
+          ? (incomingMetadata.hidden as Record<string, unknown>)
+          : {};
+      if (Object.keys(existingHidden).length > 0 || Object.keys(incomingHidden).length > 0) {
+        mergedMetadata.hidden = {
+          ...existingHidden,
+          ...incomingHidden,
+        };
+      }
+      existingNode.metadata = mergedMetadata;
+    }
+    return;
+  }
 
   if (node.type === 'business_capability') {
     const hasEquivalentCapability = graph.nodes.some((existing) => {
@@ -3486,6 +3522,117 @@ function pushNodeIfMissing(graph: KnowledgeGraph, node: KnowledgeGraph['nodes'][
   }
 
   graph.nodes.push(node);
+}
+
+function buildHiddenNodeMetadata(
+  item: KnowledgeItem,
+  nodeType: 'test_case' | 'bug',
+  overrides?: {
+    title?: string;
+    summary?: string;
+    scenario?: string;
+    description?: string;
+  },
+): Record<string, unknown> {
+  const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+
+  const title =
+    overrides?.title
+    ?? asString(metadata.title as unknown)
+    ?? asString(metadata.test_case_title as unknown)
+    ?? asString(metadata.defect_title as unknown)
+    ?? item.title
+    ?? undefined;
+
+  const summary =
+    overrides?.summary
+    ?? asString(metadata.summary as unknown)
+    ?? asString(metadata.scenario_summary as unknown)
+    ?? asString(metadata.short_description as unknown)
+    ?? title
+    ?? undefined;
+
+  const scenario =
+    overrides?.scenario
+    ?? asString(metadata.scenario as unknown)
+    ?? asString(metadata.scenario_type as unknown)
+    ?? asString(metadata.test_scenario as unknown)
+    ?? undefined;
+
+  const description =
+    overrides?.description
+    ?? asString(metadata.description as unknown)
+    ?? asString(metadata.details as unknown)
+    ?? (item.content ? item.content.slice(0, 1200) : undefined);
+
+  const hidden: Record<string, string> = {};
+  if (title) hidden.title = title;
+  if (summary) hidden.summary = summary;
+  if (scenario) hidden.scenario = scenario;
+  if (description) hidden.description = description;
+
+  return {
+    sourceItemId: item.id,
+    sourceContentType: item.contentType,
+    nodeType,
+    hidden,
+  };
+}
+
+function pushTestCaseNode(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+  input: {
+    id: string;
+    label: string;
+    score: number;
+    evidence: string[];
+    scenario?: string;
+    summary?: string;
+    description?: string;
+  },
+): void {
+  pushNodeIfMissing(graph, {
+    id: input.id,
+    label: input.label,
+    type: 'test_case',
+    group: ENTERPRISE_NODE_LABELS.test_case,
+    score: input.score,
+    evidence: input.evidence,
+    metadata: buildHiddenNodeMetadata(item, 'test_case', {
+      title: input.label,
+      summary: input.summary,
+      scenario: input.scenario,
+      description: input.description,
+    }),
+  });
+}
+
+function pushDefectNode(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+  input: {
+    id: string;
+    label: string;
+    score: number;
+    evidence: string[];
+    summary?: string;
+    description?: string;
+  },
+): void {
+  pushNodeIfMissing(graph, {
+    id: input.id,
+    label: input.label,
+    type: 'bug',
+    group: ENTERPRISE_NODE_LABELS.bug,
+    score: input.score,
+    evidence: input.evidence,
+    metadata: buildHiddenNodeMetadata(item, 'bug', {
+      title: input.label,
+      summary: input.summary,
+      description: input.description,
+    }),
+  });
 }
 
 function normalizeBusinessCapabilityToken(value: string): string {
@@ -4590,13 +4737,68 @@ function extractStructuredTestCaseRows(item: KnowledgeItem): StructuredTestCaseR
       rawRecord.system_operation_id,
     ]);
 
+    const scenario = pickMeaningfulLabel(
+      asString(rawRecord['Test Scenario']),
+      asString(rawRecord.test_scenario),
+      asString(rawRecord.Scenario),
+      asString(rawRecord.scenario),
+      asString(rawRecord['Scenario Name']),
+      asString(rawRecord.scenario_name),
+    ) ?? undefined;
+
+    const explicitTitle = pickMeaningfulLabel(
+      asString(rawRecord['Test Title']),
+      asString(rawRecord.test_title),
+      asString(rawRecord['Test Case Title']),
+      asString(rawRecord.test_case_title),
+      asString(rawRecord['Scenario Title']),
+      asString(rawRecord.scenario_title),
+      asString(rawRecord.TestCase),
+      asString(rawRecord.test_case),
+      asString(rawRecord.Name),
+      asString(rawRecord.name),
+    ) ?? undefined;
+
+    const expectedResult = pickMeaningfulLabel(
+      asString(rawRecord['Expected Result']),
+      asString(rawRecord.expected_result),
+      asString(rawRecord.expectedResult),
+      asString(rawRecord['Expected Outcome']),
+      asString(rawRecord.expected_outcome),
+      asString(rawRecord.outcome),
+    ) ?? undefined;
+
+    const freeformDescription = pickMeaningfulLabel(
+      asString(rawRecord.Description),
+      asString(rawRecord.description),
+      asString(rawRecord.Details),
+      asString(rawRecord.details),
+      asString(rawRecord.Notes),
+      asString(rawRecord.notes),
+      asString(rawRecord['Test Description']),
+      asString(rawRecord.test_description),
+    ) ?? undefined;
+
+    const summary = pickMeaningfulLabel(
+      asString(rawRecord.Summary),
+      asString(rawRecord.summary),
+      asString(rawRecord['Short Description']),
+      asString(rawRecord.short_description),
+      explicitTitle,
+      scenario,
+    ) ?? undefined;
+
+    const descriptionParts = [
+      freeformDescription,
+      scenario && scenario !== summary ? `Scenario: ${scenario}` : undefined,
+      expectedResult ? `Expected Result: ${expectedResult}` : undefined,
+    ].filter((value): value is string => Boolean(value && value.trim()));
+    const description = descriptionParts.length > 0 ? descriptionParts.join('\n') : undefined;
+
     const title =
       pickMeaningfulLabel(
+        explicitTitle,
         asString(row.title),
-        asString(rawRecord.TestCase),
-        asString(rawRecord.test_case),
-        asString(rawRecord.Name),
-        asString(rawRecord.name),
         tcIds[0],
       ) ?? '';
     if (!title && tcIds.length === 0 && usIds.length === 0 && acIds.length === 0 && brIds.length === 0 && opIds.length === 0) {
@@ -4604,6 +4806,9 @@ function extractStructuredTestCaseRows(item: KnowledgeItem): StructuredTestCaseR
     }
     rows.push({
       title: title || tcIds[0] || `Test Case ${(item.id || 'item').slice(-6).toUpperCase()}`,
+      summary,
+      scenario,
+      description,
       refs: { tcIds, usIds, acIds, brIds, opIds },
     });
   }
@@ -4743,13 +4948,14 @@ function appendStructuredTestCaseDeterministicLinks(
       .find(Boolean);
     const tcNodeId = `${nodeTypeToPrefix('test_case')}:${slugify(canonicalTcId ?? row.title)}`;
 
-    pushNodeIfMissing(graph, {
+    pushTestCaseNode(graph, item, {
       id: tcNodeId,
       label: row.title,
-      type: 'test_case',
-      group: ENTERPRISE_NODE_LABELS.test_case,
       score: 0.92,
       evidence: ['test-case-mapping-structured'],
+      summary: row.summary,
+      scenario: row.scenario,
+      description: row.description,
     });
 
     const resolvedUsNodeIds: string[] = [];
@@ -6349,11 +6555,9 @@ function appendTestCaseMappingOnlyDeterministic(
   for (const tcName of resolvedTestCases) {
     const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
     testCaseNodeIds.push(tcId);
-    pushNodeIfMissing(graph, {
+    pushTestCaseNode(graph, item, {
       id: tcId,
       label: tcName,
-      type: 'test_case',
-      group: ENTERPRISE_NODE_LABELS.test_case,
       score: 0.86,
       evidence: ['test-case-mapping-only'],
     });
@@ -6459,11 +6663,9 @@ async function appendTestCaseMappingOnly(
   for (const row of llm.testCases) {
     const tcName = row.testCaseLabel;
     const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
-    pushNodeIfMissing(graph, {
+    pushTestCaseNode(graph, item, {
       id: tcId,
       label: tcName,
-      type: 'test_case',
-      group: ENTERPRISE_NODE_LABELS.test_case,
       score: 0.9,
       evidence: ['test-case-mapping-llm'],
     });
@@ -6601,11 +6803,9 @@ async function appendTestCaseMappingOnly(
     const businessRuleIds = findExistingNodeIdsByType(graph, 'business_rule', businessRuleNames);
     for (const tcName of resolvedTestCases) {
       const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
-      pushNodeIfMissing(graph, {
+      pushTestCaseNode(graph, item, {
         id: tcId,
         label: tcName,
-        type: 'test_case',
-        group: ENTERPRISE_NODE_LABELS.test_case,
         score: 0.86,
         evidence: ['test-case-mapping-fallback-br'],
       });
@@ -6664,11 +6864,9 @@ function appendDefectMappingOnly(
   for (const defectName of resolvedDefects) {
     const defectId = `${nodeTypeToPrefix('bug')}:${slugify(defectName)}`;
     defectNodeIds.push(defectId);
-    pushNodeIfMissing(graph, {
+    pushDefectNode(graph, item, {
       id: defectId,
       label: defectName,
-      type: 'bug',
-      group: ENTERPRISE_NODE_LABELS.bug,
       score: 0.86,
       evidence: ['defect-mapping-only'],
     });
@@ -6924,11 +7122,9 @@ async function appendStructuredDefectLinks(
     const defectNodeId = `${nodeTypeToPrefix('bug')}:${slugify(canonicalDefectId)}`;
     const llmDefect = llmDefectByRef.get(normalizeCompact(canonicalDefectId)) ?? null;
 
-    pushNodeIfMissing(graph, {
+    pushDefectNode(graph, item, {
       id: defectNodeId,
       label: canonicalDefectId,
-      type: 'bug',
-      group: ENTERPRISE_NODE_LABELS.bug,
       score: 0.92,
       evidence: ['defect-mapping-structured'],
     });
@@ -7114,11 +7310,9 @@ async function appendStructuredDefectLinks(
         const fallbackTcLabel = canonicalTcId ?? pickMeaningfulLabel(tcRef) ?? null;
         if (fallbackTcLabel) {
           tcNodeId = `${nodeTypeToPrefix('test_case')}:${slugify(fallbackTcLabel)}`;
-          pushNodeIfMissing(graph, {
+          pushTestCaseNode(graph, item, {
             id: tcNodeId,
             label: fallbackTcLabel,
-            type: 'test_case',
-            group: ENTERPRISE_NODE_LABELS.test_case,
             score: 0.84,
             evidence: ['defect-mapping-structured', 'resolver:tc-fallback-node'],
           });

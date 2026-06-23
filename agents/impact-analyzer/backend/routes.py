@@ -3,12 +3,14 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, List, Any
+import asyncio
 import json
 import uuid
 import traceback
 import logging
 import os
 import httpx
+import re
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -181,7 +183,8 @@ async def analyze_impact_stream(request: ImpactAnalyzerRequest):
             
             # Step 1: Derive impacted test cases
             yield f"data: {json.dumps({'type': 'progress', 'stage': 'deriving_impacted_tests', 'percent': 10})}\n\n"
-            impacted_test_cases = _derive_impacted_test_cases(
+            impacted_test_cases = await asyncio.to_thread(
+                _derive_impacted_test_cases,
                 request.change_request,
                 request.llm_model,
                 request.llm_temperature,
@@ -195,12 +198,13 @@ async def analyze_impact_stream(request: ImpactAnalyzerRequest):
             
             # Step 2: Generate summary statistics
             yield f"data: {json.dumps({'type': 'progress', 'stage': 'generating_statistics', 'percent': 50})}\n\n"
-            summary_stats = _generate_summary_stats(impacted_test_cases)
+            summary_stats = await asyncio.to_thread(_generate_summary_stats, impacted_test_cases)
             yield f"data: {json.dumps({'type': 'progress', 'stage': 'statistics_generated', 'percent': 65})}\n\n"
             
             # Step 3: Generate new test cases
             yield f"data: {json.dumps({'type': 'progress', 'stage': 'generating_new_tests', 'percent': 70})}\n\n"
-            generated_test_cases = _generate_new_test_cases(
+            generated_test_cases = await asyncio.to_thread(
+                _generate_new_test_cases,
                 request.change_request,
                 impacted_test_cases,
                 summary_stats.coverage_gaps,
@@ -228,8 +232,16 @@ async def analyze_impact_stream(request: ImpactAnalyzerRequest):
         except Exception as e:
             logger.error(f"[{analysis_id}] Stream error: {str(e)}\n{traceback.format_exc()}")
             yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
-    
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -423,16 +435,94 @@ def _infer_impact(score: float) -> str:
     return "Low"
 
 
+def _normalize_id_like(value: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9]", "", value or "").lower()
+
+
+def _is_generic_impact_text(value: str) -> bool:
+    return bool(re.match(r"^(high|medium|low)\s+impact\s*:", (value or "").strip(), flags=re.IGNORECASE))
+
+
+def _clean_title_candidate(value: str, test_case_id: str) -> str:
+    if not value:
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+
+    escaped_id = re.escape(test_case_id)
+    text = re.sub(rf"^(?:\[?{escaped_id}\]?[\s|:_-]*)+", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"\s{2,}", " ", text)
+
+    if not text:
+        return ""
+    if _normalize_id_like(text) == _normalize_id_like(test_case_id):
+        return ""
+    if _is_generic_impact_text(text):
+        return ""
+    return text
+
+
+def _extract_content_title(content: str, test_case_id: str) -> str:
+    if not content:
+        return ""
+
+    lines = [ln.strip() for ln in str(content).splitlines()]
+    for line in lines:
+        if not line:
+            continue
+        line = re.sub(r"^[-*#>\d\.\)\s]+", "", line).strip()
+        if len(line) < 8:
+            continue
+        cleaned = _clean_title_candidate(line, test_case_id)
+        if not cleaned:
+            continue
+        if re.match(r"^(description|summary|details|expected|steps?)\s*:", cleaned, flags=re.IGNORECASE):
+            cleaned = re.sub(r"^[^:]+:\s*", "", cleaned).strip()
+        if cleaned:
+            return cleaned[:180]
+
+    sentence = re.split(r"[\.!?]\s+", str(content).strip())[0].strip()
+    return _clean_title_candidate(sentence[:180], test_case_id)
+
+
+def _resolve_test_case_title(metadata: dict[str, Any], item: dict[str, Any], content: str, test_case_id: str, idx: int) -> str:
+    candidates = [
+        metadata.get("test_case_title"),
+        metadata.get("scenario"),
+        metadata.get("scenario_title"),
+        metadata.get("summary"),
+        metadata.get("defect_summary"),
+        metadata.get("issue_summary"),
+        metadata.get("requirement_title"),
+        metadata.get("linked_requirement_title"),
+        metadata.get("title"),
+        item.get("title"),
+        item.get("source"),
+    ]
+
+    for candidate in candidates:
+        cleaned = _clean_title_candidate(str(candidate or ""), test_case_id)
+        if cleaned:
+            return cleaned
+
+    extracted = _extract_content_title(content, test_case_id)
+    if extracted:
+        return extracted
+
+    return f"Impacted scenario {idx}"
+
+
 def _to_impacted_test_case(item: dict[str, Any], change_request: str, idx: int) -> Optional[ImpactedTestCase]:
     metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    title = (
-        metadata.get("test_case_title")
-        or metadata.get("title")
-        or item.get("title")
-        or item.get("source")
-        or ""
-    )
     content = item.get("content") or item.get("text") or item.get("chunk") or ""
+    test_case_id = (
+        metadata.get("test_case_id")
+        or item.get("external_id")
+        or f"TC-KB-{idx:03d}"
+    )
+
+    title = _resolve_test_case_title(metadata, item, content, str(test_case_id), idx)
     if not title and not content:
         return None
 
@@ -444,11 +534,6 @@ def _to_impacted_test_case(item: dict[str, Any], change_request: str, idx: int) 
 
     joined = f"{title} {content}"
     coverage_type = metadata.get("coverage_type") or ("Negative" if "negative" in joined.lower() else "Positive")
-    test_case_id = (
-        metadata.get("test_case_id")
-        or item.get("external_id")
-        or f"TC-KB-{idx:03d}"
-    )
 
     def _ensure_list(v: Any) -> Optional[List[str]]:
         if v is None:

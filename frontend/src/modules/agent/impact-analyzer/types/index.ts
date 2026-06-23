@@ -42,6 +42,9 @@ export interface GraphTraceSegment {
 export interface ImpactedTestCase {
   test_case_id: string;
   test_case_title: string;
+  test_case_summary?: string;
+  test_case_scenario?: string;
+  test_case_description?: string;
   priority: ImpactPriority;
   impact_level: "High" | "Medium" | "Low";
   impact_reason: string;

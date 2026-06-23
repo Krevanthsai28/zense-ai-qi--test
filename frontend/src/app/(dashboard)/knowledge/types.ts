@@ -382,6 +382,8 @@ export interface GraphNode {
   score?: number; // 0..1 confidence/strength
   hops?: number; // distance from source/origin
   evidence?: string[]; // list of evidence sources supporting this node
+  // Optional hidden metadata for internal graph consumers (not rendered by FE)
+  metadata?: Record<string, unknown>;
 }
 
 export interface GraphEdge {

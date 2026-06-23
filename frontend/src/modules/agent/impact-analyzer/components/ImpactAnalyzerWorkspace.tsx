@@ -206,9 +206,6 @@ export function ImpactAnalyzerWorkspace() {
               </Button>
             </div>
             <h1 className="text-3xl font-bold">Impact Analysis Results</h1>
-            <p className="text-muted-foreground text-sm">
-              {displayResult.change_request}
-            </p>
           </div>
           <div className="text-right text-xs text-muted-foreground">
             <p>Analysis ID: {displayResult.analysis_id}</p>

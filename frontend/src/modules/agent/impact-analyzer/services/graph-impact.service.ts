@@ -82,6 +82,9 @@ type GraphImpactCandidate = {
   testCaseId: string;
   testCaseNodeId: string;
   testCaseTitle: string;
+  testCaseSummary?: string;
+  testCaseScenario?: string;
+  testCaseDescription?: string;
   sourceProjectId: string;
   hops: number;
   matchConfidence: number;
@@ -110,6 +113,13 @@ type NodeMatch = {
 type PriorityComputation = {
   priority: ImpactPriority;
   score: number;
+};
+
+type HiddenTestCaseMetadata = {
+  title?: string;
+  summary?: string;
+  scenario?: string;
+  description?: string;
 };
 
 function normalizeToken(value: string): string {
@@ -479,6 +489,30 @@ function labelForTrace(node: GraphNode): string {
   return primaryCanonicalId ?? node.label;
 }
 
+function asNonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function getTestCaseMetadata(node: GraphNode): HiddenTestCaseMetadata {
+  const metadata = node.metadata;
+  if (!metadata || typeof metadata !== "object") {
+    return {};
+  }
+
+  const hidden = (metadata as Record<string, unknown>).hidden;
+  if (!hidden || typeof hidden !== "object") {
+    return {};
+  }
+
+  const values = hidden as Record<string, unknown>;
+  return {
+    title: asNonEmptyString(values.title),
+    summary: asNonEmptyString(values.summary),
+    scenario: asNonEmptyString(values.scenario),
+    description: asNonEmptyString(values.description),
+  };
+}
+
 function buildTraceData(graph: KnowledgeGraph, steps: PathStep[]): { pathNodes: TraceNodeRef[]; tracePath: GraphTraceSegment[] } {
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
   const edgeByKey = new Map(
@@ -767,6 +801,9 @@ function toImpactedTestCase(candidate: GraphImpactCandidate): ImpactedTestCase {
   return {
     test_case_id: candidate.testCaseId,
     test_case_title: candidate.testCaseTitle,
+    test_case_summary: candidate.testCaseSummary,
+    test_case_scenario: candidate.testCaseScenario,
+    test_case_description: candidate.testCaseDescription,
     priority: candidate.priority,
     impact_level: normalizedImpactLevel,
     impact_reason: candidate.impactReason,
@@ -881,11 +918,12 @@ async function computeGraphCandidatesForProject(
       if (!testNode) continue;
 
       const { pathNodes, tracePath } = buildTraceData(graph, path.steps);
+      const testCaseMetadata = getTestCaseMetadata(testNode);
       const artifacts = collectPathArtifacts(pathNodes);
       const coverageType = inferCoverageType(pathNodes, tracePath);
       const impactLevel = inferImpactLevel(path.hops, pathNodes);
       const testCaseId = Array.from(canonicalIdsForNode(testNode))[0] ?? testNode.label;
-      const testCaseTitle = testNode.label;
+      const testCaseTitle = testCaseMetadata.title ?? testNode.label;
       const relationshipStrength = traceStrengthForPath(pathNodes, tracePath);
       const normalizedImpactLevel = normalizeImpactLevel(impactLevel);
       const matchConfidence = Math.max(0.35, Math.min(1, seed.score / 100));
@@ -903,6 +941,9 @@ async function computeGraphCandidatesForProject(
         testCaseId,
         testCaseNodeId: testNode.id,
         testCaseTitle,
+        testCaseSummary: testCaseMetadata.summary,
+        testCaseScenario: testCaseMetadata.scenario,
+        testCaseDescription: testCaseMetadata.description,
         sourceProjectId: projectId,
         hops: path.hops,
         matchConfidence,
