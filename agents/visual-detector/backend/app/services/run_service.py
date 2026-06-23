@@ -30,6 +30,10 @@ _executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="playwright")
 # Scanned against the playwright.log tail; first match wins. Kept deliberately
 # small — the full tail is always logged regardless of whether a hint matches.
 _CLOUD_FAILURE_SIGNATURES: list[tuple[tuple[str, ...], str]] = [
+    (("unable to get local issuer certificate", "self-signed certificate", "self signed certificate",
+      "unable to verify the first certificate", "depth_zero_self_signed_cert", "err_tls_cert_altname"),
+     "TLS certificate verification failed connecting to LambdaTest — usually a corporate TLS-inspecting proxy. "
+     "Point NODE_EXTRA_CA_CERTS at your corporate root CA, or set SSL_VERIFY=false on the visual-detector backend for a dev bypass."),
     (("invalid username or access key", "authentication failed", "unauthorized", " 401 "),
      "LambdaTest rejected the credentials. Re-check the TestMu AI username + access key on the Integrations page."),
     (("concurrency", "parallel limit", "queue is full", "no minutes", "not entitled", "quota exceeded"),
