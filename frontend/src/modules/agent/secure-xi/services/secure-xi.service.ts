@@ -1,5 +1,6 @@
 import type { PipelineReport, SecureXiInput, RemediationItem, RemediationPriority } from "../types";
-import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { executeAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { apiClient } from "@/lib/apiClient";
 
 const SEVERITY_TO_PRIORITY: Record<string, RemediationPriority> = {
   critical: "p0",
@@ -32,8 +33,6 @@ function normalizeRemediationBacklog(raw: unknown[]): RemediationItem[] {
   });
 }
 
-const BASE_URL =
-  process.env.NEXT_PUBLIC_SECUREXI_URL ?? "http://localhost:8004";
 
 /**
  * Run the secure-xi agent through the Node backend. The browser sends only
@@ -92,9 +91,7 @@ export async function runAnalysis(
 }
 
 export async function checkHealth(): Promise<{ status: string }> {
-  const res = await fetch(`${BASE_URL}/health`);
-  if (!res.ok) throw new Error("Secure-Xi service unreachable");
-  return res.json();
+  return apiClient.request<{ status: string }>("/agents/secure-xi/health");
 }
 
 // ─── Knowledge Base ───────────────────────────────────────────────────────────
@@ -143,12 +140,7 @@ export interface KBBulkSaveRequest {
  */
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    const res = await fetch(`${BASE_URL}/kb/projects`);
-    if (!res.ok) {
-      console.warn(`[KB] Failed to fetch projects: ${res.status}`);
-      return [];
-    }
-    const data = await res.json();
+    const data = await agentProxy<{ projects?: KBProject[] }>("secure-xi", "kb/projects");
     return data.projects ?? [];
   } catch (err) {
     console.warn("[KB] Failed to fetch projects:", err);
@@ -161,12 +153,11 @@ export async function fetchKBProjects(): Promise<KBProject[]> {
  */
 export async function createKBProject(request: KBCreateProjectRequest): Promise<{ success: boolean; project?: KBProject; error?: string }> {
   try {
-    const res = await fetch(`${BASE_URL}/kb/projects`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    });
-    const data = await res.json();
+    const data = await agentProxy<{ error?: string; project?: KBProject }>(
+      "secure-xi",
+      "kb/projects",
+      { method: "POST", body: request },
+    );
     if (data.error) {
       return { success: false, error: data.error };
     }
@@ -182,12 +173,14 @@ export async function createKBProject(request: KBCreateProjectRequest): Promise<
  */
 export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
-    const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    });
-    const data = await res.json();
+    const data = await agentProxy<{
+      error?: string;
+      items_created?: number;
+      created?: number;
+      items_updated?: number;
+      items_skipped?: number;
+      skipped?: number;
+    }>("secure-xi", "kb/items/bulk", { method: "POST", body: request });
     if (data.error) {
       return { success: false, error: data.error };
     }

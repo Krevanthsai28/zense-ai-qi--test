@@ -15,17 +15,19 @@ import type {
 import {
   executeAgent,
   executeAgentMultipart,
+  agentProxy,
+  agentProxyUrl,
+  agentProxyMultipart,
+  streamAgentSse,
   getCurrentPipelineRunId,
   getScopeHeaders,
+  type AgentSseHandle,
 } from "@/lib/agentClient";
 import {
   listKBProjects,
   createKBProject as createKBProjectBackend,
   bulkSaveKBItems as bulkSaveKBItemsBackend,
 } from "@/lib/kbClient";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? "http://localhost:8002";
 
 // ─── Health ──────────────────────────────────────────────────────────────────
 
@@ -34,9 +36,7 @@ export async function checkHealth(): Promise<{
   version: string;
   timestamp: string;
 }> {
-  const res = await fetch(`${BASE_URL}/api/health`);
-  if (!res.ok) throw new Error(`Health check failed: ${res.status}`);
-  return res.json();
+  return agentProxy("auto-playpilot", "api/health");
 }
 
 // ─── Save Config ─────────────────────────────────────────────────────────────
@@ -219,19 +219,11 @@ export async function applyFixes(
   configId: string,
   fixes: ApplyFix[],
 ): Promise<ApplyFixesResponse> {
-  const res = await fetch(
-    `${BASE_URL}/api/apply-fixes/${encodeURIComponent(configId)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fixes }),
-    },
+  return agentProxy<ApplyFixesResponse>(
+    "auto-playpilot",
+    `api/apply-fixes/${encodeURIComponent(configId)}`,
+    { method: "POST", body: { fixes } },
   );
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Failed to apply fixes: ${res.status} ${err}`);
-  }
-  return res.json();
 }
 
 // ─── Framework Detection (existing repo) ──────────────────────────────────────
@@ -309,17 +301,13 @@ export async function listRepoBranches(input: {
 // ─── List Configs ─────────────────────────────────────────────────────────────
 
 export async function listConfigs(): Promise<ListConfigsResponse> {
-  const res = await fetch(`${BASE_URL}/api/configs`);
-  if (!res.ok) throw new Error(`Failed to fetch configs: ${res.status}`);
-  return res.json();
+  return agentProxy<ListConfigsResponse>("auto-playpilot", "api/configs");
 }
 
 // ─── List Projects ────────────────────────────────────────────────────────────
 
 export async function listProjects(): Promise<ListProjectsResponse> {
-  const res = await fetch(`${BASE_URL}/api/projects`);
-  if (!res.ok) throw new Error(`Failed to fetch projects: ${res.status}`);
-  return res.json();
+  return agentProxy<ListProjectsResponse>("auto-playpilot", "api/projects");
 }
 
 // ─── Delete Project ───────────────────────────────────────────────────────────
@@ -327,10 +315,9 @@ export async function listProjects(): Promise<ListProjectsResponse> {
 export async function deleteGeneratedProject(
   projectName: string,
 ): Promise<{ success: boolean; message?: string; error?: string }> {
-  const res = await fetch(`${BASE_URL}/api/project/${encodeURIComponent(projectName)}`, {
+  return agentProxy("auto-playpilot", `api/project/${encodeURIComponent(projectName)}`, {
     method: "DELETE",
   });
-  return res.json();
 }
 
 // ─── Delete All Projects ──────────────────────────────────────────────────────
@@ -340,10 +327,7 @@ export async function deleteAllGeneratedProjects(): Promise<{
   deletedCount?: number;
   error?: string;
 }> {
-  const res = await fetch(`${BASE_URL}/api/projects`, {
-    method: "DELETE",
-  });
-  return res.json();
+  return agentProxy("auto-playpilot", "api/projects", { method: "DELETE" });
 }
 
 // ─── Delete Config ────────────────────────────────────────────────────────────
@@ -351,10 +335,9 @@ export async function deleteAllGeneratedProjects(): Promise<{
 export async function deleteConfig(
   configId: string,
 ): Promise<{ success: boolean; message?: string; error?: string }> {
-  const res = await fetch(`${BASE_URL}/api/config/${encodeURIComponent(configId)}`, {
+  return agentProxy("auto-playpilot", `api/config/${encodeURIComponent(configId)}`, {
     method: "DELETE",
   });
-  return res.json();
 }
 
 // ─── Cleanup All (projects, configs, uploads) ─────────────────────────────────
@@ -364,10 +347,7 @@ export async function cleanupAll(): Promise<{
   cleaned?: { projects: number; configs: number; uploads: number };
   error?: string;
 }> {
-  const res = await fetch(`${BASE_URL}/api/cleanup`, {
-    method: "DELETE",
-  });
-  return res.json();
+  return agentProxy("auto-playpilot", "api/cleanup", { method: "DELETE" });
 }
 
 // ─── Knowledge Base (routed through common backend via kbClient) ─────────────
@@ -463,12 +443,10 @@ export async function startFlowPreview(
   configId: string,
   llmConfig?: Record<string, unknown> | null,
 ): Promise<{ success: boolean; jobId?: string; scope?: string; relUrl?: string; error?: string }> {
-  const res = await fetch(`${BASE_URL}/api/preview/${encodeURIComponent(configId)}`, {
+  return agentProxy("auto-playpilot", `api/preview/${encodeURIComponent(configId)}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getScopeHeaders() },
-    body: JSON.stringify({ llm: llmConfig ?? null }),
+    body: { llm: llmConfig ?? null },
   });
-  return res.json();
 }
 
 export async function getFlowPreview(
@@ -481,20 +459,15 @@ export async function getFlowPreview(
   manifest?: PreviewRunManifest | null;
   error?: string;
 }> {
-  const res = await fetch(`${BASE_URL}/api/preview/${encodeURIComponent(configId)}`, {
-    headers: getScopeHeaders(),
-  });
-  return res.json();
+  return agentProxy("auto-playpilot", `api/preview/${encodeURIComponent(configId)}`);
 }
 
 export async function cancelFlowPreview(
   configId: string,
 ): Promise<{ success: boolean; cancelled?: boolean }> {
-  const res = await fetch(`${BASE_URL}/api/preview/${encodeURIComponent(configId)}/cancel`, {
+  return agentProxy("auto-playpilot", `api/preview/${encodeURIComponent(configId)}/cancel`, {
     method: "POST",
-    headers: getScopeHeaders(),
   });
-  return res.json();
 }
 
 /**
@@ -507,56 +480,45 @@ export async function applyFeatureFix(
   configId: string,
   payload: { file: string; oldText: string; newText: string },
 ): Promise<{ success: boolean; error?: string; file?: string }> {
-  const res = await fetch(
-    `${BASE_URL}/api/preview/${encodeURIComponent(configId)}/fix-feature`,
-    {
-      method: "POST",
-      headers: { ...getScopeHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    },
+  return agentProxy(
+    "auto-playpilot",
+    `api/preview/${encodeURIComponent(configId)}/fix-feature`,
+    { method: "POST", body: payload },
   );
-  return res.json();
 }
 
 /**
  * Open an SSE connection to the preview job. The callback receives one event
  * per progress tick; returns a cleanup function that closes the connection.
  *
- * NOTE: EventSource doesn't support custom headers, so scope must be encoded
- * in the query string. The agent endpoint also reads headers for parity with
- * the POST/GET endpoints — both code paths must keep them in sync.
+ * Routed through the backend's streaming passthrough via `streamAgentSse`, so a
+ * 401 mid-handshake triggers a silent token refresh + reconnect (an EventSource
+ * can't). Scope is sent as both forwarded headers and query params for parity.
  */
 export function streamFlowPreview(
   configId: string,
   onEvent: (evt: { type: string; [key: string]: unknown }) => void,
 ): () => void {
   const headers = getScopeHeaders();
-  const params = new URLSearchParams();
-  if (headers["x-project-id"]) params.set("projectId", headers["x-project-id"]);
-  if (headers["x-pipeline-run-id"]) params.set("pipelineRunId", headers["x-pipeline-run-id"]);
-  const qs = params.toString();
-  const url =
-    `${BASE_URL}/api/preview/${encodeURIComponent(configId)}/stream` +
-    (qs ? `?${qs}` : "");
-
-  const es = new EventSource(url);
-  es.onmessage = (e) => {
-    try { onEvent(JSON.parse(e.data)); } catch {}
-  };
-  es.onerror = () => {
-    // Auto-closes on terminal events server-side; treat connection drop as final.
-    try { es.close(); } catch {}
-  };
-  return () => {
-    try { es.close(); } catch {}
-  };
+  const handle = streamAgentSse(
+    "auto-playpilot",
+    `api/preview/${encodeURIComponent(configId)}/stream`,
+    {
+      query: {
+        projectId: headers["x-project-id"],
+        pipelineRunId: headers["x-pipeline-run-id"],
+      },
+      onEvent: (data) => onEvent(data as { type: string; [key: string]: unknown }),
+    },
+  );
+  return () => handle.close();
 }
 
 /** Resolve a relative artifact path (from manifest) to a full URL. */
 export function previewArtifactUrl(relUrl: string, ...segments: string[]): string {
   const cleaned = segments.map((s) => s.replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/");
   const base = relUrl.replace(/\/+$/, "");
-  return `${BASE_URL}${base}${cleaned ? `/${cleaned}` : ""}`;
+  return agentProxyUrl("auto-playpilot", `${base}${cleaned ? `/${cleaned}` : ""}`);
 }
 
 // Suppress unused-warning for the imported helper (used implicitly elsewhere).
@@ -582,13 +544,11 @@ function executionScopeHeaders(): Record<string, string> {
 
 /** List runnable tests in the generated project for a configId. */
 export async function discoverTests(configId: string): Promise<DiscoverTestsResponse> {
-  const res = await fetch(`${BASE_URL}/api/test-execution/discover/${encodeURIComponent(configId)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...executionScopeHeaders() },
-    body: JSON.stringify({}),
-  });
-  if (!res.ok) throw new Error(`Failed to discover tests: ${res.status}`);
-  return res.json();
+  return agentProxy<DiscoverTestsResponse>(
+    "auto-playpilot",
+    `api/test-execution/discover/${encodeURIComponent(configId)}`,
+    { method: "POST", body: {} },
+  );
 }
 
 /** Clone an external Playwright framework repo and register it as a config. */
@@ -598,14 +558,15 @@ export async function cloneRepository(input: {
   token?: string;
   provider?: "github" | "azuredevops" | "gitlab" | "bitbucket";
 }): Promise<{ success: boolean; configId: string; projectName: string; projectDir: string }> {
-  const res = await fetch(`${BASE_URL}/api/test-execution/clone-repo`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.success === false) {
-    throw new Error(data?.error || `Clone failed: ${res.status}`);
+  const data = await agentProxy<{
+    success: boolean;
+    configId: string;
+    projectName: string;
+    projectDir: string;
+    error?: string;
+  }>("auto-playpilot", "api/test-execution/clone-repo", { method: "POST", body: input });
+  if (data.success === false) {
+    throw new Error(data.error || "Clone failed");
   }
   return data;
 }
@@ -638,13 +599,15 @@ export async function uploadFrameworkFolder(input: {
   } else {
     throw new Error("Provide either zip or files for upload");
   }
-  const res = await fetch(`${BASE_URL}/api/test-execution/upload-folder`, {
-    method: "POST",
-    body: form,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.success === false) {
-    throw new Error(data?.error || `Upload failed: ${res.status}`);
+  const data = await agentProxyMultipart<{
+    success: boolean;
+    configId: string;
+    projectName: string;
+    projectDir: string;
+    error?: string;
+  }>("auto-playpilot", "api/test-execution/upload-folder", form);
+  if (data.success === false) {
+    throw new Error(data.error || "Upload failed");
   }
   return data;
 }
@@ -655,68 +618,64 @@ export async function startExecution(
   selectedFiles: string[],
   options?: ExecutionOptions,
 ): Promise<StartExecutionResponse> {
-  const res = await fetch(`${BASE_URL}/api/test-execution/run/${encodeURIComponent(configId)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...executionScopeHeaders() },
-    body: JSON.stringify({ selectedFiles, options: options ?? {} }),
-  });
-  if (!res.ok) {
-    const txt = await res.text().catch(() => "");
-    throw new Error(`Failed to start execution: ${res.status} ${txt}`);
-  }
-  return res.json();
+  return agentProxy<StartExecutionResponse>(
+    "auto-playpilot",
+    `api/test-execution/run/${encodeURIComponent(configId)}`,
+    { method: "POST", body: { selectedFiles, options: options ?? {} } },
+  );
 }
 
 /** Cancel a running execution (SIGTERM the spawned Playwright process). */
 export async function cancelExecution(configId: string, executionId: string): Promise<{ success: boolean; cancelled: boolean }> {
-  const res = await fetch(
-    `${BASE_URL}/api/test-execution/cancel/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}`,
-    { method: "POST", headers: { "Content-Type": "application/json", ...executionScopeHeaders() }, body: "{}" },
+  return agentProxy<{ success: boolean; cancelled: boolean }>(
+    "auto-playpilot",
+    `api/test-execution/cancel/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}`,
+    { method: "POST" },
   );
-  if (!res.ok) throw new Error(`Failed to cancel: ${res.status}`);
-  return res.json();
 }
 
 /** Fetch detail (meta + summary + artifact URLs) for a specific run. */
 export async function getExecutionDetail(configId: string, executionId: string): Promise<ExecutionDetail> {
-  const params = new URLSearchParams();
-  const scope = executionScopeHeaders();
-  if (scope["x-project-id"]) params.set("projectId", scope["x-project-id"]);
-  if (scope["x-pipeline-run-id"]) params.set("pipelineRunId", scope["x-pipeline-run-id"]);
-  const qs = params.toString();
-  const res = await fetch(
-    `${BASE_URL}/api/test-execution/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}${qs ? `?${qs}` : ""}`,
+  // Pipeline scope travels as forwarded headers (auto-attached by agentProxy).
+  return agentProxy<ExecutionDetail>(
+    "auto-playpilot",
+    `api/test-execution/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}`,
   );
-  if (!res.ok) throw new Error(`Failed to fetch execution detail: ${res.status}`);
-  return res.json();
 }
 
 /** List past runs for this configId (newest first, up to 20 retained). */
 export async function listExecutionHistory(configId: string): Promise<ExecutionHistoryResponse> {
-  const params = new URLSearchParams();
-  const scope = executionScopeHeaders();
-  if (scope["x-project-id"]) params.set("projectId", scope["x-project-id"]);
-  if (scope["x-pipeline-run-id"]) params.set("pipelineRunId", scope["x-pipeline-run-id"]);
-  const qs = params.toString();
-  const res = await fetch(
-    `${BASE_URL}/api/test-execution/history/${encodeURIComponent(configId)}${qs ? `?${qs}` : ""}`,
+  return agentProxy<ExecutionHistoryResponse>(
+    "auto-playpilot",
+    `api/test-execution/history/${encodeURIComponent(configId)}`,
   );
-  if (!res.ok) throw new Error(`Failed to fetch history: ${res.status}`);
-  return res.json();
 }
 
-/** SSE event source for live progress. Caller should `.close()` when done. */
+/**
+ * Subscribe to live execution progress over SSE. Each event's parsed payload is
+ * passed to `onEvent`; returns a handle whose `close()` stops the stream.
+ *
+ * Routed through the backend streaming passthrough (refresh-aware on 401) — see
+ * `streamAgentSse`. Replaces a raw `EventSource`, which couldn't recover from an
+ * expired access token.
+ */
 export function streamExecution(
   configId: string,
   executionId: string,
-): EventSource {
-  const params = new URLSearchParams();
+  handlers: { onEvent: (data: unknown) => void; onError?: (err: unknown) => void },
+): AgentSseHandle {
   const scope = executionScopeHeaders();
-  if (scope["x-project-id"]) params.set("projectId", scope["x-project-id"]);
-  if (scope["x-pipeline-run-id"]) params.set("pipelineRunId", scope["x-pipeline-run-id"]);
-  const qs = params.toString();
-  return new EventSource(
-    `${BASE_URL}/api/test-execution/stream/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}${qs ? `?${qs}` : ""}`,
+  return streamAgentSse(
+    "auto-playpilot",
+    `api/test-execution/stream/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}`,
+    {
+      query: {
+        projectId: scope["x-project-id"],
+        pipelineRunId: scope["x-pipeline-run-id"],
+      },
+      onEvent: handlers.onEvent,
+      onError: handlers.onError,
+    },
   );
 }
 
@@ -729,10 +688,15 @@ export function getExecutionArtifactUrl(
   // Plain browser GETs can't carry x-project-id / x-pipeline-run-id headers,
   // so we must forward pipeline scope as query params or the server falls back
   // to the wrong (standalone) directory and returns "Execution not found".
-  const params = new URLSearchParams();
   const scope = executionScopeHeaders();
-  if (scope["x-project-id"]) params.set("projectId", scope["x-project-id"]);
-  if (scope["x-pipeline-run-id"]) params.set("pipelineRunId", scope["x-pipeline-run-id"]);
-  const qs = params.toString();
-  return `${BASE_URL}/api/test-execution/artifact/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}/${kind}${qs ? `?${qs}` : ""}`;
+  return agentProxyUrl(
+    "auto-playpilot",
+    `api/test-execution/artifact/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}/${kind}`,
+    {
+      query: {
+        projectId: scope["x-project-id"],
+        pipelineRunId: scope["x-pipeline-run-id"],
+      },
+    },
+  );
 }

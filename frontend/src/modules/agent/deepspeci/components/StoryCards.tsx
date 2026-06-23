@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useCallback } from "react";
+import { useMemo, useState, useCallback, useRef, useEffect } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -11,11 +11,13 @@ import {
   Plus,
   XCircle,
   Cloud,
+  ExternalLink,
+  Zap,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { DeepSpecResult, InvestCompliance, UserStory, StoryApprovalStatus } from "../types";
+import type { DeepSpecResult, InvestCompliance, UserStory, StoryApprovalStatus, JiraSourceMeta } from "../types";
 import { UserStoryEditorModal } from "./UserStoryEditorModal";
 
 interface StoryCardsProps {
@@ -28,6 +30,12 @@ interface StoryCardsProps {
   pushToJiraDisabled?: boolean;
   /** Ordered Jira issue keys matching user_stories by index */
   jiraSourceKeys?: string[];
+  /** Parallel array of Jira issue types ("Epic", "Story", etc.) */
+  jiraSourceTypes?: string[];
+  /** Full issue metadata keyed by Jira key — used for the Epic details popup */
+  jiraSourceMeta?: Record<string, JiraSourceMeta>;
+  /** Jira base URL for building issue links (e.g. https://myorg.atlassian.net) */
+  jiraBaseUrl?: string;
 }
 
 const INVEST_KEYS: Array<keyof Omit<InvestCompliance, "story_id" | "issues">> = [
@@ -84,8 +92,14 @@ interface StoryCardProps {
   // Multi-select for bulk operations
   selected?: boolean;
   onToggleSelect?: () => void;
-  /** Jira issue key to show instead of the AI-generated story_id */
+  /** Jira issue key to show as a link alongside the AI-generated story_id */
   jiraKey?: string;
+  /** Issue type of the Jira source ("Epic", "Story", etc.) */
+  jiraSourceType?: string;
+  /** Full metadata for the source issue — used to show Epic details popup */
+  jiraSourceDetail?: JiraSourceMeta;
+  /** Jira base URL for building issue links */
+  jiraBaseUrl?: string;
 }
 
 const APPROVAL_PILL: Record<StoryApprovalStatus | 'untouched', { label: string; cls: string }> = {
@@ -95,7 +109,93 @@ const APPROVAL_PILL: Record<StoryApprovalStatus | 'untouched', { label: string; 
   untouched: { label: "Untouched", cls: "bg-muted text-muted-foreground border-border" },
 };
 
-function StoryCard({ story, original, improvementNotes, compliance, onEditClick, onDeleteStory, onStoryApprovalChange, selected, onToggleSelect, jiraKey }: StoryCardProps) {
+// ─── Epic details popup badge ─────────────────────────────────────────────────
+function EpicBadge({ jiraKey, jiraBaseUrl, detail }: { jiraKey: string; jiraBaseUrl?: string; detail?: JiraSourceMeta }) {
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  return (
+    <div ref={wrapperRef} className="relative inline-flex shrink-0">
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100 dark:bg-violet-950/30 dark:border-violet-800 dark:text-violet-400 transition-colors cursor-pointer"
+        title="Click to view Epic details"
+      >
+        <Zap className="w-2.5 h-2.5" />
+        Epic: {jiraKey}
+      </button>
+
+      {open && (
+        <div
+          className="absolute top-full left-0 mt-1.5 z-50 w-72 rounded-xl border border-border bg-card shadow-lg p-3 space-y-2"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header row */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs font-semibold text-violet-700 dark:text-violet-400 flex items-center gap-1">
+              <Zap className="w-3 h-3" />
+              {jiraKey}
+            </span>
+            {jiraBaseUrl && (
+              <a
+                href={`${jiraBaseUrl}/browse/${jiraKey}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+                title="Open in Jira"
+              >
+                <ExternalLink className="w-3 h-3" />
+                Open in Jira
+              </a>
+            )}
+          </div>
+
+          {/* Summary */}
+          {detail?.summary ? (
+            <p className="text-sm font-medium leading-snug text-foreground">{detail.summary}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground italic">No summary available</p>
+          )}
+
+          {/* Chips: status, priority, labels */}
+          {(detail?.status || detail?.priority || (detail?.labels && detail.labels.length > 0)) && (
+            <div className="flex flex-wrap gap-1.5">
+              {detail?.status && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] bg-muted border border-border text-muted-foreground">
+                  {detail.status}
+                </span>
+              )}
+              {detail?.priority && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] bg-muted border border-border text-muted-foreground">
+                  {detail.priority}
+                </span>
+              )}
+              {detail?.labels?.slice(0, 4).map((l) => (
+                <span key={l} className="px-2 py-0.5 rounded-full text-[10px] bg-muted border border-border text-muted-foreground">
+                  {l}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StoryCard({ story, original, improvementNotes, compliance, onEditClick, onDeleteStory, onStoryApprovalChange, selected, onToggleSelect, jiraKey, jiraSourceType, jiraSourceDetail, jiraBaseUrl }: StoryCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -169,8 +269,26 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
               <Badge variant="outline" className="text-xs font-mono shrink-0">
-                {jiraKey || story.story_id}
+                {story.story_id}
               </Badge>
+              {jiraKey && (() => {
+                const isEpic = jiraSourceType?.toLowerCase() === "epic";
+                return isEpic ? (
+                  <EpicBadge jiraKey={jiraKey} jiraBaseUrl={jiraBaseUrl} detail={jiraSourceDetail} />
+                ) : (
+                  <a
+                    href={jiraBaseUrl ? `${jiraBaseUrl}/browse/${jiraKey}` : "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/30 dark:border-blue-800 dark:text-blue-400 transition-colors shrink-0"
+                    title={`Open Story ${jiraKey} in Jira`}
+                  >
+                    <ExternalLink className="w-2.5 h-2.5" />
+                    {jiraKey}
+                  </a>
+                );
+              })()}
               <span
                 className={cn(
                   "inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold",
@@ -413,8 +531,10 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
 
                   {/* Section 2: Acceptance Criteria comparison */}
                   {acChanged && (() => {
-                    const origAC = original!.acceptance_criteria ?? [];
-                    const refinedAC = story.acceptance_criteria ?? [];
+                    // Strip metadata noise the LLM sometimes emits as AC items
+                    const acNoise = /^[\w][\w\s]*:\s*$|^Generated\s+\S+\s+by\s+\w+\.?$/i;
+                    const origAC = (original!.acceptance_criteria ?? []).filter(ac => !acNoise.test(ac.trim()));
+                    const refinedAC = (story.acceptance_criteria ?? []).filter(ac => !acNoise.test(ac.trim()));
                     // Build a set of original AC texts for detecting new ACs
                     const origACSet = new Set(origAC.map(ac => ac.trim()));
                     return (
@@ -493,7 +613,7 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
   );
 }
 
-export function StoryCards({ result, onResultChange, onStoryApprovalChange, onPushToJira, pushToJiraDisabled, jiraSourceKeys }: StoryCardsProps) {
+export function StoryCards({ result, onResultChange, onStoryApprovalChange, onPushToJira, pushToJiraDisabled, jiraSourceKeys, jiraSourceTypes, jiraSourceMeta, jiraBaseUrl }: StoryCardsProps) {
   const { user_stories, original_stories, improvement_notes, invest_compliance } = result;
 
   // Editor modal state — story_id of currently-editing story
@@ -741,7 +861,18 @@ export function StoryCards({ result, onResultChange, onStoryApprovalChange, onPu
             onStoryApprovalChange={onResultChange ? (status) => setApprovalById(story.story_id, status) : undefined}
             selected={onResultChange ? selectedIds.has(story.story_id) : undefined}
             onToggleSelect={onResultChange ? () => toggleSelect(story.story_id) : undefined}
-            jiraKey={jiraSourceKeys?.[index]}
+            jiraKey={
+              // If exactly 1 source key exists for multiple stories it's an Epic — spread to all
+              jiraSourceKeys?.[index] ?? (jiraSourceKeys?.length === 1 ? jiraSourceKeys[0] : undefined)
+            }
+            jiraSourceType={
+              jiraSourceTypes?.[index] ?? (jiraSourceTypes?.length === 1 ? jiraSourceTypes[0] : undefined)
+            }
+            jiraSourceDetail={(() => {
+              const key = jiraSourceKeys?.[index] ?? (jiraSourceKeys?.length === 1 ? jiraSourceKeys[0] : undefined);
+              return key ? jiraSourceMeta?.[key] : undefined;
+            })()}
+            jiraBaseUrl={jiraBaseUrl}
           />
         );
       })}

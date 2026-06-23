@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { apiClient } from "@/lib/apiClient";
 // LLM/embedding integration is no longer built in the browser — the backend's
 // /api/kb/items/bulk endpoint resolves it server-side from encrypted tenant
 // config, so the request body sent here never carries raw API keys.
@@ -165,8 +166,6 @@ export function SharedSaveToKBPanel({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
 
-  const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
-
   const connectorTypeLabels: Record<string, string> = {
     jira: "Jira",
     confluence: "Confluence",
@@ -195,11 +194,9 @@ export function SharedSaveToKBPanel({
 
   const fetchConnectorsForProject = async (projectId: string): Promise<KBConnector[]> => {
     try {
-      const response = await fetch(`${API_BASE_URL}/kb/proxy/connectors/${encodeURIComponent(projectId)}`, {
-        credentials: "include",
-      });
-      if (!response.ok) return [];
-      const data = (await response.json()) as KBConnector[];
+      const data = await apiClient.request<KBConnector[]>(
+        `/kb/proxy/connectors/${encodeURIComponent(projectId)}`,
+      );
       return Array.isArray(data) ? data : [];
     } catch {
       return [];

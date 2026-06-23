@@ -390,14 +390,38 @@ export interface UploadResult {
   chunksStored: number;
   chunksSkipped: number;
   totalChunks: number;
+  extractionMode?: string;
+  documentLlmModel?: string;
+}
+
+export interface UploadOptions {
+  /** Provider code (e.g. "azure-foundry", "google", "openai").
+   *  Resolved server-side — the browser never sends API keys. */
+  documentLlmProvider?: string;
+  /** Model / deployment name to use for document understanding. */
+  documentLlmModel?: string;
+  /** "native" or "llm-assisted" (default: "native" unless model is set). */
+  extractionMode?: 'native' | 'llm-assisted';
 }
 
 export async function uploadFile(
   projectId: string,
-  file: File
+  file: File,
+  options?: UploadOptions,
 ): Promise<UploadResult> {
   const formData = new FormData();
   formData.append('file', file);
+
+  // Send non-secret selection fields only. The backend resolves the actual
+  // API key from the tenant's stored integration config server-side.
+  if (options?.documentLlmProvider) {
+    formData.append('document_llm_provider', options.documentLlmProvider);
+  }
+  if (options?.documentLlmModel) {
+    formData.append('document_llm_model', options.documentLlmModel);
+  }
+  const mode = options?.extractionMode ?? (options?.documentLlmProvider ? 'llm-assisted' : 'native');
+  formData.append('extraction_mode', mode);
 
   // Embedding integration is appended server-side; the browser sends only the file.
   const response = await fetch(uploadProxyUrl(`/api/connectors/upload/${projectId}`), {
@@ -422,6 +446,8 @@ export async function uploadFile(
     chunksStored: data.chunks_stored ?? 0,
     chunksSkipped: data.chunks_skipped ?? 0,
     totalChunks: data.total_chunks ?? 1,
+    extractionMode: data.extraction_mode,
+    documentLlmModel: data.document_llm_model,
   };
 }
 
@@ -431,15 +457,38 @@ export async function crawlUrls(
   projectId: string,
   urls: string[],
   options?: { maxDepth?: number; maxPages?: number }
-): Promise<{ success: boolean; itemsCrawled: number }> {
-  return fetchApi(`/api/connectors/crawl/${projectId}`, {
+): Promise<{
+  success: boolean;
+  itemsCrawled: number;
+  itemsStored: number;
+  itemsSkipped: number;
+  totalChunks: number;
+  urlsProcessed: string[];
+}> {
+  return fetchApi<{
+    success: boolean;
+    itemsCrawled?: number;
+    itemsStored?: number;
+    itemsSkipped?: number;
+    totalChunks?: number;
+    urlsProcessed?: string[];
+  }>(`/api/connectors/crawl/${projectId}`, {
     method: 'POST',
     body: JSON.stringify({
       urls,
       max_depth: options?.maxDepth ?? 1,
       max_pages: options?.maxPages ?? 10,
     }),
-  });
+    // fetchApi runs transformKeys (snake_case → camelCase) on the response,
+    // so read camelCase here (the snake_case reads were always undefined → 0).
+  }).then((data) => ({
+    success: data.success,
+    itemsCrawled: data.itemsCrawled ?? 0,
+    itemsStored: data.itemsStored ?? 0,
+    itemsSkipped: data.itemsSkipped ?? 0,
+    totalChunks: data.totalChunks ?? 0,
+    urlsProcessed: data.urlsProcessed ?? [],
+  }));
 }
 
 // ── Knowledge Operations ──────────────────────────────────────────
@@ -638,6 +687,18 @@ export async function deleteItem(
   itemId: string,
 ): Promise<{ status: string; item_id: string; project_id: string }> {
   return fetchApi(`/api/items/${projectId}/${itemId}`, { method: 'DELETE' });
+}
+
+/**
+ * Delete ALL knowledge items for a project that share the given parent_file metadata.
+ * Used to remove every chunk of an uploaded document in a single request.
+ */
+export async function deleteItemsByFile(
+  projectId: string,
+  parentFile: string,
+): Promise<{ status: string; parent_file: string; project_id: string; deleted_count: number }> {
+  const params = new URLSearchParams({ parent_file: parentFile });
+  return fetchApi(`/api/items/${projectId}?${params}`, { method: 'DELETE' });
 }
 
 // ── RAG Feedback ───────────────────────────────────────────────────

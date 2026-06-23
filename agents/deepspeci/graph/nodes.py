@@ -127,7 +127,16 @@ def normalize_story(story) -> dict:
             cleaned = part.strip().strip('"').strip()
             if cleaned:
                 split_acs.append(cleaned)
-    normalized["acceptance_criteria"] = split_acs
+    # Filter out metadata noise that LLMs sometimes emit inside the AC array:
+    # e.g. "Traceability:" (bare section header) or "Generated ZQ-47 by agent."
+    _AC_NOISE = _ac_re.compile(
+        r'^[\w][\w\s]*:\s*$'                   # bare label with nothing after colon
+        r'|^Generated\s+\S+\s+by\s+\w+\.?$',  # "Generated ZQ-47 by agent."
+        _ac_re.IGNORECASE,
+    )
+    normalized["acceptance_criteria"] = [
+        ac for ac in split_acs if not _AC_NOISE.match(ac.strip())
+    ]
 
     return normalized
 

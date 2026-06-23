@@ -23,13 +23,13 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { agentProxy, agentProxyUrl } from "@/lib/agentClient";
 import type { AIAnalysis, RunSummary } from "../types";
 
-const AGENT_API =
-  process.env.NEXT_PUBLIC_VISUAL_DETECTOR_URL ?? "http://localhost:8013";
-
+// Backend proxy URL for binary assets the browser loads directly (`<img>`).
+// Data calls go through `agentProxy`; the frontend never hits the agent (:8013).
 function agentUrl(path: string): string {
-  return `${AGENT_API}/api${path}`;
+  return agentProxyUrl("visual-detector", `api${path}`);
 }
 
 // ── Comparison shape (matches VisualEyesPanel's fetch) ───────────────────────
@@ -142,13 +142,11 @@ export function ConsolidatedReportPanel({
       setLoading(true);
       const fetchLevel = async (level: "strict" | "layout" | "content") => {
         try {
-          const res = await fetch(agentUrl(`/comparison/${runId}`), {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ matchLevel: level, ignoreRegions: null }),
-          });
-          if (!res.ok) return null;
-          return (await res.json()) as ComparisonSnapshot;
+          return await agentProxy<ComparisonSnapshot>(
+            "visual-detector",
+            `api/comparison/${runId}`,
+            { method: "POST", body: { matchLevel: level, ignoreRegions: null } },
+          );
         } catch {
           return null;
         }

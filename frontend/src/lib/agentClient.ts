@@ -13,7 +13,231 @@
  * and are decrypted just-in-time for each upstream call.
  */
 
-import { apiPost, apiClient, ApiRequestError } from "./apiClient";
+import { apiPost, apiClient, ApiRequestError, refreshSession } from "./apiClient";
+
+/**
+ * Issue a `fetch`, and if the access token has expired (HTTP 401) silently
+ * refresh once and retry. The streaming + multipart endpoints below build their
+ * own `fetch` instead of going through apiClient's `rawRequest`, so they need
+ * this to get the same refresh-and-retry behavior.
+ *
+ * Scope: this guards the INITIAL connection only. Once an SSE response is
+ * flowing, the backend has already authenticated the request and never
+ * re-checks the token (auth is one-time middleware, validated before the stream
+ * starts), so an in-progress stream is NOT interrupted by token expiry — only a
+ * brand-new connection attempt can 401. Reuses `init`; its `body` (a JSON string
+ * or FormData) is safely re-sendable on the retry.
+ *
+ * Exported so call sites that legitimately need a bespoke `fetch` — multipart
+ * + SSE (pdf-validator), or a custom SSE chunk format (RIA chat) — still get
+ * the same refresh-and-retry as the standard `apiClient`/`agentClient` paths.
+ */
+export async function fetchWithRefresh(url: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(url, init);
+  if (response.status !== 401) return response;
+  const renewed = await refreshSession();
+  if (!renewed) return response;
+  return fetch(url, init);
+}
+
+// ─── Generic agent passthrough ───────────────────────────────────────────────
+
+export interface AgentProxyOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  query?: Record<string, string | number | boolean | undefined | null>;
+  /** Extra headers (merged on top of the auto-attached pipeline-scope headers). */
+  headers?: Record<string, string>;
+}
+
+/**
+ * Call a simple agent endpoint (CRUD / config / health / kb / jira) THROUGH the
+ * backend's generic passthrough proxy at `/api/agents/:code/proxy/<subPath>`.
+ *
+ * The frontend must never hit an agent (:800x) directly — going through the
+ * backend means the call carries the auth cookie and gets refresh-on-401 like
+ * every other `apiClient` call, and the backend SSRF-guards the upstream URL.
+ *
+ * For multipart uploads, binary downloads, or SSE streams use the dedicated
+ * helpers/endpoints instead — this passthrough is JSON/text only.
+ *
+ * @param agentCode registry code, e.g. "perf-xi", "deepspeci"
+ * @param subPath   agent sub-path WITHOUT a leading slash, e.g. "kb/projects"
+ */
+export async function agentProxy<T = unknown>(
+  agentCode: string,
+  subPath: string,
+  opts: AgentProxyOptions = {},
+): Promise<T> {
+  const clean = subPath.replace(/^\/+/, "");
+  // Auto-attach pipeline-scope headers (empty when there's no active run) so
+  // scoped agents (e.g. auto-playpilot) partition artifacts correctly.
+  const headers = { ...getScopeHeaders(), ...opts.headers };
+  return apiClient.request<T>(`/agents/${agentCode}/proxy/${clean}`, {
+    method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
+    ...(opts.body !== undefined && { body: opts.body }),
+    ...(opts.query && { query: opts.query }),
+    ...(Object.keys(headers).length > 0 && { headers }),
+  });
+}
+
+/**
+ * Build an absolute URL to the backend agent passthrough, for cases the browser
+ * loads directly (`<img>`/`<a download>`/`<iframe>`) or via EventSource — i.e.
+ * where going through `apiClient` isn't possible. Still hits the backend
+ * (cookie-authenticated, SSRF-guarded), never the agent (:800x).
+ *
+ * @param opts.stream when true, targets the SSE passthrough (`proxy-sse`) for EventSource.
+ */
+export function agentProxyUrl(
+  agentCode: string,
+  subPath: string,
+  opts: {
+    query?: Record<string, string | number | boolean | undefined | null>;
+    stream?: boolean;
+  } = {},
+): string {
+  const clean = subPath.replace(/^\/+/, "");
+  const base = apiClient.baseUrl().replace(/\/$/, "");
+  const segment = opts.stream ? "proxy-sse" : "proxy";
+  let url = `${base}/agents/${agentCode}/${segment}/${clean}`;
+  if (opts.query) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts.query)) {
+      if (v === undefined || v === null) continue;
+      params.append(k, String(v));
+    }
+    const qs = params.toString();
+    if (qs) url += `?${qs}`;
+  }
+  return url;
+}
+
+/**
+ * Forward a multipart payload (file uploads) to a non-credentialed agent
+ * endpoint through the backend's multipart passthrough. Unlike
+ * `executeAgentMultipart` this does NOT inject LLM creds or persist output —
+ * it's for plain uploads (framework folders, attachments). Refresh-aware.
+ */
+export async function agentProxyMultipart<T = unknown>(
+  agentCode: string,
+  subPath: string,
+  formData: FormData,
+): Promise<T> {
+  const clean = subPath.replace(/^\/+/, "");
+  const url = `${apiClient.baseUrl().replace(/\/$/, "")}/agents/${agentCode}/proxy-multipart/${clean}`;
+  const headers: Record<string, string> = { accept: "application/json", ...getScopeHeaders() };
+  const resp = await fetchWithRefresh(url, {
+    method: "POST",
+    headers, // do NOT set content-type — fetch sets the multipart boundary
+    body: formData,
+    credentials: "include",
+  });
+  const text = await resp.text();
+  let parsed: unknown = null;
+  if (text.length > 0) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { raw: text };
+    }
+  }
+  if (!resp.ok) {
+    throw new ApiRequestError(
+      (parsed as { message?: string })?.message ?? `Multipart proxy failed (${resp.status})`,
+      resp.status,
+      parsed,
+    );
+  }
+  return parsed as T;
+}
+
+export interface AgentSseHandle {
+  /** Abort the stream and stop reading. Safe to call multiple times. */
+  close: () => void;
+}
+
+/**
+ * Subscribe to an agent SSE endpoint THROUGH the backend's streaming
+ * passthrough (`/api/agents/:code/proxy-sse/...`), using a `fetch`-based reader
+ * instead of `EventSource`.
+ *
+ * Why not EventSource: it's GET-only, can't carry auth/refresh logic, and on a
+ * 401 it silently reconnects with the same stale cookie — so an expired access
+ * token kills the stream with no recovery. This helper routes the initial
+ * connection through `fetchWithRefresh`, so a 401 triggers one silent token
+ * refresh and a reconnect, exactly like every other authenticated call.
+ *
+ * `onEvent` receives each event's parsed `data:` payload (JSON when parseable,
+ * else the raw string). Returns a handle whose `close()` aborts the stream.
+ */
+export function streamAgentSse(
+  agentCode: string,
+  subPath: string,
+  opts: {
+    query?: Record<string, string | number | boolean | undefined | null>;
+    onEvent: (data: unknown) => void;
+    onError?: (err: unknown) => void;
+  },
+): AgentSseHandle {
+  const url = agentProxyUrl(agentCode, subPath, { query: opts.query, stream: true });
+  const controller = new AbortController();
+
+  (async () => {
+    let response: Response;
+    try {
+      response = await fetchWithRefresh(url, {
+        method: "GET",
+        headers: { accept: "text/event-stream", ...getScopeHeaders() },
+        credentials: "include",
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if ((err as { name?: string })?.name !== "AbortError") opts.onError?.(err);
+      return;
+    }
+
+    if (!response.ok || !response.body) {
+      opts.onError?.(
+        new ApiRequestError(`SSE connect failed (${response.status})`, response.status, null),
+      );
+      return;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split("\n\n");
+        buffer = blocks.pop() ?? "";
+        for (const block of blocks) {
+          const dataLines: string[] = [];
+          for (const line of block.split("\n")) {
+            if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+          }
+          if (dataLines.length === 0) continue;
+          opts.onEvent(tryJSON(dataLines.join("\n")));
+        }
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name !== "AbortError") opts.onError?.(err);
+    }
+  })();
+
+  return {
+    close: () => {
+      try {
+        controller.abort();
+      } catch {
+        /* noop */
+      }
+    },
+  };
+}
 
 export interface ExecuteAgentArgs {
   agentCode: string;
@@ -113,12 +337,13 @@ export async function executeAgentMultipart<T = unknown>(
   const headers: Record<string, string> = { accept: "application/json" };
   if (args.correlationId) headers["x-correlation-id"] = args.correlationId;
 
-  const response = await fetch(url, {
+  const init: RequestInit = {
     method: "POST",
     headers, // do NOT set content-type — fetch sets the multipart boundary
     body: args.formData,
     credentials: "include",
-  });
+  };
+  const response = await fetchWithRefresh(url, init);
 
   const text = await response.text();
   let parsed: unknown = null;
@@ -249,7 +474,7 @@ export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T
 
   let response: Response;
   try {
-    response = await fetch(url, init);
+    response = await fetchWithRefresh(url, init);
   } catch (err) {
     if (pollTimer) clearInterval(pollTimer);
     throw err;

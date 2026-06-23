@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, History, Clock, CheckCircle2, ChevronRight, ChevronLeft, Brain, Trash2, Lock } from "lucide-react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, History, Clock, CheckCircle2, ChevronRight, ChevronLeft, Brain, Trash2, Lock, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { useDeepSpeci } from "../hooks/use-deepspeci";
@@ -13,13 +13,16 @@ import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock, type Sel
 import { getAgentIcon } from "../../agent-icons";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { useSector } from "@/modules/sector";
-import { fetchKBProjects } from "../services/deepspeci.service";
-import type { GenerationConfig, DeepSpecResult } from "../types";
+import { fetchKBProjects, pushStoriesToJira } from "../services/deepspeci.service";
+import { crawlUrls } from "@/app/(dashboard)/knowledge/api";
+import type { GenerationConfig, DeepSpecResult, JiraPushRow, JiraSourceMeta } from "../types";
 import { DEFAULT_GENERATION_CONFIG } from "../types";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { cn } from "@/lib/utils";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
+import { getProjectAsync } from "@/modules/project/services/project.service";
+import { toast } from "sonner";
 
 export function DeepSpeciWorkspace() {
   const router = useRouter();
@@ -43,6 +46,13 @@ export function DeepSpeciWorkspace() {
   const runStartTime = useRef<number>(0);
   // Knowledge Base - show panel for multi-select
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
+
+  // Demo Pack seed text and Jira auto-save settings (read from pipeline agent config on hydration)
+  const [demoPackSeedText, setDemoPackSeedText] = useState<string | null>(null);
+  const [demoPackSourceUrl, setDemoPackSourceUrl] = useState<string | null>(null);
+  const [demoPackKBId, setDemoPackKBId] = useState<string | null>(null);
+  const [isRebuildingKB, setIsRebuildingKB] = useState(false);
+  const [jiraTargetProjectKey, setJiraTargetProjectKey] = useState<string | null>(null);
 
   // Seed LLM config from first configured provider on mount
   useEffect(() => {
@@ -70,6 +80,40 @@ export function DeepSpeciWorkspace() {
       }));
     }
   }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Read demo pack seed text and Jira settings from pipeline agent config after hydration.
+  // Only runs when there's no existing output (i.e. first open of a freshly created demo pack).
+  useEffect(() => {
+    if (!hydrated || !pipelineContext?.projectId || pipelineContext.viewResults) return;
+    const existingOutput = getOwnOutput("deepspeci");
+    if (existingOutput) return; // already has output — don't overwrite
+
+    const load = async () => {
+      const project = await getProjectAsync(pipelineContext.projectId);
+      if (!project) return;
+      const pipeline = pipelineContext.pipelineId
+        ? project.pipelines?.find(p => p.id === pipelineContext.pipelineId) ?? project.pipelines?.[0]
+        : project.pipelines?.[0];
+      const agentEntry = pipeline?.agents?.find(a => a.agentId === "deepspeci");
+      const cfg = agentEntry?.config as Record<string, unknown> | undefined;
+      if (!cfg) return;
+
+      if (typeof cfg.demoPackSeedText === "string" && cfg.demoPackSeedText) {
+        setDemoPackSeedText(cfg.demoPackSeedText);
+      }
+      if (typeof cfg.demoPackSourceUrl === "string" && cfg.demoPackSourceUrl) {
+        setDemoPackSourceUrl(cfg.demoPackSourceUrl);
+      }
+      if (Array.isArray(cfg.kb_project_ids) && cfg.kb_project_ids.length > 0) {
+        setDemoPackKBId(String(cfg.kb_project_ids[0]));
+      }
+      if (typeof cfg.jiraTargetProjectKey === "string" && cfg.jiraTargetProjectKey) {
+        setJiraTargetProjectKey(cfg.jiraTargetProjectKey);
+      }
+    };
+
+    load().catch(() => {/* non-fatal */});
+  }, [hydrated, pipelineContext?.projectId, pipelineContext?.pipelineId, pipelineContext?.viewResults]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load previous results when viewResults is true — wait for hydration so the
   // in-memory cache has backend data available for getRunHistory / getOwnOutput.
@@ -134,7 +178,7 @@ export function DeepSpeciWorkspace() {
         setRunHistory(history);
       }
     }
-  }, [status, result, pipelineContext, saveOutput, getRunHistory]);
+  }, [status, result, pipelineContext, saveOutput, getRunHistory]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reset flags when starting a new analysis
   useEffect(() => {
@@ -156,12 +200,14 @@ export function DeepSpeciWorkspace() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const handleAnalyze = (text: string, jiraSourceKeys?: string[]) => {
-    // Store jira source keys in the config for inclusion in the result
+  const handleAnalyze = (text: string, jiraSourceKeys?: string[], jiraSourceTypes?: string[], jiraSourceMeta?: Record<string, JiraSourceMeta>) => {
+    // Store jira source keys + types + meta in the config for inclusion in the result
     const enhancedConfig = {
       ...config,
       sector_hint: sectorConfig?.id,
       jira_source_issues: jiraSourceKeys,
+      jira_source_types: jiraSourceTypes,
+      jira_source_meta: jiraSourceMeta,
     };
     analyze(text, enhancedConfig);
   };
@@ -227,6 +273,19 @@ export function DeepSpeciWorkspace() {
     });
   };
 
+  /** Re-crawl the demo pack source URL to refresh KB content. */
+  const handleRebuildKB = async () => {
+    if (!demoPackSourceUrl || !demoPackKBId || isRebuildingKB) return;
+    setIsRebuildingKB(true);
+    try {
+      await crawlUrls(demoPackKBId, [demoPackSourceUrl], { maxDepth: 1, maxPages: 15 });
+    } catch (err) {
+      console.warn("[DeepSpeci] KB rebuild failed:", err);
+    } finally {
+      setIsRebuildingKB(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Pipeline Context Banner */}
@@ -246,6 +305,22 @@ export function DeepSpeciWorkspace() {
             <FolderOpen className="w-4 h-4" />
             <span>{pipelineContext.projectName}</span>
           </div>
+          {demoPackSourceUrl && demoPackKBId && (
+            <>
+              <div className="h-4 w-px bg-border" />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleRebuildKB}
+                disabled={isRebuildingKB}
+                className="gap-2 text-muted-foreground hover:text-foreground hover:bg-primary/10"
+                title={`Re-crawl ${demoPackSourceUrl} to refresh Knowledge Base`}
+              >
+                <RefreshCw className={cn("w-3.5 h-3.5", isRebuildingKB && "animate-spin")} />
+                {isRebuildingKB ? "Re-crawling KB…" : "Rebuild KB"}
+              </Button>
+            </>
+          )}
         </div>
       )}
 
@@ -523,6 +598,7 @@ export function DeepSpeciWorkspace() {
           onAnalyze={handleAnalyze}
           config={config}
           onConfigChange={setConfig}
+          initialText={demoPackSeedText ?? undefined}
         />
       )}
 
@@ -594,6 +670,7 @@ export function DeepSpeciWorkspace() {
           <ResultsDashboard 
             result={result}
             providerId={config.providerId}
+            jiraTargetProjectKey={jiraTargetProjectKey}
             onResultChange={(updated) => {
               setResult(updated);
               // Persist edited stories to localStorage so CaseGeni sees the changes

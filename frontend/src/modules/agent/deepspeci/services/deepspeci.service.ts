@@ -12,18 +12,17 @@ import type {
   NormalizedRequirement,
   BulkNormalizeResponse,
   KBProject,
+  UserStory,
   SSEEvent,
 } from "../types";
-import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { streamAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { apiClient } from "@/lib/apiClient";
 import {
   listKBProjects,
   createKBProject as createKBProjectBackend,
   bulkSaveKBItems as bulkSaveKBItemsBackend,
 } from "@/lib/kbClient";
 import { apiGet, apiPost } from "@/lib/apiClient";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_DEEPSPECI_URL ?? "http://localhost:8000";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
@@ -108,6 +107,8 @@ export function streamAnalysis(
     if (config?.kb_connector_ids?.length) requestBody.kb_connector_ids = config.kb_connector_ids;
     if (config?.required_kb_connector) requestBody.required_kb_connector = config.required_kb_connector;
     if (config?.jira_source_issues?.length) requestBody.jira_source_issues = config.jira_source_issues;
+    if (config?.jira_source_types?.length) requestBody.jira_source_types = config.jira_source_types;
+    if (config?.jira_source_meta && Object.keys(config.jira_source_meta).length) requestBody.jira_source_meta = config.jira_source_meta;
 
     try {
       await streamAgent({
@@ -151,23 +152,22 @@ export function streamAnalysis(
 // ─── Cancel ──────────────────────────────────────────────────────────────────
 
 export async function cancelAnalysis(taskId: string): Promise<void> {
-  await fetch(`${API_BASE_URL}/agents/deepspeci/cancel?task_id=${encodeURIComponent(taskId)}`, {
+  await apiClient.request("/agents/deepspeci/cancel", {
     method: "POST",
+    query: { task_id: taskId },
   });
 }
 
 // ─── Health / Models ─────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string; ollama: string }> {
-  const res = await fetch(`${API_BASE_URL}/agents/deepspeci/health`);
-  return res.json();
+  return apiClient.request<{ status: string; ollama: string }>("/agents/deepspeci/health");
 }
 
-// ─── Jira ─────────────────────────────────────────────────────────────────────
+// ─── Jira (proxied through the backend — never call the agent directly) ───────
 
 export async function getJiraStatus(): Promise<JiraStatus> {
-  const res = await fetch(`${BASE_URL}/jira/status`);
-  return res.json();
+  return agentProxy<JiraStatus>("deepspeci", "jira/status");
 }
 
 export async function fetchJiraIssue(issueKey: string): Promise<JiraIssue> {
@@ -194,13 +194,10 @@ export async function fetchJiraIssue(issueKey: string): Promise<JiraIssue> {
 export async function pushToJira(
   payload: JiraPushPayload,
 ): Promise<JiraCreateResult> {
-  const res = await fetch(`${BASE_URL}/jira/push`, {
+  return agentProxy<JiraCreateResult>("deepspeci", "jira/push", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: payload,
   });
-  if (!res.ok) throw new Error(`Jira push failed: ${res.status}`);
-  return res.json();
 }
 
 // ─── Knowledge Base (routed through common backend via kbClient) ─────────────
@@ -373,9 +370,12 @@ export async function getJiraConfig(): Promise<{ baseUrl: string; email: string 
 export async function pushStoriesToJira(
   rows: JiraPushRow[],
   createRelatedLinks: boolean = false,
+  epicName?: string,
+  existingEpicKey?: string,
 ): Promise<{
   results: JiraPushResultEntry[];
   summary: { total: number; created: number; failed: number };
+  epicKey?: string;
 }> {
   console.log("[pushStoriesToJira] Starting push for", rows.length, "rows");
 
@@ -404,9 +404,11 @@ export async function pushStoriesToJira(
     const response = await apiPost<{
       results: JiraPushResultEntry[];
       summary: { total: number; created: number; failed: number };
+      epicKey?: string;
     }>("/integrations/sources/jira/issues/bulk-create", {
       issues,
       createLinks: createRelatedLinks,
+      ...(existingEpicKey ? { existingEpicKey } : epicName ? { epicSummary: epicName } : {}),
     });
     
     console.log("[pushStoriesToJira] Response:", response);

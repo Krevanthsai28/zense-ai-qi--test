@@ -159,11 +159,11 @@ export function CaseGeniWorkspace() {
     } else if (requiredKBConnectorName && !config.required_kb_connector) {
       // Template requires a connector but the user already had KB selected;
       // still mirror the name + resolved IDs so the backend prompt hint fires.
-      setConfig(prev => ({
-        ...prev,
-        kb_connector_ids: Array.from(new Set([...(prev.kb_connector_ids ?? []), ...resolvedConnectorIds])),
+      setConfig({
+        ...config,
+        kb_connector_ids: Array.from(new Set([...(config.kb_connector_ids ?? []), ...resolvedConnectorIds])),
         required_kb_connector: requiredKBConnectorName,
-      }));
+      });
     }
   }, [kbPreSelectedIds, requiredKBConnectorName, resolvedConnectorIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -376,13 +376,13 @@ export function CaseGeniWorkspace() {
                   // Detect if any selected connector is Guidewire
                   const guidewireConn = connectors.find(c => c.name.toLowerCase().includes('guidewire'));
                   console.log('[CaseGeni] KB connectors selected:', connectors.map(c => c.name));
-                  setConfig(prev => ({
-                    ...prev,
+                  setConfig({
+                    ...config,
                     required_kb_connector: guidewireConn ? 'Guidewire' : null,
                     kb_connector_ids: connectors.map(c => c.id),
                     // Ensure KB is enabled when connectors are selected
-                    kb_enabled: connectors.length > 0 || prev.kb_enabled,
-                  }));
+                    kb_enabled: connectors.length > 0 || config.kb_enabled,
+                  });
                 }}
                 fetchProjects={fetchKBProjects}
                 filterDomains={sectorConfig?.kbDomains}

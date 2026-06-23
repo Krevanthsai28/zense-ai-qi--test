@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1280" />
+  <title>ZenseAI.QI — Platform Advantages</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      width: 1280px;
+      height: 720px;
+      overflow: hidden;
+      background: #080E1A;
+      font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
+      color: white;
+      position: relative;
+    }
+
+    /* Subtle dot-grid background */
+    body::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(circle, rgba(99,102,241,0.12) 1px, transparent 1px);
+      background-size: 28px 28px;
+      pointer-events: none;
+    }
+
+    /* Top-left ambient glow */
+    body::after {
+      content: '';
+      position: absolute;
+      top: -120px;
+      left: -80px;
+      width: 500px;
+      height: 400px;
+      background: radial-gradient(ellipse, rgba(99,102,241,0.08) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .slide {
+      position: relative;
+      z-index: 1;
+      width: 1280px;
+      height: 720px;
+      padding: 34px 52px 26px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 22px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      background: linear-gradient(135deg, #6366F1 0%, #38BDF8 100%);
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 16px rgba(99,102,241,0.5);
+    }
+
+    .brand-logo svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .brand-name {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: #F1F5F9;
+    }
+
+    .brand-name span { color: #38BDF8; }
+
+    .slide-headline {
+      text-align: center;
+    }
+
+    .slide-headline h1 {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.8px;
+      background: linear-gradient(90deg, #F1F5F9 30%, #64748B 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      line-height: 1;
+    }
+
+    .slide-headline p {
+      font-size: 12px;
+      color: #334155;
+      margin-top: 4px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      background: rgba(99,102,241,0.12);
+      border: 1px solid rgba(99,102,241,0.25);
+      color: #818CF8;
+      padding: 5px 14px;
+      border-radius: 20px;
+    }
+
+    /* ── Cards Grid ── */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(2, 1fr);
+      gap: 13px;
+      flex: 1;
+    }
+
+    .card {
+      background: rgba(255,255,255,0.025);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 13px;
+      padding: 17px 18px 16px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.25s, background 0.25s;
+    }
+
+    /* Colored top stripe */
+    .card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--accent), transparent 80%);
+    }
+
+    /* Ambient glow blob */
+    .card .glow {
+      position: absolute;
+      top: -30px;
+      left: -20px;
+      width: 100px;
+      height: 100px;
+      background: var(--accent);
+      opacity: 0.05;
+      border-radius: 50%;
+      filter: blur(28px);
+      pointer-events: none;
+    }
+
+    .card-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--accent-bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 10px;
+      flex-shrink: 0;
+    }
+
+    .card-icon svg {
+      width: 16px;
+      height: 16px;
+      stroke: var(--accent);
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .card-num {
+      position: absolute;
+      top: 13px;
+      right: 15px;
+      font-size: 9px;
+      font-weight: 700;
+      color: rgba(255,255,255,0.08);
+      letter-spacing: 0.5px;
+    }
+
+    .card-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #E2E8F0;
+      margin-bottom: 6px;
+      letter-spacing: -0.2px;
+      line-height: 1.2;
+    }
+
+    .card-desc {
+      font-size: 10.5px;
+      color: #475569;
+      line-height: 1.55;
+      flex: 1;
+    }
+
+    /* ── Footer ── */
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255,255,255,0.04);
+    }
+
+    .footer-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 9.5px;
+      color: #1E293B;
+    }
+
+    .footer-dot {
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: #1E293B;
+    }
+
+    .footer-right {
+      font-size: 9.5px;
+      color: #1E293B;
+    }
+  </style>
+</head>
+<body>
+<div class="slide">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+      </div>
+      <span class="brand-name">ZenseAI<span>.QI</span></span>
+    </div>
+
+    <div class="slide-headline">
+      <h1>Why ZenseAI.QI</h1>
+      <p>Platform Differentiators &amp; Key Advantages</p>
+    </div>
+
+    <div class="badge">Confidential</div>
+  </div>
+
+  <!-- Cards -->
+  <div class="cards">
+
+    <!-- 01 · Adaptive RAG Layer · Cyan -->
+    <div class="card" style="--accent:#06B6D4; --accent-bg:rgba(6,182,212,0.1);">
+      <div class="glow"></div>
+      <span class="card-num">01</span>
+      <div class="card-icon">
+        <svg viewBox="0 0 24 24">
+          <ellipse cx="12" cy="5" rx="9" ry="3"/>
+          <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+          <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+        </svg>
+      </div>
+      <div class="card-title">Adaptive RAG Layer</div>
+      <div class="card-desc">Built-in retrieval-augmented generation plugs into any domain — digital apps, Guidewire, insurance platforms — without rebuilding your knowledge foundation.</div>
+    </div>
+
+    <!-- 02 · Bring Your LLM · Purple -->
+    <div class="card" style="--accent:#A78BFA; --accent-bg:rgba(167,139,250,0.1);">
+      <div class="glow"></div>
+      <span class="card-num">02</span>
+      <div class="card-icon">
+        <svg viewBox="0 0 24 24">
+          <rect x="4" y="4" width="16" height="16" rx="2"/>
+          <rect x="9" y="9" width="6" height="6"/>
+          <line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>
+          <line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
+          <line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>
+          <line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
+        </svg>
+      </div>
+      <div class="card-title">Bring Your LLM</div>
+      <div class="card-desc">Swap or combine providers — GitHub Copilot, Azure AI Foundry, OpenAI, Gemini — with zero code change. Your model, your compliance boundary.</div>
+    </div>
+
+    <!-- 03 · Ecosystem Integration · Orange -->
+    <div class="card" style="--accent:#FB923C; --accent-bg:rgba(251,146,60,0.1);">
+      <div class="glow"></div>
+      <span class="card-num">03</span>
+      <div class="card-icon">
+        <svg viewBox="0 0 24 24">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+        </svg>
+      </div>
+      <div class="card-title">Ecosystem Integration</div>
+      <div class="card-desc">First-class connectors to Jira, Confluence, CI/CD, and test runners so agents operate inside your existing toolchain — not alongside it.</div>
+    </div>
+
+    <!-- 04 · Knowledge Graph · Green -->
+    <div class="card" style="--accent:#34D399; --accent-bg:rgba(52,211,153,0.1);">
+      <div class="glow"></div>
+      <span class="card-num">04</span>
+      <div class="card-icon">
+        <svg viewBox="0 0 24 24">
+          <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+          <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+          <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+        </svg>
+      </div>
+      <div class="card-title">Knowledge Graph &amp; Traceability</div>
+      <div class="card-desc">Every requirement, test case, defect, and run is linked in a live graph — full traceability from story → test → defect → fix, always up to date.</div>
+    </div>
+
+    <!-- 05 · Intelligent Pipelines · Blue -->
+    <div class="card" style="--accent:#60A5FA; --accent-bg:rgba(96,165,250,0.1);">
+      <div class="glow"></div>
+      <span class="card-num">05</span>
+      <div class="card-icon">
+        <svg viewBox="0 0 24 24">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+      </div>
+      <div class="card-title">Intelligent Pipelines</div>
+      <div class="card-desc">Dependency-aware agent orchestration — sequential where order matters, parallel where possible — with validation gates, full audit trail, and one-click re-runs.</div>
+    </div>
+
+    <!-- 06 · Spec-to-Execution · Pink -->
+    <div class="card" style="--accent:#F472B6; --accent-bg:rgba(244,114,182,0.1);">
+      <div class="glow"></div>
+      <span class="card-num">06</span>
+      <div class="card-icon">
+        <svg viewBox="0 0 24 24">
+          <line x1="5" y1="12" x2="19" y2="12"/>
+          <polyline points="12 5 19 12 12 19"/>
+        </svg>
+      </div>
+      <div class="card-title">Spec-to-Execution Flow</div>
+      <div class="card-desc">From raw requirements through AI-refined stories, generated test cases, and auto-executed Playwright scripts — one unbroken flow with zero manual handoffs.</div>
+    </div>
+
+    <!-- 07 · Predictive Defect · Rose -->
+    <div class="card" style="--accent:#F87171; --accent-bg:rgba(248,113,113,0.1);">
+      <div class="glow"></div>
+      <span class="card-num">07</span>
+      <div class="card-icon">
+        <svg viewBox="0 0 24 24">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+          <line x1="12" y1="9" x2="12" y2="13"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+      </div>
+      <div class="card-title">Predictive Defect Intelligence</div>
+      <div class="card-desc">ML models surface defect-prone areas before tests even run — teams prioritize the right coverage and catch regressions earlier in the cycle.</div>
+    </div>
+
+    <!-- 08 · Built-in Quality Dimensions · Indigo -->
+    <div class="card" style="--accent:#818CF8; --accent-bg:rgba(129,140,248,0.1);">
+      <div class="glow"></div>
+      <span class="card-num">08</span>
+      <div class="card-icon">
+        <svg viewBox="0 0 24 24">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </div>
+      <div class="card-title">Built-in Quality Dimensions</div>
+      <div class="card-desc">Security (Secure-Xi), Accessibility, and Performance run as first-class agents — not bolt-ons — delivering multi-dimensional quality signals in every pipeline run.</div>
+    </div>
+
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <div class="footer-left">
+      <span>ZenseAI.QI Platform</span>
+      <div class="footer-dot"></div>
+      <span>Confidential &amp; Proprietary</span>
+    </div>
+    <div class="footer-right">© 2026 ZenseAI · AI-Native QA, Built for Scale</div>
+  </div>
+
+</div>
+</body>
+</html>

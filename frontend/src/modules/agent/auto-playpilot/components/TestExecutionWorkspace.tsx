@@ -45,8 +45,7 @@ import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge/KnowledgeBaseMultiSelect";
 import { KnowledgePopover } from "@/components/knowledge/KnowledgePopover";
 import { useTemplateKBLock } from "@/components/knowledge/use-template-kb-lock";
-
-const BASE_URL = process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? "http://localhost:8002";
+import { agentProxy } from "@/lib/agentClient";
 
 /** IDE-style icon glyph + color for a filename (by extension). */
 function getFileIconMeta(filename: string): { glyph: string; cls: string } {
@@ -483,10 +482,13 @@ export function TestExecutionWorkspace() {
     if (!configId) return;
     setPreview({ file, content: "", loading: true, error: null });
     try {
-      const res = await fetch(`${BASE_URL}/api/file-content/${encodeURIComponent(configId)}?path=${encodeURIComponent(file)}`);
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data?.error || `Failed (${res.status})`);
+      const data = await agentProxy<{ success: boolean; content?: string; error?: string }>(
+        "auto-playpilot",
+        `api/file-content/${encodeURIComponent(configId)}`,
+        { query: { path: file } },
+      );
+      if (!data.success) {
+        throw new Error(data.error || "Failed to load file");
       }
       setPreview({ file, content: data.content ?? "", loading: false, error: null });
     } catch (err) {

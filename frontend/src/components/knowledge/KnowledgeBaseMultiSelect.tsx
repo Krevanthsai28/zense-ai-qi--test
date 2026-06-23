@@ -17,6 +17,7 @@ import {
   Search,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { apiClient } from '@/lib/apiClient';
 
 // Domain labels - restricted to 4 sectors only
 const DOMAIN_LABELS: Record<string, string> = {
@@ -90,8 +91,6 @@ export function KnowledgeBaseMultiSelect({
 
   const kbKey = (kb: KnowledgeBase): string => kb.external_id || kb.id;
 
-  const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
-
   const connectorTypeLabels: Record<string, string> = {
     jira: 'Jira',
     confluence: 'Confluence',
@@ -104,12 +103,10 @@ export function KnowledgeBaseMultiSelect({
 
   const fetchConnectorsForKB = async (projectId: string): Promise<KBConnector[]> => {
     try {
-      const r = await fetch(`${API_BASE_URL}/kb/proxy/connectors/${encodeURIComponent(projectId)}`, {
-        credentials: 'include',
-      });
-      if (!r.ok) return [];
-      const data = await r.json();
-      return Array.isArray(data) ? data : [];
+      const data = await apiClient.request<unknown>(
+        `/kb/proxy/connectors/${encodeURIComponent(projectId)}`,
+      );
+      return Array.isArray(data) ? (data as KBConnector[]) : [];
     } catch {
       return [];
     }
