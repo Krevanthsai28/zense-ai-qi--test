@@ -100,12 +100,14 @@ _ACTOR_RE = re.compile(
 )
 _RULE_RE = re.compile(
     # Pattern 1: bullet list items
-    r"(?m)^[-\u2022*]\s*(.{10,200})$"
+    r"^[-\u2022*]\s*(.{10,200})$"
     # Pattern 2: keyword-prefixed rules (rule: / must: / shall: ...)
     r"|(?:rule|policy|must|shall|should|required|mandatory)[:\s]+(.{10,200})"
     # Pattern 3: standalone sentence-lines (no bullet) — caught by actionable filter
-    r"|(?m)^([A-Z][^\n]{25,200})$",
-    re.IGNORECASE,
+    r"|^([A-Z][^\n]{25,200})$",
+    # MULTILINE applies to the whole pattern; inline (?m) groups must be at the
+    # start of the expression, which raises re.PatternError on Python 3.11+.
+    re.IGNORECASE | re.MULTILINE,
 )
 _STATE_RE = re.compile(
     r"\b(initiated|pending|submitted|accepted|rejected|cleared|settled"
