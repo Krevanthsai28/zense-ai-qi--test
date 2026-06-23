@@ -570,8 +570,9 @@ function inferCoverageType(pathNodes: TraceNodeRef[], tracePath: GraphTraceSegme
 function inferImpactLevel(hops: number, pathNodes: TraceNodeRef[]): ImpactedTestCase["impact_level"] {
   const includesBug = pathNodes.some((node) => node.type === "bug");
   const includesRule = pathNodes.some((node) => node.type === "business_rule");
-  if (hops <= 2 || includesBug) return "High";
-  if (hops <= 4 || includesRule) return "Medium";
+  if (hops <= 1) return "High";
+  if (includesBug && hops <= 2) return "High";
+  if (hops <= 3 || includesRule || (includesBug && hops <= 4)) return "Medium";
   return "Low";
 }
 
@@ -681,28 +682,32 @@ function computePriorityFromGraphSignals(params: {
   const inferredEdges = countInferredEdges(tracePath);
   const includesRule = pathNodes.some((node) => node.type === "business_rule");
   const includesCapability = pathNodes.some((node) => node.type === "business_capability");
-  const coverageAlignment = includesRule && includesCapability ? 1 : includesRule ? 0.86 : includesCapability ? 0.7 : 0.35;
+  const coverageAlignment = includesRule && includesCapability ? 1 : includesRule ? 0.84 : includesCapability ? 0.62 : 0.25;
   const defectSignal = deriveDefectSignal(linkedDefectIds, pathNodes);
   const testCriticality = deriveTestCaseCriticality(impactLevel, pathNodes, tracePath);
 
-  const hopPenalty = Math.min(0.24, Math.max(0, hops - 1) * 0.04);
-  const inferredPenalty = Math.min(0.18, inferredEdges * 0.05 + (averageConfidence < 0.6 ? 0.05 : 0));
+  const directnessSignal = Math.max(0, 1 - Math.max(0, hops - 1) * 0.18);
+  const hopPenalty = Math.min(0.34, Math.max(0, hops - 1) * 0.06);
+  const inferredPenalty = Math.min(0.22, inferredEdges * 0.06 + (averageConfidence < 0.6 ? 0.05 : 0));
+  const indirectPathPenalty = hops >= 3 ? Math.min(0.2, 0.08 + (hops - 3) * 0.05) : 0;
 
   const rawScore =
-    matchConfidence * 0.3 +
-    relationshipStrength * 0.27 +
-    averageConfidence * 0.18 +
-    coverageAlignment * 0.13 +
-    defectSignal * 0.06 +
-    testCriticality * 0.06 -
+    matchConfidence * 0.24 +
+    relationshipStrength * 0.21 +
+    averageConfidence * 0.16 +
+    coverageAlignment * 0.14 +
+    defectSignal * 0.1 +
+    testCriticality * 0.08 +
+    directnessSignal * 0.07 -
     hopPenalty -
-    inferredPenalty;
+    inferredPenalty -
+    indirectPathPenalty;
 
   const score = Math.max(0, Math.min(1, Number(rawScore.toFixed(3))));
 
-  if (score >= 0.82) return { priority: "Mandatory", score };
-  if (score >= 0.64) return { priority: "High", score };
-  if (score >= 0.45) return { priority: "Medium", score };
+  if (score >= 0.84) return { priority: "Mandatory", score };
+  if (score >= 0.68) return { priority: "High", score };
+  if (score >= 0.5) return { priority: "Medium", score };
   return { priority: "Exclusions", score };
 }
 

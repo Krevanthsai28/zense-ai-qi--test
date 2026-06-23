@@ -20,6 +20,13 @@ export function SummaryPanel({ stats }: SummaryPanelProps) {
   const impactPercentage = stats.high_impact_count
     ? (stats.high_impact_count / stats.total_impacted_test_cases) * 100
     : 0;
+  const mediumPercentage = stats.total_impacted_test_cases
+    ? (stats.medium_impact_count / stats.total_impacted_test_cases) * 100
+    : 0;
+  const exclusionsEstimate = Math.max(
+    0,
+    stats.total_impacted_test_cases - stats.high_impact_count - stats.medium_impact_count,
+  );
 
   return (
     <div className="space-y-6">
@@ -74,6 +81,46 @@ export function SummaryPanel({ stats }: SummaryPanelProps) {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Key Findings & Priority Logic</CardTitle>
+          <CardDescription>
+            Plain-English summary of what this analysis means and how priorities are categorized.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2 text-sm text-foreground">
+            <p>
+              This change affects <span className="font-semibold">{stats.total_impacted_test_cases}</span> known tests. Most urgent
+              regression focus is on <span className="font-semibold">High</span> impact tests ({stats.high_impact_count}, {impactPercentage.toFixed(0)}%),
+              followed by <span className="font-semibold">Medium</span> impact tests ({stats.medium_impact_count}, {mediumPercentage.toFixed(0)}%).
+            </p>
+            <p>
+              Estimated coverage is <span className="font-semibold">{stats.coverage_percentage.toFixed(1)}%</span>, with
+              <span className="font-semibold"> {stats.coverage_gaps.length}</span> identified gap(s) to close using generated tests.
+            </p>
+          </div>
+
+          <div className="rounded-md border bg-muted/30 p-3 text-sm space-y-2">
+            <p className="font-semibold text-foreground">How categories are assigned</p>
+            <ul className="space-y-1 text-muted-foreground">
+              <li>
+                <span className="font-semibold text-foreground">High:</span> Tests with strong and direct links to the changed flow,
+                business rules, or known defect risk.
+              </li>
+              <li>
+                <span className="font-semibold text-foreground">Medium:</span> Tests connected to nearby capabilities/criteria that
+                should be retested after high-priority runs.
+              </li>
+              <li>
+                <span className="font-semibold text-foreground">Exclusions:</span> Tests with weak or indirect linkage to the change
+                scope and can be deferred unless risk increases (current estimate: {exclusionsEstimate}).
+              </li>
+            </ul>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Coverage Gaps */}
       <Card>

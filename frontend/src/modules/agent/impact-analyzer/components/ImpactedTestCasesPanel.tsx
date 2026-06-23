@@ -1,6 +1,6 @@
 "use client";
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ChevronDown, ChevronRight, AlertCircle, CheckCircle2, TrendingUp } from "lucide-react";
 import { useState } from "react";
@@ -38,6 +38,34 @@ function normalizeImpactLevel(value: string): "High" | "Medium" | "Low" {
   if (normalized === "high") return "High";
   if (normalized === "medium" || normalized === "medum") return "Medium";
   return "Low";
+}
+
+function displayTitleWithoutDuplicatedId(title: string, testCaseId: string): string {
+  const escapedId = testCaseId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const startsWithId = new RegExp(`^\\[?${escapedId}\\]?[\\s|:_-]+`, "i");
+  const withoutLeadingId = title.replace(startsWithId, "").trim();
+  if (withoutLeadingId) {
+    return withoutLeadingId;
+  }
+
+  const containsIdOnly = new RegExp(`^${escapedId}$`, "i");
+  if (containsIdOnly.test(title.trim())) {
+    return "Scenario derived from impacted change";
+  }
+
+  return title;
+}
+
+function buildTestCaseSummary(testCase: ImpactedTestCase): string {
+  if (testCase.impact_reason?.trim()) {
+    return testCase.impact_reason.trim();
+  }
+
+  return `${testCase.coverage_type} coverage · ${testCase.impact_level} impact`;
+}
+
+function getMandatoryRationale(): string {
+  return "Mandatory tests are direct regression guards with strongest graph confidence and shortest trace distance to the requested change.";
 }
 
 function formatRelationship(value: string): string {
@@ -154,7 +182,7 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
                       <ChevronRight className="w-5 h-5 text-muted-foreground" />
                     )}
                     <Badge className={cn("font-semibold", priorityColors[priority])}>{priority}</Badge>
-                    <span className="font-semibold text-foreground">{priority} Test Cases</span>
+                    <span className="font-semibold text-foreground">Test Cases</span>
                     <Badge variant="outline" className="font-mono">{tests.length}</Badge>
                   </div>
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -167,6 +195,11 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
 
               {priorityExpanded && (
                 <CardContent className="pt-0 pb-4 px-3 bg-muted/10 border-t space-y-2">
+                  {priority === "Mandatory" && tests.length > 0 && (
+                    <div className="rounded-md border bg-background/70 px-3 py-2 text-xs text-muted-foreground">
+                      {getMandatoryRationale()}
+                    </div>
+                  )}
                   {tests.map((testCase) => (
                     <Card key={testCase.test_case_id} className="overflow-hidden">
                       <button
@@ -184,17 +217,14 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
 
                           <div className="flex-1 min-w-0">
                             <div className="flex items-start gap-2 mb-1 flex-wrap">
-                              <span className="font-semibold text-foreground truncate">{testCase.test_case_title}</span>
+                              <span className="font-semibold text-foreground truncate">
+                                {displayTitleWithoutDuplicatedId(testCase.test_case_title, testCase.test_case_id)}
+                              </span>
                               <Badge variant="outline" className="text-xs">{testCase.test_case_id}</Badge>
+                              <span className="text-xs text-muted-foreground line-clamp-1">
+                                {buildTestCaseSummary(testCase)}
+                              </span>
                             </div>
-
-                            <p className="text-sm text-muted-foreground">{testCase.impact_reason}</p>
-
-                            {testCase.trace_summary && (
-                              <p className="text-xs text-muted-foreground mt-1 line-clamp-1">
-                                Link summary: {testCase.trace_summary}
-                              </p>
-                            )}
 
                             <div className="flex items-center gap-2 mt-2 flex-wrap">
                               <Badge variant="outline" className={cn("flex items-center gap-1", impactColors[testCase.impact_level])}>
@@ -202,11 +232,8 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
                                 {testCase.impact_level}
                               </Badge>
                               <Badge variant="secondary" className="text-xs">{testCase.coverage_type}</Badge>
-                              {typeof testCase.impact_score === "number" && (
-                                <Badge variant="outline" className="text-xs font-mono">Score {testCase.impact_score.toFixed(2)}</Badge>
-                              )}
-                              {testCase.source_project_id && (
-                                <Badge variant="outline" className="text-xs">Project: {testCase.source_project_id}</Badge>
+                              {typeof testCase.priority_score === "number" && (
+                                <Badge variant="outline" className="text-xs font-mono">Score {testCase.priority_score.toFixed(2)}</Badge>
                               )}
                             </div>
                           </div>

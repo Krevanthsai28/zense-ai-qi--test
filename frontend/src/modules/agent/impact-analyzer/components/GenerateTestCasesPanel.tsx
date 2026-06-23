@@ -19,6 +19,22 @@ const priorityColors: Record<string, string> = {
   Exclusions: "bg-slate-100 text-slate-800 dark:bg-slate-900/30 dark:text-slate-300",
 };
 
+function displayTitleWithoutDuplicatedId(title: string, testCaseId: string): string {
+  const escapedId = testCaseId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const startsWithId = new RegExp(`^\\[?${escapedId}\\]?[\\s|:_-]+`, "i");
+  const withoutLeadingId = title.replace(startsWithId, "").trim();
+  if (withoutLeadingId) {
+    return withoutLeadingId;
+  }
+
+  const containsIdOnly = new RegExp(`^${escapedId}$`, "i");
+  if (containsIdOnly.test(title.trim())) {
+    return "Generated scenario for impacted change";
+  }
+
+  return title;
+}
+
 export function GenerateTestCasesPanel({ generatedTestCases }: GenerateTestCasesPanelProps) {
   const [copiedIds, setCopiedIds] = useState<Set<string>>(new Set());
 
@@ -74,7 +90,9 @@ export function GenerateTestCasesPanel({ generatedTestCases }: GenerateTestCases
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      <h4 className="font-semibold text-foreground">{testCase.test_case_title}</h4>
+                      <h4 className="font-semibold text-foreground">
+                        {displayTitleWithoutDuplicatedId(testCase.test_case_title, testCase.test_case_id)}
+                      </h4>
                       <Badge variant="outline" className="text-xs font-mono">
                         {testCase.test_case_id}
                       </Badge>
