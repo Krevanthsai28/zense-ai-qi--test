@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -13,11 +13,20 @@ const DEFAULT_EMAIL = "admin@local.dev";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, isAuthenticated, isLoading } = useAuth();
   const [email, setEmail] = useState(DEFAULT_EMAIL);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // If a logged-in user lands on /login, send them home instead of letting
+  // them re-authenticate. The auth-context bootstrap calls /auth/me once on
+  // mount, so isAuthenticated reflects the true session state by then.
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      router.replace("/");
+    }
+  }, [isAuthenticated, isLoading, router]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -47,7 +56,7 @@ export default function LoginPage() {
         </div>
         <h1 className="text-2xl font-bold">Sign in to ZenseAI.QI</h1>
         <p className="text-sm text-muted-foreground mt-2">
-          Use the seeded admin credentials, or set NEXT_PUBLIC_API_TOKEN to skip this page.
+          Sign in with your credentials to continue.
         </p>
       </div>
 

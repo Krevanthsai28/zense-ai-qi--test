@@ -23,7 +23,6 @@ from app.core.paths import (
     STORAGE_DIR,
     run_reports_dir,
     run_baseline_dir,
-    PLAYWRIGHT_PROJECT_DIR,
 )
 
 logger = logging.getLogger(__name__)
@@ -63,12 +62,6 @@ def find_screenshots(run_id: str) -> dict[str, Optional[str]]:
     # Search 2: per-run playwright-report/data (sha-hashed, less useful)
     for png_file in _find_pngs_recursive(reports / "playwright-report"):
         _classify_png(png_file, result)
-
-    # Search 3: live playwright-runner/test-results (latest run only)
-    pw_test_results = PLAYWRIGHT_PROJECT_DIR / "test-results"
-    if pw_test_results.exists():
-        for png_file in _find_pngs_recursive(pw_test_results):
-            _classify_png(png_file, result)
 
     # Fallback: if no expected image found, use Figma baseline
     if not result["expected"] and result["baseline_png"]:

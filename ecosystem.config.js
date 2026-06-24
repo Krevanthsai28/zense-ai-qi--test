@@ -8,7 +8,10 @@
  *   pm2 status
  */
 
-const AGENTS = '/opt/zenseai/agents';
+// Resolve paths relative to this file so the config works both locally and
+// in production (where /opt/zenseai is the deploy root).
+const ROOT   = __dirname;
+const AGENTS = `${ROOT}/agents`;
 
 module.exports = {
   apps: [
@@ -16,7 +19,7 @@ module.exports = {
 
     {
       name: 'backend',
-      cwd: '/opt/zenseai/backend',
+      cwd: `${ROOT}/backend`,
       script: 'node',
       args: 'dist/server.js',
       env: {
@@ -26,7 +29,7 @@ module.exports = {
     },
     {
       name: 'frontend',
-      cwd: '/opt/zenseai/frontend',
+      cwd: `${ROOT}/frontend`,
       script: 'node_modules/.bin/next',
       args: 'start --port 3000',
       env: {
@@ -122,6 +125,14 @@ module.exports = {
       cwd: `${AGENTS}/visual-detector/backend`,
       script: `${AGENTS}/visual-detector/backend/.venv/bin/uvicorn`,
       args: 'main:app --host 0.0.0.0 --port 8013 --workers 2',
+      interpreter: 'none',
+      env: { PYTHONUNBUFFERED: '1' },
+    },
+    {
+      name: 'pdf-validator',
+      cwd: `${AGENTS}/pdf-validator/backend`,
+      script: `${AGENTS}/pdf-validator/backend/.venv/bin/uvicorn`,
+      args: 'main:app --host 0.0.0.0 --port 8014 --workers 2',
       interpreter: 'none',
       env: { PYTHONUNBUFFERED: '1' },
     },

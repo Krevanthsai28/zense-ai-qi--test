@@ -2,8 +2,8 @@
  * Payments Rail QE service — SSE client routed through Common Backend
  * (`/api/pipeline-runs/:runId/agents/payments-rail/stream`). Mirrors DataGeni.
  */
-import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
-import { apiClient, getAuthToken } from "@/lib/apiClient";
+import { streamAgent, agentProxy, agentProxyMultipart, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { apiClient } from "@/lib/apiClient";
 import type {
   AttachmentRef,
   ChatResult,
@@ -19,19 +19,11 @@ import type {
   UserStoryOut,
 } from "../types";
 
-const BASE_URL =
-  process.env.NEXT_PUBLIC_PAYMENTS_RAIL_URL ?? "http://localhost:8012";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
-
 // ─── Config / health ─────────────────────────────────────────────────────────
 
 export async function fetchPaymentsRailConfig(): Promise<PaymentsRailBackendConfig | null> {
   try {
-    const r = await fetch(`${BASE_URL}/config`);
-    if (!r.ok) return null;
-    return (await r.json()) as PaymentsRailBackendConfig;
+    return await agentProxy<PaymentsRailBackendConfig>("payments-rail", "config");
   } catch {
     return null;
   }
@@ -39,8 +31,8 @@ export async function fetchPaymentsRailConfig(): Promise<PaymentsRailBackendConf
 
 export async function checkPaymentsRailHealth(): Promise<boolean> {
   try {
-    const r = await fetch(`${API_BASE_URL}/agents/payments-rail/health`);
-    return r.ok;
+    await apiClient.request("/agents/payments-rail/health");
+    return true;
   } catch {
     return false;
   }
@@ -154,10 +146,10 @@ export function streamGenerate(
 
 export async function cancelGenerate(taskId: string): Promise<void> {
   try {
-    await fetch(
-      `${API_BASE_URL}/agents/payments-rail/cancel?task_id=${encodeURIComponent(taskId)}`,
-      { method: "POST" },
-    );
+    await apiClient.request("/agents/payments-rail/cancel", {
+      method: "POST",
+      query: { task_id: taskId },
+    });
   } catch {
     /* best-effort */
   }
@@ -172,26 +164,12 @@ export async function uploadAttachment(
   const fd = new FormData();
   fd.append("file", file);
   fd.append("kind", kind);
-  const r = await fetch(`${BASE_URL}/attachments/upload`, {
-    method: "POST",
-    body: fd,
-  });
-  if (!r.ok) {
-    let detail = `Upload failed (${r.status})`;
-    try {
-      const j = await r.json();
-      detail = j?.detail ?? detail;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(detail);
-  }
-  return (await r.json()) as UploadResponse;
+  return agentProxyMultipart<UploadResponse>("payments-rail", "attachments/upload", fd);
 }
 
 export async function deleteAttachment(uploadId: string): Promise<void> {
   try {
-    await fetch(`${BASE_URL}/attachments/${encodeURIComponent(uploadId)}`, {
+    await agentProxy("payments-rail", `attachments/${encodeURIComponent(uploadId)}`, {
       method: "DELETE",
     });
   } catch {
@@ -211,16 +189,12 @@ export interface KBProject {
 
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    const baseUrl = apiClient.baseUrl().replace(/\/$/, "");
-    const token = getAuthToken();
-    const r = await fetch(`${baseUrl}/kb/proxy/projects/`, {
-      headers: {
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
-    });
-    if (!r.ok) return [];
-    const data = await r.json();
-    const raw = (data?.projects ?? data ?? []) as Record<string, unknown>[];
+    const data = await apiClient.request<{ projects?: Record<string, unknown>[] } | Record<string, unknown>[]>(
+      "/kb/proxy/projects/",
+    );
+    const raw = ((data as { projects?: Record<string, unknown>[] })?.projects ??
+      data ??
+      []) as Record<string, unknown>[];
     // KB API returns { id: UUID, external_id, items_count } — normalise to
     // the shape KnowledgeBaseMultiSelect expects.
     return raw.map((p) => ({

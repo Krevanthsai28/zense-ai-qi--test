@@ -5,28 +5,16 @@
  * the tenant's stored LLM config and forwards to the upstream RIA service
  * (port 8010) with raw keys injected server-side. The browser never sees keys.
  *
- * Auth: bearer token from `apiClient` (env var or localStorage).
+ * Auth: httpOnly session cookie (sent via `credentials: "include"`). On a 401
+ * the initial connection is retried once after a silent token refresh.
  */
 
-const TOKEN_STORAGE_KEY = "zenseai_api_token";
+import { fetchWithRefresh } from "@/lib/agentClient";
+
 const DEFAULT_API_BASE_URL = "http://localhost:3001/api";
 
 function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
-}
-
-function getAuthToken(): string | null {
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored && stored.length > 0) return stored;
-    } catch {
-      // ignore
-    }
-  }
-  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
-  if (envToken && envToken.length > 0) return envToken;
-  return null;
 }
 
 /* ── Types ─────────────────────────────────────────────────────────────────── */
@@ -86,12 +74,11 @@ export async function streamRiaChat(
   onRAGMetadata?: (meta: RiaRAGMetadata) => void,
 ): Promise<void> {
   try {
-    const token = getAuthToken();
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token) headers["Authorization"] = `Bearer ${token}`;
 
-    const resp = await fetch(`${getApiBaseUrl()}/ria/chat/stream`, {
+    const resp = await fetchWithRefresh(`${getApiBaseUrl()}/ria/chat/stream`, {
       method: "POST",
+      credentials: "include",
       headers,
       body: JSON.stringify(req),
     });

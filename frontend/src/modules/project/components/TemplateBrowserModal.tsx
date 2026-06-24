@@ -38,6 +38,7 @@ import { useSector } from "@/modules/sector";
 import { agents as AGENT_REGISTRY } from "@/modules/agent/types";
 import { AVAILABLE_AGENTS } from "../data/available-agents";
 import { useRouter } from "next/navigation";
+import { apiClient } from "@/lib/apiClient";
 import { SECTORS } from "@/modules/sector/config";
 import type { SectorId } from "@/modules/sector/types";
 
@@ -434,18 +435,12 @@ function PreviewView({
   useEffect(() => {
     if (!template.requiredKBConnector) return;
 
-    const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
-    const token = typeof window !== "undefined" ? window.localStorage.getItem("zenseai_api_token") : null;
-    const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (!headers.Authorization && process.env.NEXT_PUBLIC_API_TOKEN) {
-      headers.Authorization = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-    }
-
     // Check global project connectors for the required connector name
-    fetch(`${API_BASE_URL}/kb/proxy/connectors/global`, { headers })
-      .then((r) => (r.ok ? r.json() : []))
-      .then((connectors: Array<{ name: string; enabled: boolean; sync_status?: string }>) => {
+    apiClient
+      .request<Array<{ name: string; enabled: boolean; sync_status?: string }>>(
+        "/kb/proxy/connectors/global",
+      )
+      .then((connectors) => {
         const found = connectors.find(
           (c) => c.name.toLowerCase().includes(template.requiredKBConnector!.toLowerCase()) && c.enabled
         );

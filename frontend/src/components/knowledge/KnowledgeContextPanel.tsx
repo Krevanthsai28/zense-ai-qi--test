@@ -123,20 +123,9 @@ const agentSourceColors: Record<string, string> = {
 // injects the tenant's embedding integration server-side.
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
-const TOKEN_STORAGE_KEY = 'zenseai_api_token';
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...extra };
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored) headers['Authorization'] = `Bearer ${stored}`;
-    } catch { /* ignore */ }
-  }
-  if (!headers['Authorization'] && process.env.NEXT_PUBLIC_API_TOKEN) {
-    headers['Authorization'] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-  }
-  return headers;
+  return { 'Content-Type': 'application/json', ...extra };
 }
 
 function kbProxyUrl(upstreamPath: string): string {
@@ -147,6 +136,7 @@ function kbProxyUrl(upstreamPath: string): string {
 async function fetchKnowledgeBases(): Promise<KnowledgeBase[]> {
   try {
     const response = await fetch(kbProxyUrl('/api/projects/'), {
+      credentials: 'include',
       headers: authHeaders(),
     });
 
@@ -176,6 +166,7 @@ async function fetchKnowledgeBases(): Promise<KnowledgeBase[]> {
 async function fetchKBConnectors(projectId: string): Promise<KBConnector[]> {
   try {
     const response = await fetch(kbProxyUrl(`/api/connectors/${projectId}`), {
+      credentials: 'include',
       headers: authHeaders(),
     });
     if (!response.ok) return [];
@@ -203,6 +194,7 @@ async function searchKnowledge(
 
   const response = await fetch(kbProxyUrl('/api/search'), {
     method: 'POST',
+    credentials: 'include',
     headers: authHeaders(),
     body: JSON.stringify(requestBody),
   });
@@ -249,6 +241,7 @@ async function getRecentItems(
   try {
     const response = await fetch(kbProxyUrl('/api/retrieve'), {
       method: 'POST',
+      credentials: 'include',
       headers: authHeaders(),
       body: JSON.stringify(requestBody),
     });

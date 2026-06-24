@@ -27,6 +27,7 @@ import { KBHealthAnalytics } from './KBHealthAnalytics';
 import { PipelineEfficiencyAnalytics } from './PipelineEfficiencyAnalytics';
 import { getProjectsAsync, getProjects, getProject } from '@/modules/project/services/project.service';
 import { getProjectPipelineData, hydrateProjectFromBackendAsync } from '@/modules/project/services/pipeline-data.service';
+import { setProjectsCache } from '@/modules/project/services/projects-cache';
 import { useSector } from '@/modules/sector';
 
 type Tab =
@@ -107,12 +108,7 @@ export function AnalyticsDashboard() {
         const list = sector ? await getProjectsAsync(sector) : [];
         if (cancelled) return;
 
-        // Mirror to localStorage so downstream analytics services find data
-        try {
-          const existing = JSON.parse(localStorage.getItem('zenseai_projects') || '[]') as { id: string }[];
-          const otherProjects = existing.filter((e) => !list.some((p) => p.id === e.id));
-          localStorage.setItem('zenseai_projects', JSON.stringify([...otherProjects, ...list]));
-        } catch { /* ignore */ }
+        setProjectsCache(list as unknown as Array<{ id: string; [k: string]: unknown }>);
 
         const opts = list.map((p) => ({ id: p.id, name: p.name }));
         setProjects(opts);

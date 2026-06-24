@@ -110,9 +110,16 @@ export const AVAILABLE_AGENTS: AvailableAgent[] = [
   },
   {
     id: "visual-detector",
-    name: "Visual Detector",
+    name: "Visual Xi",
     description: "Figma-to-live visual comparison with AI-powered design analysis",
     route: "/agents/visual-detector",
+    category: "execution",
+  },
+  {
+    id: "pdf-validator",
+    name: "DocuProof",
+    description: "AI-powered PDF validation and comparison with smart exclusions and side-by-side diff reports",
+    route: "/agents/pdf-validator",
     category: "execution",
   },
 ];

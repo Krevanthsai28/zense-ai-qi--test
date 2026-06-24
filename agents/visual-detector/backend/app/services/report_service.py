@@ -4,7 +4,7 @@ Parses Playwright JSON output and locates artifacts inside a run's storage dir.
 import json
 import logging
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from app.core.paths import run_reports_dir
 from app.models.run import RunSummary, RunArtifacts
@@ -71,3 +71,27 @@ def collect_artifacts(run_id: str) -> RunArtifacts:
         mkArchiveDir=str(mk_dir) if mk_dir else None,
         htmlReportIndexPath=str(html_index) if html_index else None,
     )
+
+
+def _read_extras_json(run_id: str, filename: str) -> Optional[dict[str, Any]]:
+    """Read a JSON file the Playwright spec dropped under reports/mk-extras/."""
+    path = run_reports_dir(run_id) / "mk-extras" / filename
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        logger.warning(
+            "Could not parse mk-extras/%s for run %s: %s", filename, run_id, exc,
+        )
+        return None
+
+
+def read_axe_results(run_id: str) -> Optional[dict[str, Any]]:
+    """Load axe-core results from the Playwright spec, if present."""
+    return _read_extras_json(run_id, "axe-results.json")
+
+
+def read_link_health(run_id: str) -> Optional[dict[str, Any]]:
+    """Load broken-link health check results from the Playwright spec, if present."""
+    return _read_extras_json(run_id, "link-health.json")

@@ -1071,6 +1071,76 @@ Allow policyholders to file a First Notice of Loss (FNOL) claim through the Guid
 `,
   },
   {
+    id: "tpl-guidewire-test-case-generation",
+    slug: "guidewire-test-case-generation",
+    name: "Guidewire — Test Case Generation",
+    description:
+      "Generate structured, execution-ready test cases for Guidewire InsuranceSuite modules directly from user stories or acceptance criteria, enriched with Guidewire knowledge base context.",
+    sectorIds: ["bfsi"],
+    useCase: "Guidewire Insurance",
+    complexity: "basic",
+    estimatedRuntime: "~5 min",
+    tagline: "Guidewire-aware test case generation from user stories",
+    requiredKBConnector: "Guidewire",
+    outcomes: [
+      "Structured test cases for ClaimCenter, PolicyCenter, and BillingCenter",
+      "Insurance-specific negative paths (policy lapse, coverage exclusion, fraud flags)",
+      "UI, API, and integration layer coverage aligned with Guidewire patterns",
+      "Full traceability from acceptance criteria to test steps",
+    ],
+    agents: [
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["UI", "API", "Integration"],
+          testTypes: ["Functional", "Smoke", "Regression", "Negative"],
+          maxTestCount: 50,
+          executionMode: "online",
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+    ],
+    sampleRequirements: `# Guidewire ClaimCenter — Claim Assignment & Adjuster Workflow
+
+## Business Goal
+Enable supervisors to assign claims to adjusters in Guidewire ClaimCenter based on loss type, workload, and jurisdiction rules, with full audit trail and SLA tracking.
+
+## User Stories
+
+### US-01: Auto-assign claim to adjuster
+As a ClaimCenter supervisor,
+I want the system to auto-assign a new FNOL claim to an adjuster based on loss type and workload,
+So that claims are distributed fairly and within SLA targets.
+
+AC1: System evaluates available adjusters with matching loss type expertise.
+AC2: Assignment uses round-robin within the matching pool when workloads are equal.
+AC3: Assignment is logged with timestamp, adjuster ID, and assignment rule applied.
+AC4: Supervisor receives notification if no eligible adjuster is available.
+
+### US-02: Manual reassignment by supervisor
+As a ClaimCenter supervisor,
+I want to manually reassign a claim from one adjuster to another,
+So that I can balance workload or handle adjuster unavailability.
+
+AC1: Supervisor can search for the target adjuster by name or ID.
+AC2: Reassignment requires a mandatory reason code from a configurable list.
+AC3: Previous adjuster receives notification of the reassignment.
+AC4: Full reassignment history is visible on the claim activity log.
+
+### US-03: Adjuster claim dashboard
+As a ClaimCenter adjuster,
+I want to view my assigned claims with SLA indicators,
+So that I can prioritise work and avoid SLA breaches.
+
+AC1: Dashboard shows claim number, loss type, date reported, and SLA due date.
+AC2: Claims within 24 hours of SLA breach are highlighted in amber.
+AC3: SLA-breached claims are highlighted in red with an escalation flag.
+AC4: Adjuster can sort and filter by loss type, SLA status, and severity.
+`,
+  },
+  {
     id: "tpl-guidewire-stories-to-testcases",
     slug: "guidewire-stories-to-testcases",
     name: "Guidewire — Stories to Test Cases",

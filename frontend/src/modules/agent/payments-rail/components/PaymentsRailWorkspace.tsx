@@ -32,7 +32,7 @@ import {
   Upload,
   XCircle,
 } from "lucide-react";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useSector } from "@/modules/sector";
@@ -1431,8 +1431,8 @@ function downloadScenariosWord(groups: StoryGroup[], result: PaymentsRailResult,
 }
 
 /** Build a stories-only xlsx workbook and trigger download. */
-function downloadStoriesExcel(groups: StoryGroup[], result: PaymentsRailResult, filename: string) {
-  const wb = XLSX.utils.book_new();
+async function downloadStoriesExcel(groups: StoryGroup[], result: PaymentsRailResult, filename: string) {
+  const wb = new ExcelJS.Workbook();
 
   const storyRows = groups.map((g, idx) => ({
     "#": idx + 1,
@@ -1443,28 +1443,37 @@ function downloadStoriesExcel(groups: StoryGroup[], result: PaymentsRailResult, 
     "So that": g.story.so_that,
     "Acceptance criteria": normalizeAcceptanceCriteria(g.story.acceptance_criteria).join("\n"),
   }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(storyRows), "User Stories");
+  const storiesSheet = wb.addWorksheet("User Stories");
+  if (storyRows.length > 0) {
+    storiesSheet.columns = Object.keys(storyRows[0]).map((k) => ({ header: k, key: k }));
+    storiesSheet.addRows(storyRows);
+  }
 
   const ctx = result.detected_context;
-  const ctxSheet = XLSX.utils.json_to_sheet([
+  const ctxRows = [
     { Field: "Rails", Value: ctx.rails.join(", ") },
     { Field: "Regions", Value: ctx.regions.join(", ") },
     { Field: "Message formats", Value: ctx.message_formats.join(", ") },
     { Field: "Compliance packs", Value: ctx.compliance_packs.join(", ") },
     { Field: "Total user stories", Value: groups.length },
-  ]);
-  XLSX.utils.book_append_sheet(wb, ctxSheet, "Context");
+  ];
+  const ctxSheet = wb.addWorksheet("Context");
+  ctxSheet.columns = [
+    { header: "Field", key: "Field" },
+    { header: "Value", key: "Value" },
+  ];
+  ctxSheet.addRows(ctxRows);
 
-  const xlsxArr = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
-  const blob = new Blob([xlsxArr], {
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
   triggerDownload(blob, filename);
 }
 
 /** Build a scenarios-only xlsx workbook and trigger download. */
-function downloadScenariosExcel(groups: StoryGroup[], result: PaymentsRailResult, filename: string) {
-  const wb = XLSX.utils.book_new();
+async function downloadScenariosExcel(groups: StoryGroup[], result: PaymentsRailResult, filename: string) {
+  const wb = new ExcelJS.Workbook();
 
   const scenarioRows: Record<string, unknown>[] = [];
   for (const g of groups) {
@@ -1489,20 +1498,29 @@ function downloadScenariosExcel(groups: StoryGroup[], result: PaymentsRailResult
       });
     }
   }
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(scenarioRows), "Scenarios");
+  const scenariosSheet = wb.addWorksheet("Scenarios");
+  if (scenarioRows.length > 0) {
+    scenariosSheet.columns = Object.keys(scenarioRows[0]).map((k) => ({ header: k, key: k }));
+    scenariosSheet.addRows(scenarioRows);
+  }
 
   const ctx = result.detected_context;
-  const ctxSheet = XLSX.utils.json_to_sheet([
+  const ctxRows = [
     { Field: "Rails", Value: ctx.rails.join(", ") },
     { Field: "Regions", Value: ctx.regions.join(", ") },
     { Field: "Message formats", Value: ctx.message_formats.join(", ") },
     { Field: "Compliance packs", Value: ctx.compliance_packs.join(", ") },
     { Field: "Total scenarios", Value: result.scenarios.length },
-  ]);
-  XLSX.utils.book_append_sheet(wb, ctxSheet, "Context");
+  ];
+  const ctxSheet = wb.addWorksheet("Context");
+  ctxSheet.columns = [
+    { header: "Field", key: "Field" },
+    { header: "Value", key: "Value" },
+  ];
+  ctxSheet.addRows(ctxRows);
 
-  const xlsxArr = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
-  const blob = new Blob([xlsxArr], {
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
   triggerDownload(blob, filename);

@@ -1,8 +1,11 @@
 import {
   executeAgent,
   executeAgentMultipart,
+  agentProxy,
+  agentProxyUrl,
   getCurrentPipelineRunId,
 } from "@/lib/agentClient";
+import { apiClient } from "@/lib/apiClient";
 import type {
   BrownfieldConfig,
   BrownfieldResult,
@@ -18,9 +21,6 @@ import type {
   ScriptAutomationResult,
   ScriptLogicPreview,
 } from "../types";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_PERFXI_URL ?? "http://localhost:8008";
 
 /**
  * Normalise string-list fields that some LLMs (e.g. Claude) return as arrays
@@ -155,17 +155,10 @@ export async function generateLoadProfile(config: LoadProfileConfig): Promise<Lo
     endpoints: config.endpoints,
   };
 
-  const res = await fetch(`${BASE_URL}/brownfield/load-profile`, {
+  return agentProxy<LoadProfile>("perf-xi", "brownfield/load-profile", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body,
   });
-
-  if (!res.ok) {
-    throw new Error(await parseError(res, `Load profile generation failed: ${res.status}`));
-  }
-
-  return res.json() as Promise<LoadProfile>;
 }
 
 // ─── Script Automation — Step 1: logic generation (multipart) ─────────────
@@ -335,15 +328,13 @@ export async function fixAndRegenerateScript(
 export function resolveDownloadUrl(path: string): string {
   if (!path) return "";
   if (/^https?:\/\//i.test(path)) return path;
-  return `${BASE_URL}${path.startsWith("/") ? "" : "/"}${path}`;
+  return agentProxyUrl("perf-xi", path);
 }
 
 // ─── Health ──────────────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string }> {
-  const res = await fetch(`${BASE_URL}/health`);
-  if (!res.ok) throw new Error("Perf-Xi service unreachable");
-  return res.json();
+  return apiClient.request<{ status: string }>("/agents/perf-xi/health");
 }
 
 // ─── Knowledge Base (untouched — direct upstream calls) ──────────────────
@@ -389,12 +380,7 @@ export interface KBBulkSaveRequest {
 
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    const res = await fetch(`${BASE_URL}/kb/projects`);
-    if (!res.ok) {
-      console.warn(`[KB] Failed to fetch projects: ${res.status}`);
-      return [];
-    }
-    const data = await res.json();
+    const data = await agentProxy<{ projects?: KBProject[] }>("perf-xi", "kb/projects");
     return data.projects ?? [];
   } catch (err) {
     console.warn("[KB] Failed to fetch projects:", err);
@@ -406,12 +392,11 @@ export async function createKBProject(
   request: KBCreateProjectRequest,
 ): Promise<{ success: boolean; project?: KBProject; error?: string }> {
   try {
-    const res = await fetch(`${BASE_URL}/kb/projects`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
-    });
-    const data = await res.json();
+    const data = await agentProxy<{ error?: string; project?: KBProject }>(
+      "perf-xi",
+      "kb/projects",
+      { method: "POST", body: request },
+    );
     if (data.error) return { success: false, error: data.error };
     return { success: true, project: data.project };
   } catch (err) {
@@ -424,12 +409,14 @@ export async function bulkSaveKBItems(
   request: KBBulkSaveRequest,
 ): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
-    const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
-    });
-    const data = await res.json();
+    const data = await agentProxy<{
+      error?: string;
+      items_created?: number;
+      created?: number;
+      items_updated?: number;
+      items_skipped?: number;
+      skipped?: number;
+    }>("perf-xi", "kb/items/bulk", { method: "POST", body: request });
     if (data.error) return { success: false, error: data.error };
     return {
       success: true,

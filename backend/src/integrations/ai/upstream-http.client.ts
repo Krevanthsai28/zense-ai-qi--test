@@ -1,5 +1,6 @@
 import { AppError } from "../../core/errors/index.js";
 import { logger } from "../../core/logger/index.js";
+import { assertAllowedUpstreamUrl } from "./ssrf-guard.js";
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes — LLM calls can be slow
 
@@ -35,6 +36,7 @@ export async function callUpstream<T = unknown>(
 ): Promise<UpstreamResult<T>> {
   const baseUrl = resolveBaseUrl(args.baseUrlEnv);
   const url = `${baseUrl}${args.path.startsWith("/") ? args.path : `/${args.path}`}`;
+  assertAllowedUpstreamUrl(url);
   const method = args.method ?? (args.body !== undefined ? "POST" : "GET");
   const timeoutMs = args.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const label = args.label ?? "upstream";

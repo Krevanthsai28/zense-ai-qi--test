@@ -4,7 +4,7 @@ import { useState, useMemo } from "react";
 import { Download, FileJson, FileSpreadsheet, ChevronDown, ChevronRight, Filter, FileDown, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import type { CaseGeniResult, TestCase } from "../types";
 
 interface ExportPanelProps {
@@ -47,24 +47,37 @@ function downloadCsv(rows: Record<string, unknown>[], filename: string) {
   URL.revokeObjectURL(url);
 }
 
-function downloadExcel(rows: Record<string, unknown>[], filename: string) {
+async function downloadExcel(rows: Record<string, unknown>[], filename: string) {
   if (!rows.length) return;
-  const ws = XLSX.utils.json_to_sheet(
-    rows.map((r) => {
-      const flat: Record<string, string> = {};
-      for (const [k, v] of Object.entries(r)) {
-        flat[k] = Array.isArray(v) ? v.join(" | ") : String(v ?? "");
-      }
-      return flat;
-    }),
-  );
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Test Cases");
-  XLSX.writeFile(wb, filename);
+  const flatRows = rows.map((r) => {
+    const flat: Record<string, string> = {};
+    for (const [k, v] of Object.entries(r)) {
+      flat[k] = Array.isArray(v) ? v.join(" | ") : String(v ?? "");
+    }
+    return flat;
+  });
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Test Cases");
+  if (flatRows.length > 0) {
+    ws.columns = Object.keys(flatRows[0]).map((k) => ({ header: k, key: k }));
+    ws.addRows(flatRows);
+  }
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
-function downloadGuidewireExcel(testCases: TestCase[], filename: string) {
-  const wb = XLSX.utils.book_new();
+async function downloadGuidewireExcel(testCases: TestCase[], filename: string) {
+  const wb = new ExcelJS.Workbook();
 
   // Helper to get requirement IDs for a test case
   const getReqIds = (tc: TestCase): string => {
@@ -94,9 +107,11 @@ function downloadGuidewireExcel(testCases: TestCase[], filename: string) {
       "Requirement ID(s)":    getReqIds(tc),
     };
   });
-  const wsScenarios = XLSX.utils.json_to_sheet(scenarioRows);
-  // Style header row bold by setting cell styles where supported
-  XLSX.utils.book_append_sheet(wb, wsScenarios, "Scenarios");
+  const wsScenarios = wb.addWorksheet("Scenarios");
+  if (scenarioRows.length > 0) {
+    wsScenarios.columns = Object.keys(scenarioRows[0]).map((k) => ({ header: k, key: k }));
+    wsScenarios.addRows(scenarioRows);
+  }
 
   // ── Tab 2: Test Cases (step-per-row, grouped by Product → Functional Area) ──
   const tcRows: Record<string, string>[] = [];
@@ -127,8 +142,11 @@ function downloadGuidewireExcel(testCases: TestCase[], filename: string) {
     // Empty separator row between test cases
     tcRows.push({ "Test Case ID": "", "Requirement ID(s)": "", "Test Case Name": "", "Precondition": "", "Test Step No": "", "Action / Test Step": "", "Expected Result": "" });
   }
-  const wsTC = XLSX.utils.json_to_sheet(tcRows);
-  XLSX.utils.book_append_sheet(wb, wsTC, "Test Cases");
+  const wsTC = wb.addWorksheet("Test Cases");
+  if (tcRows.length > 0) {
+    wsTC.columns = Object.keys(tcRows[0]).map((k) => ({ header: k, key: k }));
+    wsTC.addRows(tcRows);
+  }
 
   // ── Tab 3: Summary ──────────────────────────────────────────────────────────
   const summaryRows = testCases.map((tc) => {
@@ -145,10 +163,24 @@ function downloadGuidewireExcel(testCases: TestCase[], filename: string) {
       "Defect ID":            "",
     };
   });
-  const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
-  XLSX.utils.book_append_sheet(wb, wsSummary, "Summary");
+  const wsSummary = wb.addWorksheet("Summary");
+  if (summaryRows.length > 0) {
+    wsSummary.columns = Object.keys(summaryRows[0]).map((k) => ({ header: k, key: k }));
+    wsSummary.addRows(summaryRows);
+  }
 
-  XLSX.writeFile(wb, filename);
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 /** Extract unique sorted values for a filter field from test cases */
@@ -398,9 +430,6 @@ export function ExportPanel({ result }: ExportPanelProps) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Download your test suite in various formats for use in Zephyr, Xray, TestRail or mapping with your test management solution templates.
-      </p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {exports.map(({ label, description, icon, action, highlight }) => (
           <button

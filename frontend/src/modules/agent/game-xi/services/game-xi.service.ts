@@ -9,13 +9,8 @@ import {
   createKBProject as createKBProjectBackend,
   bulkSaveKBItems as bulkSaveKBItemsBackend,
 } from "@/lib/kbClient";
+import { apiClient } from "@/lib/apiClient";
 import type { GameXiInput, GameXiReport, ProgressState, Violation } from "../types";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_GAMEXI_URL ?? "http://localhost:8006";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
 /* ── Response sanitization ─────────────────────────────────────── */
 
@@ -186,18 +181,17 @@ export function streamValidation(
  * Cancel a running validation task via the common backend proxy.
  */
 export async function cancelValidation(taskId: string): Promise<void> {
-  await fetch(
-    `${API_BASE_URL}/agents/game-xi/cancel?task_id=${encodeURIComponent(taskId)}`,
-    { method: "POST" },
-  );
+  await apiClient.request("/agents/game-xi/cancel", {
+    method: "POST",
+    query: { task_id: taskId },
+  });
 }
 
 /**
  * Health check via the common backend proxy.
  */
 export async function getHealth(): Promise<Record<string, unknown>> {
-  const res = await fetch(`${API_BASE_URL}/agents/game-xi/health`);
-  return res.json();
+  return apiClient.request<Record<string, unknown>>("/agents/game-xi/health");
 }
 
 // ─── Knowledge Base (routed through common backend via kbClient) ─────────────

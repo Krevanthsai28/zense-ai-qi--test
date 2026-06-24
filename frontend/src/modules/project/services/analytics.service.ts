@@ -11,8 +11,8 @@ import {
   type PipelineRun,
   type AgentOutput,
 } from "./pipeline-data.service";
-
-const PROJECTS_KEY = "zenseai_projects";
+import { getProjectsCache } from "./projects-cache";
+import { apiClient } from "@/lib/apiClient";
 
 // ── Types ─────────────────────────────────────────────────────────
 
@@ -71,35 +71,23 @@ export interface PipelineRunSummary {
 // All KB calls go through `/api/kb/proxy/...` on the ZenseAI.QI backend so
 // raw embedding keys never leave the server.
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
-const TOKEN_STORAGE_KEY = "zenseai_api_token";
-
-function authHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored) headers["Authorization"] = `Bearer ${stored}`;
-    } catch { /* ignore */ }
-  }
-  if (!headers["Authorization"] && process.env.NEXT_PUBLIC_API_TOKEN) {
-    headers["Authorization"] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-  }
-  return headers;
-}
-
-function kbProxyUrl(upstreamPath: string): string {
+/**
+ * Build the backend KB-proxy path for an upstream KB route. The frontend hits
+ * the Common Backend (`/api/kb/proxy/...`) via apiClient, never the KB service.
+ */
+function kbProxyPath(upstreamPath: string): string {
   const stripped = upstreamPath.replace(/^\/api\//, "");
-  return `${API_BASE_URL}/kb/proxy/${stripped}`;
+  return `/kb/proxy/${stripped}`;
 }
 
 export async function fetchKBStats(projectId: string): Promise<KBStatsData | null> {
   try {
-    const res = await fetch(kbProxyUrl(`/api/projects/${projectId}/stats`), {
-      headers: authHeaders(),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
+    const data = await apiClient.request<{
+      total_items?: number;
+      items_by_type?: Record<string, number>;
+      items_by_source?: Record<string, number>;
+      connectors_count?: number;
+    }>(kbProxyPath(`/api/projects/${projectId}/stats`));
     return {
       totalItems: data.total_items ?? 0,
       itemsByType: data.items_by_type ?? {},
@@ -113,12 +101,10 @@ export async function fetchKBStats(projectId: string): Promise<KBStatsData | nul
 
 export async function fetchKBGrowth(projectId: string): Promise<KBGrowthPoint[]> {
   try {
-    const res = await fetch(kbProxyUrl(`/api/analytics/kb-growth/${projectId}`), {
-      headers: authHeaders(),
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data.points ?? []).map((p: { date: string; count: number; cumulative: number }) => ({
+    const data = await apiClient.request<{
+      points?: { date: string; count: number; cumulative: number }[];
+    }>(kbProxyPath(`/api/analytics/kb-growth/${projectId}`));
+    return (data.points ?? []).map((p) => ({
       date: p.date,
       count: p.count,
       cumulative: p.cumulative,
@@ -128,13 +114,13 @@ export async function fetchKBGrowth(projectId: string): Promise<KBGrowthPoint[]>
   }
 }
 
-export async function fetchFeedbackStats(projectId: string) {
+export async function fetchFeedbackStats(
+  projectId: string,
+): Promise<{ items?: unknown[] } | null> {
   try {
-    const res = await fetch(kbProxyUrl(`/api/feedback/stats/${projectId}`), {
-      headers: authHeaders(),
-    });
-    if (!res.ok) return null;
-    return await res.json();
+    return await apiClient.request<{ items?: unknown[] }>(
+      kbProxyPath(`/api/feedback/stats/${projectId}`),
+    );
   } catch {
     return null;
   }
@@ -279,18 +265,12 @@ export function getPipelineRunSummaries(projectIds?: string[]): PipelineRunSumma
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getProjectsMap(): Record<string, any> {
   if (typeof window === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(PROJECTS_KEY);
-    if (!raw) return {};
-    const list = JSON.parse(raw);
-    const map: Record<string, unknown> = {};
-    for (const p of list) {
-      map[p.id] = p;
-    }
-    return map;
-  } catch {
-    return {};
+  const list = getProjectsCache();
+  const map: Record<string, unknown> = {};
+  for (const p of list) {
+    map[p.id] = p;
   }
+  return map;
 }
 
 function findPipelineRunForAgent(

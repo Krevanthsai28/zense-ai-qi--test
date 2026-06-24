@@ -8,6 +8,8 @@ from typing import Optional
 
 from app.core.device_profiles import get_profile
 from app.core.cloud_devices import get_device
+from app.core.paths import run_reports_dir
+from app.core.settings import settings
 
 
 def build_playwright_env(
@@ -57,6 +59,11 @@ def build_playwright_env(
         env["HTTP_AUTH_PASSWORD"] = http_auth_password or ""
     if run_id:
         env["RUN_ID"] = run_id
+        # Tell the Playwright spec where to drop the axe-results.json and
+        # link-health.json so the backend can read them after the subprocess
+        # exits. The dir is inside run_reports_dir (persistent), not the
+        # workspace (which gets destroyed).
+        env["MK_EXTRAS_DIR"] = str(run_reports_dir(run_id) / "mk-extras")
 
     # Cloud device mode — inject LambdaTest credentials and device config
     if mobile_mode == "cloud-device" and cloud_platform and cloud_device_id:
@@ -71,5 +78,18 @@ def build_playwright_env(
             env["LT_BROWSER"] = cloud_browser or ("safari" if cloud_platform == "ios" else "chrome")
             # Use a higher diff threshold for real device comparisons
             env["MAX_DIFF_PIXEL_RATIO"] = "0.15"
+
+    # ── Node TLS trust ───────────────────────────────────────────────────
+    # The Playwright subprocess opens a WSS handshake to LambdaTest
+    # (_android.connect → wss://cdp.lambdatest.com). Node uses its OWN CA
+    # trust store and ignores Python's httpx verify= / SSL_VERIFY, so behind a
+    # TLS-inspecting corporate proxy the handshake fails with
+    # "unable to get local issuer certificate" even when Figma/LLM (Python)
+    # succeed. Mirror the Python-side knob so one flag is consistent:
+    #   • NODE_EXTRA_CA_CERTS (secure) already flows through from os.environ
+    #     above — point it at the corporate root CA to trust the proxy chain.
+    #   • SSL_VERIFY=false (dev/demo bypass) disables Node verification too.
+    if not settings.SSL_VERIFY:
+        env["NODE_TLS_REJECT_UNAUTHORIZED"] = "0"
 
     return env

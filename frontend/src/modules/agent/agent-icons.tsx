@@ -14,6 +14,7 @@ import {
   ClipboardCheck,
   Banknote,
   Eye,
+  ScanText,
   type LucideIcon,
   Gamepad2,
 } from "lucide-react";
@@ -142,6 +143,13 @@ export const AGENT_ICONS: Record<string, AgentIconConfig> = {
     solidBg: "bg-blue-100 dark:bg-violet-900/30",
     iconColor: "text-blue-600 dark:text-violet-400",
     borderColor: "border-violet-500/50",
+  },
+  "pdf-validator": {
+    Icon: ScanText,
+    gradient: "from-fuchsia-500 to-rose-600",
+    solidBg: "bg-fuchsia-100 dark:bg-fuchsia-900/30",
+    iconColor: "text-fuchsia-600 dark:text-fuchsia-400",
+    borderColor: "border-fuchsia-500/50",
   },
 };
 

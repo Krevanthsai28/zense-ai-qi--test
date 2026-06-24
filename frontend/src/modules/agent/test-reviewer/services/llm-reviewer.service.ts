@@ -9,7 +9,7 @@
  */
 
 import { getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
-import { apiClient, getAuthToken } from "@/lib/apiClient";
+import { apiClient, ApiRequestError } from "@/lib/apiClient";
 import type { TestCase } from "@/modules/agent/casegeni/types";
 import type {
   PolicyCitation,
@@ -153,35 +153,21 @@ export async function evaluateLLMRules({
     llm_temperature: 0.0,
   };
 
-  let resp: Response;
+  let data: EvaluateLLMRulesResponse;
   try {
-    const baseUrl = apiClient.baseUrl().replace(/\/$/, "");
-    const token = getAuthToken();
-    resp = await fetch(`${baseUrl}/kb/proxy/test-reviewer/evaluate-llm-rules`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
-      body: JSON.stringify(body),
-    });
+    data = await apiClient.request<EvaluateLLMRulesResponse>(
+      "/kb/proxy/test-reviewer/evaluate-llm-rules",
+      { method: "POST", body },
+    );
   } catch (e) {
-    // Network failure — surface a fallback result for every rule
+    if (e instanceof ApiRequestError) {
+      // Backend/upstream error — surface a fallback result for every rule.
+      const detail = (e.body as { detail?: string } | null)?.detail ?? e.message;
+      return buildFailureFallback(rules, detail);
+    }
+    // Network failure
     return buildFailureFallback(rules, `Network error: ${(e as Error).message}`);
   }
-
-  if (!resp.ok) {
-    let detail = `HTTP ${resp.status}`;
-    try {
-      const errBody = await resp.json();
-      detail = errBody?.detail ?? detail;
-    } catch {
-      /* ignore */
-    }
-    return buildFailureFallback(rules, detail);
-  }
-
-  const data = (await resp.json()) as EvaluateLLMRulesResponse;
 
   // Index original rules so we can preserve title/severity/category if the
   // backend response is partial.

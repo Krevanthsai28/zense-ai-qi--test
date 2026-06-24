@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import type { ProjectTraceability, TraceabilityNode, DefectItem } from "../types";
 
 export interface RtmExportOptions {
@@ -68,7 +68,7 @@ interface SheetRowSummary {
 export function generateRtmWorkbook(
   data: ProjectTraceability,
   options: RtmExportOptions,
-): XLSX.WorkBook {
+): ExcelJS.Workbook {
   const { projectName, packName, selectedTcIds } = options;
 
   // Build edge lookups
@@ -257,34 +257,72 @@ export function generateRtmWorkbook(
   ];
 
   // ─── Build workbook ────────────────────────────────────────────────────────
-  const wb = XLSX.utils.book_new();
+  const wb = new ExcelJS.Workbook();
 
-  const sumSheet = XLSX.utils.json_to_sheet(summaryRows);
-  applyColWidths(sumSheet, [{ wch: 28 }, { wch: 50 }]);
-  XLSX.utils.book_append_sheet(wb, sumSheet, "Summary");
+  const sumSheet = wb.addWorksheet("Summary");
+  sumSheet.columns = [
+    { header: "Metric", key: "Metric", width: 28 },
+    { header: "Value", key: "Value", width: 50 },
+  ];
+  sumSheet.addRows(summaryRows);
 
-  const rtmSheet = XLSX.utils.json_to_sheet(rtmRows);
-  applyColWidths(rtmSheet, [
-    { wch: 12 }, { wch: 40 }, { wch: 16 }, { wch: 14 }, { wch: 50 },
-    { wch: 12 }, { wch: 45 }, { wch: 10 }, { wch: 12 }, { wch: 10 },
-    { wch: 30 }, { wch: 12 }, { wch: 20 }, { wch: 10 },
-  ]);
-  XLSX.utils.book_append_sheet(wb, rtmSheet, "Coverage Matrix");
+  const rtmSheet = wb.addWorksheet("Coverage Matrix");
+  const rtmWidths = [12, 40, 16, 14, 50, 12, 45, 10, 12, 10, 30, 12, 20, 10];
+  rtmSheet.columns = [
+    { header: "Story ID", key: "Story ID" },
+    { header: "Story Title", key: "Story Title" },
+    { header: "Module", key: "Module" },
+    { header: "AC ID", key: "AC ID" },
+    { header: "Acceptance Criteria", key: "Acceptance Criteria" },
+    { header: "TC ID", key: "TC ID" },
+    { header: "Test Case Title", key: "Test Case Title" },
+    { header: "Priority", key: "Priority" },
+    { header: "Layer", key: "Layer" },
+    { header: "Automated", key: "Automated" },
+    { header: "Script(s)", key: "Script(s)" },
+    { header: "Open Defects", key: "Open Defects" },
+    { header: "Defect IDs", key: "Defect IDs" },
+    { header: "Approval", key: "Approval" },
+  ].map((c, i) => ({ ...c, width: rtmWidths[i] }));
+  rtmSheet.addRows(rtmRows);
 
-  const tcSheet = XLSX.utils.json_to_sheet(tcRows);
-  applyColWidths(tcSheet, [
-    { wch: 12 }, { wch: 50 }, { wch: 12 }, { wch: 14 }, { wch: 18 },
-    { wch: 10 }, { wch: 28 }, { wch: 40 }, { wch: 60 }, { wch: 40 }, { wch: 12 },
-  ]);
-  XLSX.utils.book_append_sheet(wb, tcSheet, "Test Cases");
+  const tcSheet = wb.addWorksheet("Test Cases");
+  const tcWidths = [12, 50, 12, 14, 18, 10, 28, 40, 60, 40, 12];
+  tcSheet.columns = [
+    { header: "TC ID", key: "TC ID" },
+    { header: "Title", key: "Title" },
+    { header: "Story ID", key: "Story ID" },
+    { header: "AC ID", key: "AC ID" },
+    { header: "Module", key: "Module" },
+    { header: "Priority", key: "Priority" },
+    { header: "Tags", key: "Tags" },
+    { header: "Preconditions", key: "Preconditions" },
+    { header: "Steps", key: "Steps" },
+    { header: "Expected Result", key: "Expected Result" },
+    { header: "Approval", key: "Approval" },
+    { header: "GW Product", key: "GW Product" },
+    { header: "GW Functional Area", key: "GW Functional Area" },
+    { header: "GW Level", key: "GW Level" },
+    { header: "GW Transaction Type", key: "GW Transaction Type" },
+    { header: "GW State", key: "GW State" },
+  ].map((c, i) => ({ ...c, width: tcWidths[i] }));
+  tcSheet.addRows(tcRows);
 
   if (defectRows.length > 0) {
-    const defSheet = XLSX.utils.json_to_sheet(defectRows);
-    applyColWidths(defSheet, [
-      { wch: 12 }, { wch: 50 }, { wch: 10 }, { wch: 10 }, { wch: 14 },
-      { wch: 30 }, { wch: 14 }, { wch: 16 }, { wch: 22 },
-    ]);
-    XLSX.utils.book_append_sheet(wb, defSheet, "Defects");
+    const defSheet = wb.addWorksheet("Defects");
+    const defWidths = [12, 50, 10, 10, 14, 30, 14, 16, 22];
+    defSheet.columns = [
+      { header: "Defect ID", key: "Defect ID" },
+      { header: "Title", key: "Title" },
+      { header: "Severity", key: "Severity" },
+      { header: "Status", key: "Status" },
+      { header: "User Story", key: "User Story" },
+      { header: "Acceptance Criteria", key: "Acceptance Criteria" },
+      { header: "Test Case", key: "Test Case" },
+      { header: "Pipeline Run", key: "Pipeline Run" },
+      { header: "Timestamp", key: "Timestamp" },
+    ].map((c, i) => ({ ...c, width: defWidths[i] }));
+    defSheet.addRows(defectRows);
   }
 
   return wb;
@@ -293,13 +331,24 @@ export function generateRtmWorkbook(
 /**
  * Trigger a browser download of the RTM workbook as .xlsx.
  */
-export function downloadRtmWorkbook(data: ProjectTraceability, options: RtmExportOptions): void {
+export async function downloadRtmWorkbook(data: ProjectTraceability, options: RtmExportOptions): Promise<void> {
   const wb = generateRtmWorkbook(data, options);
   const fileBase = (options.packName || options.projectName || "rtm")
     .replace(/[^a-zA-Z0-9_-]+/g, "_")
     .toLowerCase();
   const filename = `${fileBase}_rtm_${new Date().toISOString().slice(0, 10)}.xlsx`;
-  XLSX.writeFile(wb, filename);
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -332,7 +381,3 @@ function buildTcRow(
   };
 }
 
-function applyColWidths(sheet: XLSX.WorkSheet, widths: Array<{ wch: number }>): void {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (sheet as any)["!cols"] = widths;
-}

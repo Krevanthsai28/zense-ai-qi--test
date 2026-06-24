@@ -2,19 +2,20 @@ import type {
   CaseGeniResult,
   GenerateConfig,
   SSEEvent,
+  JiraProjectDTO,
+  JiraIssueSummaryDTO,
+  JiraIssueListResponse,
+  NormalizedRequirement,
+  BulkNormalizeResponse,
 } from "../types";
-import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { streamAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { apiClient } from "@/lib/apiClient";
 import {
   listKBProjects,
   createKBProject as createKBProjectBackend,
   bulkSaveKBItems as bulkSaveKBItemsBackend,
 } from "@/lib/kbClient";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_CASEGENI_URL ?? "http://localhost:8001";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
+import { apiGet, apiPost } from "@/lib/apiClient";
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -38,6 +39,7 @@ export interface StreamCallbacks {
 export function streamGenerate(
   text: string,
   config: GenerateConfig,
+  sourceIssueKeys: string[] | undefined,
   callbacks: StreamCallbacks,
 ): AbortController {
   const controller = new AbortController();
@@ -69,6 +71,9 @@ export function streamGenerate(
     };
     if (config.llm_model) requestBody.llm_model = config.llm_model;
     if (config.sector_hint) requestBody.sector_hint = config.sector_hint;
+    if (sourceIssueKeys && sourceIssueKeys.length > 0) {
+      requestBody.source_issue_keys = sourceIssueKeys;
+    }
 
     // Debug: log KB settings being sent
     console.log('[CaseGeni] Sending KB config:', {
@@ -124,10 +129,10 @@ export function streamGenerate(
 // ─── Cancel ──────────────────────────────────────────────────────────────────
 
 export async function cancelGeneration(taskId: string): Promise<void> {
-  await fetch(
-    `${API_BASE_URL}/agents/casegeni/cancel?task_id=${encodeURIComponent(taskId)}`,
-    { method: "POST" },
-  );
+  await apiClient.request("/agents/casegeni/cancel", {
+    method: "POST",
+    query: { task_id: taskId },
+  });
 }
 
 // ─── Health / Config ──────────────────────────────────────────────────────────
@@ -137,8 +142,9 @@ export async function checkHealth(): Promise<{
   provider: string;
   google: string;
 }> {
-  const res = await fetch(`${API_BASE_URL}/agents/casegeni/health`);
-  return res.json();
+  return apiClient.request<{ status: string; provider: string; google: string }>(
+    "/agents/casegeni/health",
+  );
 }
 
 export async function fetchServerConfig(): Promise<{
@@ -148,8 +154,7 @@ export async function fetchServerConfig(): Promise<{
   defaults: Record<string, unknown>;
   google_configured: boolean;
 }> {
-  const res = await fetch(`${BASE_URL}/config`);
-  return res.json();
+  return agentProxy("casegeni", "config");
 }
 
 // ─── Knowledge Base (routed through common backend via kbClient) ─────────────
@@ -232,5 +237,45 @@ export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ suc
     console.error("[KB] Failed to bulk save items:", err);
     return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
+}
+
+// ─── JIRA Integration ────────────────────────────────────────────────────────────────────────────────
+
+export async function listJiraProjects(query?: string): Promise<JiraProjectDTO[]> {
+  return apiGet<JiraProjectDTO[]>("/integrations/sources/jira/projects", { query });
+}
+
+export async function listJiraIssues(
+  projectKey: string,
+  filters?: {
+    types?: string[];
+    statuses?: string[];
+    search?: string;
+    pageSize?: number;
+    pageToken?: string;
+  }
+): Promise<JiraIssueListResponse> {
+  return apiGet<JiraIssueListResponse>(
+    `/integrations/sources/jira/projects/${projectKey}/issues`,
+    {
+      types: filters?.types?.join(","),
+      statuses: filters?.statuses?.join(","),
+      search: filters?.search,
+      pageSize: filters?.pageSize,
+      pageToken: filters?.pageToken,
+    }
+  );
+}
+
+export async function bulkImportJiraIssues(
+  issueKeys: string[]
+): Promise<BulkNormalizeResponse> {
+  return apiPost<BulkNormalizeResponse>("/integrations/sources/jira/issues/bulk", {
+    issueKeys,
+  });
+}
+
+export async function getJiraIssueDetail(issueKey: string): Promise<NormalizedRequirement> {
+  return apiGet<NormalizedRequirement>(`/integrations/sources/jira/issues/${issueKey}`);
 }
 

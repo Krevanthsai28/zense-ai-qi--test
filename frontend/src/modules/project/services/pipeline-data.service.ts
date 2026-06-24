@@ -1,6 +1,7 @@
 import type { PipelineAgent } from "../types";
 import { notifyPipelineCompleted } from "./notification.service";
 import { apiGet, apiGetPaginated, apiPatch, apiPost } from "@/lib/apiClient";
+import { getProjectsCache } from "./projects-cache";
 
 // Pipeline data is mirrored from the Node backend; the cache lives only in
 // memory for the current page session. The backend (`/api/pipeline-runs/*`,
@@ -105,17 +106,14 @@ export function getProjectPipelineData(projectId: string): PipelineData | null {
     dataEntries.push(allData[projectId]);
   }
 
-  // Look up project pipelines from localStorage
+  // Look up project pipelines from the in-memory cache
   try {
-    const raw = localStorage.getItem("zenseai_projects");
-    if (raw) {
-      const projects = JSON.parse(raw) as { id: string; pipelines?: { id: string }[] }[];
-      const project = projects.find((p) => p.id === projectId);
-      if (project?.pipelines) {
-        for (const pip of project.pipelines) {
-          if (pip.id !== projectId && allData[pip.id]) {
-            dataEntries.push(allData[pip.id]);
-          }
+    const projects = getProjectsCache() as unknown as { id: string; pipelines?: { id: string }[] }[];
+    const project = projects.find((p) => p.id === projectId);
+    if (project?.pipelines) {
+      for (const pip of project.pipelines) {
+        if (pip.id !== projectId && allData[pip.id]) {
+          dataEntries.push(allData[pip.id]);
         }
       }
     }
@@ -373,7 +371,14 @@ export function getAgentOutput(projectId: string, agentId: string): AgentOutput 
 export function getAgentRunHistory(projectId: string, agentId: string): AgentOutput[] {
   const d = getPipelineData(projectId);
   if (!d?.runHistory?.[agentId]) return [];
-  return d.runHistory[agentId].runs || [];
+  const runs = d.runHistory[agentId].runs || [];
+  const seen = new Set<string>();
+  return runs.filter((r) => {
+    if (!r.runId) return true;
+    if (seen.has(r.runId)) return false;
+    seen.add(r.runId);
+    return true;
+  });
 }
 
 export function getAgentRunById(projectId: string, agentId: string, runId: string): AgentOutput | null {
@@ -485,12 +490,18 @@ export async function validateAgentOutputAsync(
     ?? getAllPipelineData()[projectId]?.outputs[agentId]?.runId
     ?? getAllPipelineData()[projectId]?.outputs[baseAgentCode(agentId)]?.runId;
 
-  if (outputId) {
+  // Only call the validate endpoint when we have a real backend UUID.
+  // Frontend-generated IDs like "run_<timestamp>_<rand>" are localStorage-only
+  // and will always 404 — skip them and go straight to the fallback lookup.
+  const isBackendUUID = (id: string) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+  if (outputId && isBackendUUID(outputId)) {
     try {
       await apiPatch(`/agent-outputs/${outputId}/validate`);
       return;
     } catch {
-      // ID might be a frontend-generated one; fall through to lookup
+      // ID found but validate failed; fall through to lookup
     }
   }
 
@@ -1023,10 +1034,10 @@ async function _hydrateProjectImpl(
   for (const [agentCode, dto] of Object.entries(latestOutputs)) {
     const incoming = toFEAgentOutput(dto);
     const local = outputs[agentCode];
-    // Race-condition guard: validateOutput() fires the backend PATCH async
-    // and the user often navigates away before it completes. If the local
-    // cache already has `validated: true` for the same backend row
-    // (matching runId), don't let stale hydration downgrade it back to false.
+    // Guard 1: validateOutput() fires the backend PATCH async and the user
+    // often navigates away before it completes. If the local cache already has
+    // `validated: true` for the same backend row (matching runId), don't let
+    // stale hydration downgrade it back to false.
     if (
       local?.validated === true &&
       incoming.validated === false &&
@@ -1034,6 +1045,19 @@ async function _hydrateProjectImpl(
       local.runId === incoming.runId
     ) {
       outputs[agentCode] = { ...incoming, validated: true };
+    // Guard 2: if the local cache has a NEWER run (different runId, newer
+    // timestamp) than what the backend returned, keep the local entry.
+    // This prevents hydration from overwriting a fresh re-run (validated:false)
+    // with the previous validated run from the backend, which would make the
+    // capability card show "✓ Completed" even though the new run is unvalidated.
+    } else if (
+      local?.runId !== undefined &&
+      local.runId !== incoming.runId &&
+      local.timestamp &&
+      incoming.timestamp &&
+      new Date(local.timestamp) > new Date(incoming.timestamp)
+    ) {
+      // local run is newer — keep it untouched
     } else {
       outputs[agentCode] = incoming;
     }

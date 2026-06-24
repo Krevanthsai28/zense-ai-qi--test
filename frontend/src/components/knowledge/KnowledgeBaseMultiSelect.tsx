@@ -17,6 +17,7 @@ import {
   Search,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { apiClient } from '@/lib/apiClient';
 
 // Domain labels - restricted to 4 sectors only
 const DOMAIN_LABELS: Record<string, string> = {
@@ -90,9 +91,6 @@ export function KnowledgeBaseMultiSelect({
 
   const kbKey = (kb: KnowledgeBase): string => kb.external_id || kb.id;
 
-  const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
-  const TOKEN_STORAGE_KEY = 'zenseai_api_token';
-
   const connectorTypeLabels: Record<string, string> = {
     jira: 'Jira',
     confluence: 'Confluence',
@@ -103,30 +101,12 @@ export function KnowledgeBaseMultiSelect({
     agent_output: 'Agent Output',
   };
 
-  const authHeaders = (): HeadersInit => {
-    const headers: Record<string, string> = {};
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-        if (stored) headers.Authorization = `Bearer ${stored}`;
-      } catch {
-        // ignore localStorage failures
-      }
-    }
-    if (!headers.Authorization && process.env.NEXT_PUBLIC_API_TOKEN) {
-      headers.Authorization = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-    }
-    return headers;
-  };
-
   const fetchConnectorsForKB = async (projectId: string): Promise<KBConnector[]> => {
     try {
-      const r = await fetch(`${API_BASE_URL}/kb/proxy/connectors/${encodeURIComponent(projectId)}`, {
-        headers: authHeaders(),
-      });
-      if (!r.ok) return [];
-      const data = await r.json();
-      return Array.isArray(data) ? data : [];
+      const data = await apiClient.request<unknown>(
+        `/kb/proxy/connectors/${encodeURIComponent(projectId)}`,
+      );
+      return Array.isArray(data) ? (data as KBConnector[]) : [];
     } catch {
       return [];
     }

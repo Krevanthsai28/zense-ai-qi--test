@@ -135,12 +135,22 @@ export interface TraceabilityData {
   issues: (string | IssueDetail)[];
   issues_detailed?: IssueDetail[];
   issue_tracker?: IssueTrackerEntry[];
+  jira_push_events?: JiraPushTraceEvent[];
   golden_checklist_reasoning: string[];
   golden_checklist_adjustment: number;
   golden_checklist_dimensions?: ChecklistDimension[];
   gate_traceability?: GateTraceEntry[];
   domain_routing?: DomainRouting;
   classification?: ClassificationResult;
+}
+
+export interface JiraPushTraceEvent {
+  action: "create" | "update";
+  sourceIssueKey?: string;
+  targetIssueKey: string;
+  linked: boolean;
+  commentedOnSource: boolean;
+  descriptionTraceAdded: boolean;
 }
 
 export interface IssueTrackerEntry {
@@ -314,6 +324,33 @@ export interface DeepSpecResult {
 
   // Knowledge Base context used during analysis
   rag_context?: string;
+
+  // Jira source tracking for creating Related links when pushing back
+  jira_source_issues?: string[];  // Array of Jira issue keys (e.g., ["ZQ-30", "ZQ-31"])
+  jira_source_types?: string[];   // Parallel array of issue types ("Epic", "Story", etc.)
+  jira_source_meta?: Record<string, JiraSourceMeta>;  // Full issue details keyed by Jira key
+}
+
+export interface JiraPushRow {
+  storyId: string;
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  projectKey: string;
+  mode: "create" | "update";
+  sourceIssueKey?: string;
+}
+
+export interface JiraPushResultEntry {
+  key: string;
+  id: string;
+  success: boolean;
+  error?: string;
+  mode?: "create" | "update";
+  sourceIssueKey?: string;
+  linked?: boolean;
+  commentedOnSource?: boolean;
+  descriptionTraceAdded?: boolean;
 }
 
 // ─── SSE Events ───────────────────────────────────────────────────────────────
@@ -378,6 +415,15 @@ export interface JiraCreateResult {
   status: string;
 }
 
+/** Lightweight snapshot of a Jira issue's metadata stored alongside the result for offline display. */
+export interface JiraSourceMeta {
+  summary: string;
+  type: string;
+  status?: string | null;
+  priority?: string | null;
+  labels?: string[];
+}
+
 export interface JiraPushPayload {
   mode?: "CREATE" | "UPDATE";
   issue_id?: string;
@@ -385,6 +431,88 @@ export interface JiraPushPayload {
   summary: string;
   description: string;
   issue_type?: string;
+}
+
+// ─── Jira Integration (new — via Common Backend) ──────────────────────────────
+
+export interface JiraProjectDTO {
+  id: string;
+  key: string;
+  name: string;
+  type: string;
+  avatarUrl: string | null;
+}
+
+export interface JiraIssueSummaryDTO {
+  key: string;
+  summary: string;
+  type: string;
+  typeIconUrl: string | null;
+  parentKey?: string | null;
+  parentSummary?: string | null;
+  parentType?: string | null;
+  priority: string | null;
+  status: string | null;
+  assignee: string | null;
+  storyPoints: number | null;
+  labels: string[];
+  created: string | null;
+  updated: string | null;
+}
+
+export interface JiraIssueListResponse {
+  issues: JiraIssueSummaryDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
+  nextPageToken?: string;
+  isLast: boolean;
+}
+
+export interface NormalizedRequirement {
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  comments: Array<{
+    id: string;
+    author: string;
+    body: string;
+    created: string | null;
+    links: Array<{
+      url: string;
+      text: string;
+    }>;
+    attachments: Array<{
+      id: string;
+      filename: string;
+      mimeType: string;
+      url: string;
+      thumbnailUrl?: string;
+      size: number;
+    }>;
+  }>;
+  labels: string[];
+  priority: string | null;
+  storyPoints: number | null;
+  attachments: Array<{
+    id: string;
+    filename: string;
+    mimeType: string;
+    url: string;
+    thumbnailUrl?: string;
+    size: number;
+  }>;
+  imageLinks: string[];
+  metadata: Record<string, unknown>;
+  rawText: string;
+  source: string;
+  sourceRef: string;
+}
+
+export interface BulkNormalizeResponse {
+  requirements: NormalizedRequirement[];
+  formattedText: string;
+  totalImported: number;
 }
 
 // ─── Generation Settings ──────────────────────────────────────────────────────
@@ -409,6 +537,10 @@ export interface GenerationConfig {
   required_kb_connector?: string | null;
   // Sector hint for domain detection
   sector_hint?: string;               // e.g. "bfsi", "mcs", "hls", "tmt"
+  // Jira source issue tracking (for linking back when pushing to Jira)
+  jira_source_issues?: string[];      // array of source Jira issue keys
+  jira_source_types?: string[];       // parallel array of issue types ("Epic", "Story", ...)
+  jira_source_meta?: Record<string, JiraSourceMeta>;  // issue details keyed by Jira key
 }
 
 export interface KnowledgeBase {

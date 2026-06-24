@@ -30,6 +30,7 @@ Replaces the prior `ToImplement.md` and the repo-memory `todos.md`.
 | 12 | **Accessibility audit output gitignore** — `agents/Accessibility/projects/` and `agents/Accessibility/reports/` are generated output but not in `.gitignore` | Low | Not started |
 | 13 | **Parallel agent execution in pipelines** — Independent agents (Secure-Xi, Perf-Xi, Accessibility) currently require separate pipelines; introduce `parallel: true` / `runAfter: string[]` on `PipelineAgent` + parallel-aware dispatcher | High | Planned |
 | 14 | **Knowledge Base RAG wiring — fill gaps** — Wire remaining agents to KB service at `agents/knowledge/` (:8009) | High | Planned |
+| 15 | **Demo Builder Agent** — New agent (:8012) that crawls a customer's public website, builds a customer-specific RAG, and auto-generates pre-seeded inputs for all pipeline agents. Enables a fully customised demo in <5 min. See detail section below. | High | Planned |
 
 ---
 
@@ -82,6 +83,75 @@ Spec-driven and code-driven branches converge at Defect Intelligence for unified
 - Where does the indexer run — new agent or extension of existing agents?
 - Security: sandboxing of local file reads, credential stripping from repos
 - Token budget: large codebases need summarisation before LLM enrichment
+
+---
+
+## Demo Builder Agent (Detail)
+
+### Concept
+
+A new agent (`demo-builder`) that ingests a customer's public website URL, crawls it, builds a customer-specific RAG, and auto-generates pre-seeded inputs for every downstream agent — enabling a fully customised demo in under 5 minutes.
+
+### Features & Outcomes
+
+| Feature | Process | Outcome |
+|---------|---------|---------|
+| **URL Ingestion & Crawl** | Playwright crawls public pages (robots.txt respected), extracts text, navigation, forms, user flows | Structured content map: pages, product names, UI elements, user journeys |
+| **Domain Auto-Detection** | LLM classifies domain (e-commerce, banking, healthcare, SaaS) and extracts vocabulary | `customer-profile.json` with company name, domain type, user roles, critical flows |
+| **RAG Index Construction** | Chunks content, generates embeddings, stores in pgvector (Knowledge Base :8009) tagged per customer | Queryable knowledge base all downstream agents can reference |
+| **DeepSpeci Requirements Generation** | LLM generates requirements doc using customer's real product names and flows | Ready-to-run DeepSpeci input using customer-specific terminology |
+| **CaseGeni Test Case Seeding** | Pre-generates test cases referencing real UI elements and flows from crawl | Test cases with real product names, form fields, URLs, priority classification |
+| **Auto-PlayPilot Script Templates** | Generates Playwright script skeletons with customer's real URL and discovered selectors | Near-runnable Playwright scripts for login, primary user journey, form submissions |
+| **Secure-Xi & Perf-Xi Hints** | Maps auth/payment pages to security patterns; high-traffic pages to load profiles | Secure-Xi scan targets + Perf-Xi load config pre-filled with real URLs |
+| **Demo Project Seed** | Calls Common Backend to create a new Project pre-loaded with all artifacts | One-click demo-ready project — "Run Pipeline" is immediately available |
+
+### End-to-End UX
+
+1. Presenter pastes customer URL → clicks **Generate Demo Pack** (~2–3 min)
+2. Streaming progress: Crawling → Extracting → Building RAG → Generating artifacts
+3. Artifacts preview: generated requirements, test cases, Playwright scripts
+4. **"Launch Demo Project"** button — creates pre-seeded project, opens pipeline
+5. During the meeting: run pipeline live — customer sees *their own* data throughout
+
+### Architecture
+
+```
+Customer URL
+    ↓
+[demo-builder :8012]
+    ├── Playwright crawler (reuse auto-playpilot setup)
+    ├── LLM domain extractor → customer-profile.json
+    ├── pgvector push → Knowledge Base (:8009)
+    ├── Artifact generators (requirements, test cases, scripts)
+    └── Common Backend (:3001) → seed Project + pipeline artifacts
+```
+
+### File structure
+```
+agents/demo-builder/          ← Python/FastAPI backend (:8012)
+frontend/src/app/(dashboard)/agents/demo-builder/   ← thin route
+frontend/src/modules/agent/demo-builder/             ← all logic & UI
+```
+
+### Implementation TODOs
+- [ ] Scaffold FastAPI backend with SSE streaming endpoint (`/generate/stream`)
+- [ ] Playwright crawler with depth limit + robots.txt compliance
+- [ ] LLM domain detection + customer profile extraction
+- [ ] pgvector push to Knowledge Base
+- [ ] DeepSpeci requirements generator
+- [ ] CaseGeni test case seed generator
+- [ ] Auto-PlayPilot script template generator
+- [ ] Secure-Xi / Perf-Xi scenario hint generator
+- [ ] Common Backend route + project seeding
+- [ ] Frontend module: URL input + streaming progress + artifacts preview
+- [ ] "Launch Demo Project" button wiring
+- [ ] Register in agents catalog, `dev.sh`, `ecosystem.config.js`
+
+### Open Questions
+- Crawl depth limit? (Suggested: homepage + 2 levels, max 50 pages)
+- Should generated artifacts be editable before launching the project?
+- Customer profile reusable across multiple demo runs?
+- Port assignment: `:8012` (next available after RIA :8010, Defect :8011)?
 
 ---
 

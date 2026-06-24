@@ -121,6 +121,11 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
     syncPath: "/run",
     streamPath: "/run/stream",
     altPaths: {
+      // Batch (multi-run) execution — the workspace submits more than one
+      // Figma/URL pair in a single Execute click and gets back per-run SSE
+      // events tagged with run_id.
+      "batch-stream": "/run/stream/batch",
+      "batch-sync": "/run/batch",
       // Run management
       "runs-list": "/api/runs",
       "run-status": "/api/runs",
@@ -145,6 +150,11 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
     },
   },
   // insights360 is a placeholder — no upstream wired yet.
+  "pdf-validator": {
+    baseUrlEnv: "PDF_VALIDATOR_URL",
+    syncPath: "/compare/stream",
+    streamPath: "/compare/stream",
+  },
 };
 
 export function getRouting(agentCode: string): AgentRouting | undefined {

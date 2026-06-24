@@ -131,6 +131,12 @@ export interface InstantiateTemplateInput {
   sectorId?: SectorId | null;
   /** When true, seed the template's sample requirements as DeepSpeci input. */
   seedSampleRequirements?: boolean;
+  /**
+   * Extra per-agent config to merge on top of template defaults.
+   * Key is the agentId (e.g. "deepspeci"). Used by Demo Pack creation to
+   * inject KB preselection, seed text, and Jira target settings.
+   */
+  perAgentConfig?: Record<string, Record<string, unknown>>;
 }
 
 export interface InstantiateTemplateResult {
@@ -147,7 +153,7 @@ export interface InstantiateTemplateResult {
 export async function instantiateTemplate(
   input: InstantiateTemplateInput,
 ): Promise<InstantiateTemplateResult> {
-  const { template, projectName, projectDescription, sectorId, seedSampleRequirements } = input;
+  const { template, projectName, projectDescription, sectorId, seedSampleRequirements, perAgentConfig } = input;
 
   if (!sectorId) {
     throw new Error("A sector is required to create a project from a template");
@@ -169,11 +175,12 @@ export async function instantiateTemplate(
     description: template.tagline,
     agents: template.agents.map((tplAgent, idx) => {
       const { config, configured } = resolveAgentConfig(tplAgent.agentId, tplAgent.config);
+      const extra = perAgentConfig?.[tplAgent.agentId] ?? {};
       return {
         agentId: tplAgent.agentId,
         order: idx,
-        configured,
-        config,
+        configured: configured || Object.keys(extra).length > 0,
+        config: { ...config, ...extra },
       };
     }),
   });

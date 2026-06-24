@@ -1,23 +1,16 @@
 /**
  * Integration Service — Backend-first architecture
  *
- * LLM configuration is stored in the Common Backend's PostgreSQL database
- * (TenantLLMConfig table, AES-256-GCM encrypted).  The frontend maintains
- * an in-memory cache that is refreshed from `GET /api/integrations/llm/`
- * on startup and after every mutation.
- *
- * API keys NEVER live in the browser — the backend decrypts & injects them
- * server-side into agent requests.
- *
- * External source connections are still stored in localStorage (separate
- * migration scope).
+ * LLM configuration AND external source connections (Figma, LambdaTest,
+ * Jira, security tools) are stored in the Common Backend's PostgreSQL
+ * database, AES-256-GCM encrypted at rest. The frontend never sees raw
+ * tokens — only masked hints — and the backend injects credentials into
+ * upstream agent calls server-side.
  */
 
 import type { ConnectedLLM, ConnectedSource } from "../types";
-import { llmProviders } from "../data";
+import { llmProviders, externalSources } from "../data";
 import { apiPost, apiPut, apiDelete, apiGet } from "@/lib/apiClient";
-
-const SOURCES_STORAGE_KEY = "zenseai_source_integrations";
 
 // ── Provider ID mapping (frontend catalog ↔ backend LLMProvider.code) ───────
 //
@@ -425,7 +418,7 @@ export interface ConfiguredProvider {
  * Returns ALL configured LLM providers with valid configs.
  * `apiKey` is always empty — the backend handles key injection.
  */
-export function getConfiguredLLMProviders(): ConfiguredProvider[] {
+export function getConfiguredLLMProviders(opts?: { includeEvalModels?: boolean }): ConfiguredProvider[] {
   const result: ConfiguredProvider[] = [];
 
   for (const p of _providers) {
@@ -449,10 +442,17 @@ export function getConfiguredLLMProviders(): ConfiguredProvider[] {
         : providerModels;
     }
 
-    // Exclude the evaluation model from the generation model list
+    // Exclude the evaluation model from the generation model list unless the
+    // caller explicitly opts in (e.g. the KB upload panel allows all models).
     const evalModel = p.config.evaluationModel;
     if (evalModel) {
-      availableModels = availableModels.filter((m) => m !== evalModel);
+      if (!opts?.includeEvalModels) {
+        availableModels = availableModels.filter((m) => m !== evalModel);
+      } else if (!availableModels.includes(evalModel)) {
+        // Ensure the eval model appears in the list even if it wasn't in the
+        // provider's default catalog (common for Azure dedicated deployments).
+        availableModels = [...availableModels, evalModel];
+      }
     }
 
     const defaultModel = p.config.model ?? availableModels[0] ?? "";
@@ -744,31 +744,98 @@ export function clearGlobalLLMProvider(): void {
   // Backend auto-promotes — clearing doesn't make sense. Kept for API compat.
 }
 
-// ── External Sources (still localStorage — separate migration scope) ────────
+// ── External Sources (backend-backed) ───────────────────────────────────────
 
-export function getConnectedSources(): ConnectedSource[] {
-  if (typeof window === "undefined") return [];
-
-  try {
-    const stored = localStorage.getItem(SOURCES_STORAGE_KEY);
-    if (stored) {
-      return JSON.parse(stored);
-    }
-  } catch (error) {
-    console.error("Error reading source integrations:", error);
-  }
-
-  return [];
+interface BackendSourceConfigDTO {
+  id: string;
+  providerCode: string;
+  isEnabled: boolean;
+  email: string | null;
+  apiTokenHint: string;
+  baseUrl: string | null;
+  extraConfig: Record<string, unknown> | null;
 }
 
-export function saveConnectedSources(sources: ConnectedSource[]): void {
-  if (typeof window === "undefined") return;
+interface BackendSourceProviderDTO {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  category: string;
+  requiresBaseUrl: boolean;
+  requiresEmail: boolean;
+  config: BackendSourceConfigDTO | null;
+}
 
+export interface UpsertSourceInput {
+  apiToken?: string;
+  email?: string | null;
+  baseUrl?: string | null;
+  extraConfig?: Record<string, unknown> | null;
+  isEnabled?: boolean;
+}
+
+let _sourcesCache: BackendSourceProviderDTO[] = [];
+
+function catalogEntry(providerCode: string): { logo: string; description: string; name: string } {
+  const fromCatalog = externalSources.find((s) => s.id === providerCode);
+  return {
+    logo: fromCatalog?.logo ?? "",
+    description: fromCatalog?.description ?? "",
+    name: fromCatalog?.name ?? providerCode,
+  };
+}
+
+function toConnectedSource(p: BackendSourceProviderDTO): ConnectedSource | null {
+  if (!p.config) return null;
+  const meta = catalogEntry(p.code);
+  return {
+    id: p.code,
+    name: meta.name,
+    description: meta.description,
+    logo: meta.logo,
+    category: p.category,
+    email: p.config.email ?? p.config.baseUrl ?? "",
+    apiTokenMasked: p.config.apiTokenHint,
+  };
+}
+
+/** Refresh the in-memory cache from /api/integrations/sources/. */
+export async function refreshSourcesCache(): Promise<void> {
   try {
-    localStorage.setItem(SOURCES_STORAGE_KEY, JSON.stringify(sources));
-  } catch (error) {
-    console.error("Error saving source integrations:", error);
+    const data = await apiGet<BackendSourceProviderDTO[]>("/integrations/sources/");
+    _sourcesCache = data;
+  } catch (err) {
+    console.error("Error loading source integrations:", err);
+    _sourcesCache = [];
   }
+}
+
+/**
+ * List of sources the tenant has configured. Returns only providers with an
+ * active config; uncached calls trigger a backend refresh.
+ *
+ * @returns sources whose `apiTokenMasked` is the safe hint only — raw tokens
+ *   never leave the backend.
+ */
+export async function getConnectedSources(): Promise<ConnectedSource[]> {
+  if (_sourcesCache.length === 0) await refreshSourcesCache();
+  return _sourcesCache.map(toConnectedSource).filter((s): s is ConnectedSource => s !== null);
+}
+
+/** Upsert one source's config. Sends the raw token once over TLS; backend encrypts. */
+export async function upsertSource(
+  providerCode: string,
+  input: UpsertSourceInput,
+): Promise<void> {
+  await apiPut(`/integrations/sources/${providerCode}`, input);
+  await refreshSourcesCache();
+}
+
+/** Delete the tenant's config for a source provider. */
+export async function removeSource(providerCode: string): Promise<void> {
+  await apiDelete(`/integrations/sources/${providerCode}`);
+  await refreshSourcesCache();
 }
 
 // ── Security Tool Helpers ─────────────────────────────────────────────────────
@@ -776,69 +843,68 @@ export function saveConnectedSources(sources: ConnectedSource[]): void {
 export type SecurityToolId = "owasp-zap" | "burp-suite" | "nuclei";
 
 /**
- * Check whether a security scanning tool has been configured in integrations.
- * For Security Tools, the `email` field stores the URL/path and `_rawToken`
- * stores the API key.
+ * Check whether a security scanning tool has been configured. Reads from the
+ * cached backend snapshot — call `refreshSourcesCache()` first when freshness
+ * matters (e.g., after the user just saved a config).
  */
 export function isSecurityToolConfigured(toolId: SecurityToolId): boolean {
-  const sources = getConnectedSources();
-  const source = sources.find((s) => s.id === toolId);
-  if (!source) return false;
-  // Nuclei only needs the binary path (stored in email field), API key optional
-  if (toolId === "nuclei") return true;
-  // ZAP and Burp need both URL and API key
-  return !!(source.email && source.apiTokenMasked);
+  const provider = _sourcesCache.find((p) => p.code === toolId);
+  if (!provider?.config) return false;
+  if (toolId === "nuclei") {
+    // Nuclei needs only the binary path
+    return !!provider.config.baseUrl;
+  }
+  return !!(provider.config.baseUrl && provider.config.apiTokenHint);
 }
 
 /**
- * Get the stored URL and API key for a security tool.
- * Returns null if the tool is not configured.
+ * Auto-populate a security tool's URL (and optional API key) by upserting to
+ * the backend. The raw key is sent once over TLS and encrypted at rest.
  */
-export function getSecurityToolConfig(
-  toolId: SecurityToolId,
-): { url: string; apiKey: string } | null {
-  const sources = getConnectedSources();
-  const entry = sources.find((s) => s.id === toolId) as
-    | (ConnectedSource & { _rawToken?: string })
-    | undefined;
-  if (!entry) return null;
-  return {
-    url: entry.email || "",
-    apiKey: (entry as unknown as Record<string, unknown>)._rawToken as string || "",
-  };
-}
-
-/**
- * Auto-populate a security tool's integration URL (and optional API key)
- * from a detected local instance. Writes directly to localStorage so it is
- * immediately visible in the Integrations page without a page reload.
- */
-export function autoConfigureSecurityTool(
+export async function autoConfigureSecurityTool(
   toolId: SecurityToolId,
   url: string,
   apiKey?: string,
-): void {
-  if (typeof window === "undefined") return;
-  const sources = getConnectedSources();
-  const existing = sources.find((s) => s.id === toolId);
-  if (existing) {
-    existing.email = url;
-    if (apiKey) {
-      existing.apiTokenMasked = `${apiKey.slice(0, 4)}****`;
-      (existing as unknown as Record<string, unknown>)["_rawToken"] = apiKey;
-    }
-  } else {
-    const entry: ConnectedSource & Record<string, unknown> = {
-      id: toolId,
-      name: toolId,
-      description: "",
-      logo: "",
-      category: "security",
-      email: url,
-      apiTokenMasked: apiKey ? `${apiKey.slice(0, 4)}****` : "none",
-    };
-    if (apiKey) entry["_rawToken"] = apiKey;
-    sources.push(entry as ConnectedSource);
-  }
-  saveConnectedSources(sources);
+): Promise<void> {
+  const input: UpsertSourceInput = { baseUrl: url };
+  if (apiKey) input.apiToken = apiKey;
+  await upsertSource(toolId, input);
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Backend-synced source integration functions
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * Save a source integration to the backend (encrypted storage).
+ * This is the authoritative store — localStorage is just a UI cache.
+ */
+export async function saveSourceToBackend(
+  providerCode: string,
+  input: {
+    apiToken?: string;
+    email?: string | null;
+    baseUrl?: string | null;
+    extraConfig?: Record<string, unknown> | null;
+    isEnabled?: boolean;
+  },
+): Promise<void> {
+  await apiPut(`/integrations/sources/${providerCode}`, input);
+}
+
+/**
+ * Delete a source integration from the backend.
+ */
+export async function deleteSourceFromBackend(providerCode: string): Promise<void> {
+  await apiDelete(`/integrations/sources/${providerCode}`);
+}
+
+/**
+ * Test a source integration connection (Jira-specific for now).
+ */
+export async function testSourceConnection(
+  providerCode: string,
+): Promise<{ connected: boolean; user?: string; error?: string }> {
+  const { apiGet } = await import("@/lib/apiClient");
+  return apiGet(`/integrations/sources/${providerCode}/test`);
 }

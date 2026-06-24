@@ -5,8 +5,6 @@ price pattern — works for any page type (product, contact, landing, checkout, 
 
 Never raises — all errors are caught and logged so the run continues without code gen.
 """
-from __future__ import annotations
-
 import json
 import logging
 import re
@@ -14,17 +12,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.services import llm_service
-from app.core.paths import PLAYWRIGHT_PROJECT_DIR
+from app.services.workspace_service import write_text_atomic
 
 logger = logging.getLogger(__name__)
-
-_PAGES_DIR = PLAYWRIGHT_PROJECT_DIR / "src" / "pages"
-_SPEC_FILE = PLAYWRIGHT_PROJECT_DIR / "tests" / "visual-validation.spec.ts"
-_GENERATED_PAGE_FILE = _PAGES_DIR / "FigmaGeneratedPage.ts"
 
 
 async def generate_code_artifacts(
     run_id: str,
+    workspace_dir: Path,
     baseline_json_path: Path,
     target_url: str,
     llm_config: Optional[dict] = None,
@@ -32,9 +27,13 @@ async def generate_code_artifacts(
     """
     Orchestrates LLM-based code generation for one run.
     Returns a summary dict; never propagates exceptions.
+    ``workspace_dir`` is the per-run isolated Playwright workspace; the
+    generated page object is written into its src/pages/ directory using
+    an atomic rename so a parallel run cannot read a half-written file.
     ``llm_config`` is the platform-injected LLM credentials dict
     (keys: provider, model, api_key, endpoint).
     """
+    generated_page_file = workspace_dir / "src" / "pages" / "FigmaGeneratedPage.ts"
     result = {"page_object_written": False, "skipped_reason": None}
 
     if not llm_config or not llm_config.get("api_key"):
@@ -75,8 +74,7 @@ async def generate_code_artifacts(
     try:
         analysis = await _analyse_figma_elements(provider, api_key, text_nodes)
         ts_code = _render_page_object_template(analysis)
-        _PAGES_DIR.mkdir(parents=True, exist_ok=True)
-        _GENERATED_PAGE_FILE.write_text(ts_code, encoding="utf-8")
+        write_text_atomic(generated_page_file, ts_code)
         result["page_object_written"] = True
         logger.info("Run %s: wrote FigmaGeneratedPage.ts", run_id)
     except Exception as exc:
@@ -266,7 +264,7 @@ async def _analyse_figma_elements(provider, api_key: str, text_nodes: list[dict]
 def _render_page_object_template(analysis: dict) -> str:
     button_texts: list[str] = analysis.get("buttonTexts") or []
     heading_texts: list[str] = analysis.get("headingTexts") or []
-    price_pattern: str | None = analysis.get("pricePattern") or None
+    price_pattern: Optional[str] = analysis.get("pricePattern") or None
     bounds: dict = analysis.get("contentBounds") or {}
     min_x: int = int(bounds.get("minX") or 0)
     min_y: int = int(bounds.get("minY") or 0)

@@ -22,6 +22,9 @@ interface Props {
   onChange: (v: LLMPickerValue) => void;
   /** Tailwind classes to add to the root div */
   className?: string;
+  /** When true, evaluation models are included alongside generation models.
+   *  Use for contexts like KB upload where any capable model may be selected. */
+  includeEvalModels?: boolean;
 }
 
 /**
@@ -32,24 +35,18 @@ interface Props {
  *   1 provider             → read-only "Using: <name>" label, model dropdown, temp slider
  *   2+ providers           → provider dropdown, model dropdown, temp slider
  */
-export function LLMProviderModelPicker({ value, onChange, className = "" }: Props) {
+export function LLMProviderModelPicker({ value, onChange, className = "", includeEvalModels = false }: Props) {
   // Re-read providers when the backend cache refreshes (e.g. after startup hydration).
   const [_tick, setTick] = useState(0);
   useEffect(() => onConnectedLLMsChange(() => setTick((t) => t + 1)), []);
-  const providers = useMemo(() => getConfiguredLLMProviders(), [_tick]);
+  const providers = useMemo(() => getConfiguredLLMProviders({ includeEvalModels }), [_tick, includeEvalModels]);
   const { status: llmStatus, message: llmMessage, recheck } = useLLMStatus(value.providerId, value.model);
-
-  if (providers.length === 0) {
-    return <LLMConfigWarning />;
-  }
-
-  const currentProvider = providers.find(p => p.providerId === value.providerId) ?? providers[0];
-  const availableModels = currentProvider?.availableModels ?? [];
-  const maxTemp = getMaxTemperature(value.model, value.providerId);
 
   // Auto-select the sole option(s) so the user isn't asked to pick from a
   // dropdown that has only one entry. Also handles the case where the
   // currently-selected model isn't in the new provider's catalog.
+  // NOTE: must be declared before any early return to satisfy Rules of Hooks.
+  const currentProvider = providers.find(p => p.providerId === value.providerId) ?? providers[0];
   useEffect(() => {
     if (providers.length === 0) return;
     const needsProvider = !value.providerId || !providers.some(p => p.providerId === value.providerId);
@@ -68,6 +65,13 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [providers.length, value.providerId, value.model]);
+
+  if (providers.length === 0) {
+    return <LLMConfigWarning />;
+  }
+
+  const availableModels = currentProvider?.availableModels ?? [];
+  const maxTemp = getMaxTemperature(value.model, value.providerId);
 
   const handleProviderChange = (providerId: string) => {
     const p = providers.find(x => x.providerId === providerId);

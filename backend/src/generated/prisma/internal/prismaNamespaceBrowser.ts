@@ -53,6 +53,8 @@ export const AnyNull = runtime.AnyNull
 export const ModelName = {
   Tenant: 'Tenant',
   User: 'User',
+  UserPreferences: 'UserPreferences',
+  CustomPrompt: 'CustomPrompt',
   Session: 'Session',
   RefreshToken: 'RefreshToken',
   Agent: 'Agent',
@@ -119,6 +121,33 @@ export const UserScalarFieldEnum = {
 export type UserScalarFieldEnum = (typeof UserScalarFieldEnum)[keyof typeof UserScalarFieldEnum]
 
 
+export const UserPreferencesScalarFieldEnum = {
+  userId: 'userId',
+  sector: 'sector',
+  riaConfig: 'riaConfig',
+  riaRagMode: 'riaRagMode',
+  riaChat: 'riaChat',
+  updatedAt: 'updatedAt'
+} as const
+
+export type UserPreferencesScalarFieldEnum = (typeof UserPreferencesScalarFieldEnum)[keyof typeof UserPreferencesScalarFieldEnum]
+
+
+export const CustomPromptScalarFieldEnum = {
+  id: 'id',
+  tenantId: 'tenantId',
+  userId: 'userId',
+  name: 'name',
+  content: 'content',
+  agentCode: 'agentCode',
+  isShared: 'isShared',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type CustomPromptScalarFieldEnum = (typeof CustomPromptScalarFieldEnum)[keyof typeof CustomPromptScalarFieldEnum]
+
+
 export const SessionScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
@@ -157,6 +186,7 @@ export const AgentScalarFieldEnum = {
   baseUrlEnv: 'baseUrlEnv',
   transport: 'transport',
   isActive: 'isActive',
+  isDummy: 'isDummy',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -409,6 +439,7 @@ export const VisualDetectorRunScalarFieldEnum = {
   pipelineRunId: 'pipelineRunId',
   userId: 'userId',
   label: 'label',
+  runCode: 'runCode',
   status: 'status',
   figmaFileKey: 'figmaFileKey',
   figmaNodeId: 'figmaNodeId',
@@ -432,6 +463,10 @@ export const VisualDetectorRunScalarFieldEnum = {
   reportDir: 'reportDir',
   htmlReportPath: 'htmlReportPath',
   analysisResult: 'analysisResult',
+  tokensInput: 'tokensInput',
+  tokensOutput: 'tokensOutput',
+  tokensTotal: 'tokensTotal',
+  llmModel: 'llmModel',
   error: 'error',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'

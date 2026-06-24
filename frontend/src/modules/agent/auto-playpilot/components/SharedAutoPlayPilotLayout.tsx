@@ -39,6 +39,7 @@ import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context
 import type { GenerationResult as GenerationResultType } from "../types";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { cn } from "@/lib/utils";
+import { agentProxy } from "@/lib/agentClient";
 import { useSector } from "@/modules/sector";
 import {
   fetchKBProjects,
@@ -168,8 +169,6 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     metadata?: Record<string, string>;
   }>>([]);
 
-  const BASE_URL = process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? 'http://localhost:8002';
-
   // File extension lists for each mode
   const FRAMEWORK_DOC_EXTENSIONS = ['.md', '.json', '.yml', '.yaml', '.txt', '.html'];
   const TEST_SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.py', '.java', '.cs', '.rb', '.feature', '.spec.ts', '.spec.js', '.test.ts', '.test.js'];
@@ -196,8 +195,11 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
         filesToSave.map(async (filePath) => {
           try {
             const relativePath = filePath.replace(projectPath, '').replace(/^[\\/]/, '');
-            const res = await fetch(`${BASE_URL}/api/file-content/${configId}?path=${encodeURIComponent(relativePath)}`);
-            const data = res.ok ? await res.json() : {};
+            const data = await agentProxy<{ content?: string }>(
+              "auto-playpilot",
+              `api/file-content/${configId}`,
+              { query: { path: relativePath } },
+            );
             const content = (data.content as string) || '';
             if (!content) return null;
             return {
@@ -220,7 +222,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     } finally {
       setKbSaving(false);
     }
-  }, [mode, BASE_URL]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showRunHistory, setShowRunHistory] = useState(false);
   const [runHistory, setRunHistory] = useState<AgentOutput[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);

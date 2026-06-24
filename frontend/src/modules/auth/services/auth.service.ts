@@ -2,22 +2,16 @@
  * Real auth service — backed by the Node/Express backend.
  *
  * Flow:
- *   - On app start, AuthProvider calls `fetchMe()` with whatever token is
- *     available (env-hardcoded or stored from a prior login). If valid,
- *     returns the user; if 401, the user is unauthenticated.
- *   - `login(email, password)` issues a real session and stores the access
- *     token in localStorage. The apiClient picks it up on the next request.
- *   - `logout()` revokes the session server-side and clears the local token.
- *
- * Backend role enum (`ADMIN`|`MANAGER`|...) is normalised to the frontend's
- * lowercase `Role` so consumer components don't change.
+ *   - On app start, AuthProvider calls `fetchMe()` using the httpOnly cookie.
+ *     If valid, returns the user; if 401, the user is unauthenticated.
+ *   - `login(email, password)` issues a real session — the backend sets
+ *     httpOnly cookies on the response. No tokens are stored client-side.
+ *   - `logout()` revokes the session server-side and clears cookies.
  */
 
 import {
   apiGet,
   apiPost,
-  setAuthToken,
-  clearAuthToken,
   ApiRequestError,
 } from "@/lib/apiClient";
 import type { Role, User } from "../types";
@@ -32,10 +26,7 @@ interface BackendUserDTO {
 
 interface LoginResponse {
   user: BackendUserDTO;
-  accessToken: string;
-  refreshToken: string;
   accessTokenExpiresAt: string;
-  refreshTokenExpiresAt: string;
 }
 
 const ROLE_MAP: Record<BackendUserDTO["role"], Role> = {
@@ -56,7 +47,7 @@ function toUser(dto: BackendUserDTO): User {
 }
 
 /**
- * Fetch the current user. Returns `null` on 401 (no/invalid token) — anything
+ * Fetch the current user. Returns `null` on 401 (no/invalid cookie) — anything
  * else (network error, 500, ...) is rethrown so the caller can decide.
  */
 export async function fetchMe(): Promise<User | null> {
@@ -71,7 +62,6 @@ export async function fetchMe(): Promise<User | null> {
 
 export async function login(email: string, password: string): Promise<User> {
   const result = await apiPost<LoginResponse>("/auth/login", { email, password });
-  setAuthToken(result.accessToken);
   return toUser(result.user);
 }
 
@@ -79,7 +69,6 @@ export async function logout(): Promise<void> {
   try {
     await apiPost<void>("/auth/logout");
   } catch {
-    // Best-effort — even if the server call fails, clear locally so the UI updates.
+    // Best-effort — cookie is cleared server-side.
   }
-  clearAuthToken();
 }
