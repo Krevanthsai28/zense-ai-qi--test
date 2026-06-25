@@ -1690,7 +1690,9 @@ const graphBuildCache = new Map<string, KnowledgeGraph>();
 // Bump this string whenever the LLM extraction prompt changes significantly.
 // This automatically invalidates all cached extraction results from older prompt versions.
 const EXTRACTION_PROMPT_VERSION = 'v19';
-const GRAPH_BUILD_VERSION = 'v19';
+// v20: fixed metadata stripping in backend graphNodeSchema — snapshots now include
+// metadata.hidden with test case title/summary/scenario/description.
+const GRAPH_BUILD_VERSION = 'v20';
 
 function buildBusinessRuleFallbackByStory(graph: KnowledgeGraph): Map<string, string[]> {
   const nodeTypeById = new Map<string, EnterpriseNodeKind>();

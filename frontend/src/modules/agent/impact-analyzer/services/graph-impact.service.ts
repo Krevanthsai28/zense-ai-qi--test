@@ -499,17 +499,57 @@ function getTestCaseMetadata(node: GraphNode): HiddenTestCaseMetadata {
     return {};
   }
 
-  const hidden = (metadata as Record<string, unknown>).hidden;
-  if (!hidden || typeof hidden !== "object") {
-    return {};
-  }
+  const topLevelValues = metadata as Record<string, unknown>;
+  const hidden = topLevelValues.hidden;
+  const hiddenValues = hidden && typeof hidden === "object"
+    ? (hidden as Record<string, unknown>)
+    : {};
 
-  const values = hidden as Record<string, unknown>;
+  const pickFirst = (keys: string[]): string | undefined => {
+    for (const key of keys) {
+      const hiddenValue = asNonEmptyString(hiddenValues[key]);
+      if (hiddenValue) return hiddenValue;
+      const topLevelValue = asNonEmptyString(topLevelValues[key]);
+      if (topLevelValue) return topLevelValue;
+    }
+    return undefined;
+  };
+
+  const title = pickFirst([
+    "title",
+    "test_case_title",
+    "testTitle",
+    "name",
+    "label",
+  ]);
+
+  const scenario = pickFirst([
+    "scenario",
+    "test_scenario",
+    "scenario_type",
+    "scenarioTitle",
+  ]);
+
+  const description = pickFirst([
+    "description",
+    "details",
+    "test_case_description",
+    "long_description",
+    "narrative",
+  ]);
+
+  const summary = pickFirst([
+    "summary",
+    "test_case_summary",
+    "scenario_summary",
+    "short_description",
+  ]) ?? title;
+
   return {
-    title: asNonEmptyString(values.title),
-    summary: asNonEmptyString(values.summary),
-    scenario: asNonEmptyString(values.scenario),
-    description: asNonEmptyString(values.description),
+    title,
+    summary,
+    scenario,
+    description,
   };
 }
 

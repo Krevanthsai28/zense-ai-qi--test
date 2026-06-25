@@ -48,6 +48,7 @@ function resolveTestCaseTitle(testCase: ImpactedTestCase): string {
   const candidates = [
     testCase.test_case_title,
     testCase.test_case_summary,
+    testCase.test_case_scenario,
     testCase.linked_requirement_title,
     testCase.trace_path?.find((segment) => segment.fromLabel && !new RegExp(`^${id}$`, "i").test(segment.fromLabel.trim()))?.fromLabel,
     testCase.trace_path?.find((segment) => segment.toLabel && !new RegExp(`^${id}$`, "i").test(segment.toLabel.trim()))?.toLabel,
@@ -67,7 +68,7 @@ function resolveTestCaseTitle(testCase: ImpactedTestCase): string {
 
 function resolveTestCaseSummary(testCase: ImpactedTestCase): string | null {
   const title = resolveTestCaseTitle(testCase);
-  const candidates = [testCase.test_case_summary, testCase.test_case_scenario];
+  const candidates = [testCase.test_case_summary, testCase.test_case_scenario, testCase.test_case_description];
 
   for (const rawCandidate of candidates) {
     const candidate = rawCandidate?.trim();
