@@ -518,31 +518,45 @@ function getTestCaseMetadata(node: GraphNode): HiddenTestCaseMetadata {
   const title = pickFirst([
     "title",
     "test_case_title",
+    "testCaseTitle",
+    "test_name",
+    "testName",
     "testTitle",
     "name",
     "label",
+    "scenario_title",
+    "scenarioTitle",
   ]);
 
   const scenario = pickFirst([
     "scenario",
     "test_scenario",
+    "test_case_scenario",
+    "testCaseScenario",
     "scenario_type",
     "scenarioTitle",
+    "scenario_description",
   ]);
 
   const description = pickFirst([
     "description",
     "details",
     "test_case_description",
+    "testCaseDescription",
+    "scenarioDescription",
     "long_description",
     "narrative",
+    "expected_result",
   ]);
 
   const summary = pickFirst([
     "summary",
     "test_case_summary",
+    "testCaseSummary",
     "scenario_summary",
     "short_description",
+    "shortDescription",
+    "objective",
   ]) ?? title;
 
   return {
@@ -756,7 +770,15 @@ function computePriorityFromGraphSignals(params: {
   const inferredEdges = countInferredEdges(tracePath);
   const includesRule = pathNodes.some((node) => node.type === "business_rule");
   const includesCapability = pathNodes.some((node) => node.type === "business_capability");
-  const coverageAlignment = includesRule && includesCapability ? 1 : includesRule ? 0.84 : includesCapability ? 0.62 : 0.25;
+  // User stories are first-class change targets: a direct user_story→test_case path
+  // should not be penalised by the same 0.25 floor as a completely unrelated link.
+  const includesUserStory = pathNodes.some((node) => node.type === "user_story");
+  const coverageAlignment =
+    includesRule && includesCapability ? 1
+    : includesRule ? 0.84
+    : includesCapability ? 0.62
+    : includesUserStory ? 0.55   // direct user-story traceability
+    : 0.25;
   const defectSignal = deriveDefectSignal(linkedDefectIds, pathNodes);
   const testCriticality = deriveTestCaseCriticality(impactLevel, pathNodes, tracePath);
 
@@ -764,6 +786,9 @@ function computePriorityFromGraphSignals(params: {
   const hopPenalty = Math.min(0.34, Math.max(0, hops - 1) * 0.06);
   const inferredPenalty = Math.min(0.22, inferredEdges * 0.06 + (averageConfidence < 0.6 ? 0.05 : 0));
   const indirectPathPenalty = hops >= 3 ? Math.min(0.2, 0.08 + (hops - 3) * 0.05) : 0;
+  // Bonus for short, high-confidence trace paths: a 1-hop direct link between
+  // the changed artefact and the test is the strongest possible evidence.
+  const directTracingBonus = hops <= 1 ? 0.18 : hops === 2 ? 0.08 : 0;
 
   const rawScore =
     matchConfidence * 0.24 +
@@ -772,16 +797,20 @@ function computePriorityFromGraphSignals(params: {
     coverageAlignment * 0.14 +
     defectSignal * 0.1 +
     testCriticality * 0.08 +
-    directnessSignal * 0.07 -
+    directnessSignal * 0.07 +
+    directTracingBonus -
     hopPenalty -
     inferredPenalty -
     indirectPathPenalty;
 
   const score = Math.max(0, Math.min(1, Number(rawScore.toFixed(3))));
 
-  if (score >= 0.84) return { priority: "Mandatory", score };
-  if (score >= 0.68) return { priority: "High", score };
-  if (score >= 0.5) return { priority: "Medium", score };
+  // Thresholds are calibrated to the updated formula.
+  // 0.80 is achievable for direct (hops=1) connections with user stories,
+  // capabilities, or defects — which is exactly the Mandatory intent.
+  if (score >= 0.80) return { priority: "Mandatory", score };
+  if (score >= 0.65) return { priority: "High", score };
+  if (score >= 0.48) return { priority: "Medium", score };
   return { priority: "Exclusions", score };
 }
 
@@ -884,15 +913,55 @@ function sortImpactedTests(testCases: ImpactedTestCase[]): ImpactedTestCase[] {
   });
 }
 
-function generateSummaryStats(impactedTestCases: ImpactedTestCase[]): SummaryStats {
-  const highCount = impactedTestCases.filter((testCase) => testCase.impact_level === "High").length;
-  const mediumCount = impactedTestCases.filter((testCase) => testCase.impact_level === "Medium").length;
-  const lowCount = impactedTestCases.filter((testCase) => testCase.impact_level === "Low").length;
+function dedupeCoverageGaps(gaps: CoverageGap[]): CoverageGap[] {
+  const byKey = new Map<string, CoverageGap>();
+  for (const gap of gaps) {
+    const key = `${normalizeToken(gap.affected_area)}|${normalizeToken(gap.description)}`;
+    if (!byKey.has(key)) {
+      byKey.set(key, gap);
+    }
+  }
+  return Array.from(byKey.values());
+}
+
+function extractChangeRequestAcScenarioGaps(changeRequest: string): CoverageGap[] {
+  const text = changeRequest?.trim();
+  if (!text) return [];
+
+  const criteria: string[] = [];
+  const regex = /(?:^|\n)\s*(?:[-*]\s*)?(?:AC\s*\d+|Acceptance\s*Criteria(?:\s*\d+)?)\s*[:\-]\s*(.+)/gim;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const criterion = match[1]?.trim();
+    if (criterion) criteria.push(criterion);
+  }
+
+  const uniqueCriteria = Array.from(new Set(criteria.map((value) => value.replace(/\s+/g, " ").trim())));
+
+  return uniqueCriteria.slice(0, 6).map((criterion, index) => ({
+    gap_id: `GAP-NEW-AC-${index + 1}`,
+    description: `New scenario from change request: ${criterion}`,
+    affected_area: "Acceptance Criteria",
+    severity: "High",
+    suggested_test_count: 1,
+  }));
+}
+
+function generateSummaryStats(
+  impactedTestCases: ImpactedTestCase[],
+  changeRequest: string,
+  baseSummaryStats?: SummaryStats,
+): SummaryStats {
+  const mandatoryCount = impactedTestCases.filter((testCase) => testCase.priority === "Mandatory").length;
+  const highPriorityCount = impactedTestCases.filter((testCase) => testCase.priority === "High").length;
+  const mediumPriorityCount = impactedTestCases.filter((testCase) => testCase.priority === "Medium").length;
+  const exclusionsCount = impactedTestCases.filter((testCase) => testCase.priority === "Exclusions").length;
+  const urgentCount = mandatoryCount + highPriorityCount;
   const coverageTypes = new Set(impactedTestCases.map((testCase) => testCase.coverage_type.toLowerCase()));
-  const coverageGaps: CoverageGap[] = [];
+  const derivedCoverageGaps: CoverageGap[] = [];
 
   if (!coverageTypes.has("acceptance criteria")) {
-    coverageGaps.push({
+    derivedCoverageGaps.push({
       gap_id: "GAP-AC",
       description: "No explicitly impacted acceptance-criteria coverage was found in the graph.",
       affected_area: "Acceptance Criteria",
@@ -901,7 +970,7 @@ function generateSummaryStats(impactedTestCases: ImpactedTestCase[]): SummarySta
     });
   }
   if (!coverageTypes.has("business rule")) {
-    coverageGaps.push({
+    derivedCoverageGaps.push({
       gap_id: "GAP-BR",
       description: "No business-rule-linked regression tests were found for this change scope.",
       affected_area: "Business Rules",
@@ -910,7 +979,7 @@ function generateSummaryStats(impactedTestCases: ImpactedTestCase[]): SummarySta
     });
   }
   if (!coverageTypes.has("bug regression")) {
-    coverageGaps.push({
+    derivedCoverageGaps.push({
       gap_id: "GAP-BUG",
       description: "No defect-linked regression evidence was found in the explicit graph paths.",
       affected_area: "Bug Regression",
@@ -919,14 +988,23 @@ function generateSummaryStats(impactedTestCases: ImpactedTestCase[]): SummarySta
     });
   }
 
+  const requestScenarioGaps = extractChangeRequestAcScenarioGaps(changeRequest);
+  const coverageGaps = dedupeCoverageGaps([
+    ...(baseSummaryStats?.coverage_gaps ?? []),
+    ...derivedCoverageGaps,
+    ...requestScenarioGaps,
+  ]);
+
   return {
     total_impacted_test_cases: impactedTestCases.length,
-    high_impact_count: highCount,
-    medium_impact_count: mediumCount,
-    low_impact_count: lowCount,
+    high_impact_count: urgentCount,
+    medium_impact_count: mediumPriorityCount,
+    low_impact_count: exclusionsCount,
     coverage_percentage: impactedTestCases.length > 0 ? Math.min(100, 55 + impactedTestCases.length * 3) : 0,
     coverage_gaps: coverageGaps,
-    optimization_opportunities: impactedTestCases.length > 0
+    optimization_opportunities: (baseSummaryStats?.optimization_opportunities?.length ?? 0) > 0
+      ? (baseSummaryStats?.optimization_opportunities ?? [])
+      : impactedTestCases.length > 0
       ? [
           "Prioritize direct graph-linked tests in the core regression suite.",
           "Review traced business-rule and defect coverage before adding generated tests.",
@@ -1023,19 +1101,57 @@ function resolveProjectIds(kbProjectIds?: string[]): string[] {
   return currentProjectId ? [currentProjectId] : [];
 }
 
+function isIdOnlyTitle(title: string | null | undefined, testCaseId: string): boolean {
+  if (!title?.trim()) return true;
+  const t = title.trim();
+  // The title is just the ID itself (possibly with punctuation noise), meaning the graph
+  // node label carried no human-readable content beyond the canonical identifier.
+  if (t.toLowerCase() === testCaseId.toLowerCase()) return true;
+  const stripped = t.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+  const idStripped = testCaseId.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+  return stripped === idStripped;
+}
+
+function normalizeTestCaseLookupKey(value: string | null | undefined): string {
+  return (value ?? "").replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+}
+
+function findBaseTestCase(
+  baseById: Map<string, ImpactedTestCase>,
+  baseByNormalizedId: Map<string, ImpactedTestCase>,
+  testCaseId: string,
+): ImpactedTestCase | undefined {
+  const exact = baseById.get(testCaseId);
+  if (exact) return exact;
+  const normalized = normalizeTestCaseLookupKey(testCaseId);
+  if (!normalized) return undefined;
+  return baseByNormalizedId.get(normalized);
+}
+
 export async function enrichAnalysisWithGraphImpact(
   changeRequest: string,
   kbProjectIds: string[] | undefined,
   baseResult: AnalysisResult,
 ): Promise<AnalysisResult> {
   const projectIds = resolveProjectIds(kbProjectIds);
+
+  // Build a lookup from the KB-sourced result so we can rescue titles/metadata later.
+  const baseById = new Map<string, ImpactedTestCase>(
+    (baseResult.impacted_test_cases ?? []).map((tc) => [tc.test_case_id, tc]),
+  );
+  const baseByNormalizedId = new Map<string, ImpactedTestCase>();
+  for (const tc of baseResult.impacted_test_cases ?? []) {
+    const normalized = normalizeTestCaseLookupKey(tc.test_case_id);
+    if (normalized && !baseByNormalizedId.has(normalized)) {
+      baseByNormalizedId.set(normalized, tc);
+    }
+  }
+
   if (projectIds.length === 0) {
-    return {
-      ...baseResult,
-      impacted_test_cases: [],
-      summary_stats: generateSummaryStats([]),
-      generated_test_cases: undefined,
-    };
+    // No graph project to traverse — keep the KB-sourced result unchanged rather than
+    // wiping it. This was previously returning impacted_test_cases: [] which caused
+    // all test case titles to vanish whenever no explicit project was selected.
+    return baseResult;
   }
 
   const projectCandidates = await Promise.all(
@@ -1049,14 +1165,35 @@ export async function enrichAnalysisWithGraphImpact(
   }
 
   const impactedTestCases = sortImpactedTests(
-    Array.from(byTestCaseId.values()).map((candidate) => toImpactedTestCase(candidate)),
+    Array.from(byTestCaseId.values()).map((candidate) => {
+      const tc = toImpactedTestCase(candidate);
+      const base = findBaseTestCase(baseById, baseByNormalizedId, tc.test_case_id);
+
+      if (!base) return tc;
+
+      // The graph candidate may have derived its title from the node label which is
+      // often just the canonical ID (e.g. "TC-001"). When that happens, the panel's
+      // stripTestCaseId() strips the ID and shows "Scenario title unavailable".
+      // Rescue the KB-sourced title in that case.
+      const titleIsIdOnly = isIdOnlyTitle(tc.test_case_title, tc.test_case_id);
+      return {
+        ...tc,
+        test_case_title:       titleIsIdOnly && base.test_case_title ? base.test_case_title : tc.test_case_title,
+        test_case_summary:     tc.test_case_summary     ?? base.test_case_summary,
+        test_case_scenario:    tc.test_case_scenario    ?? base.test_case_scenario,
+        test_case_description: tc.test_case_description ?? base.test_case_description,
+        // Preserve KB requirement linkage when the graph didn't supply it
+        linked_requirement_id:    tc.linked_requirement_id    ?? base.linked_requirement_id,
+        linked_requirement_title: tc.linked_requirement_title ?? base.linked_requirement_title,
+      };
+    }),
   );
 
   return {
     ...baseResult,
     change_request: changeRequest,
     impacted_test_cases: impactedTestCases,
-    summary_stats: generateSummaryStats(impactedTestCases),
+    summary_stats: generateSummaryStats(impactedTestCases, changeRequest, baseResult.summary_stats),
     generated_test_cases: impactedTestCases.length > 0
       ? normalizeGeneratedTestPriorities(baseResult.generated_test_cases)
       : undefined,

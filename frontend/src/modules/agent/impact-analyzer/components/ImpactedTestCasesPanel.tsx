@@ -85,8 +85,17 @@ function resolveTestCaseDescription(testCase: ImpactedTestCase): string | null {
   return description ? description : null;
 }
 
-function getMandatoryRationale(): string {
-  return "Mandatory tests are direct regression guards with strongest graph confidence and shortest trace distance to the requested change.";
+function getPriorityRationale(priority: string): string {
+  if (priority === "Mandatory") {
+    return "Direct regression guards with strongest graph confidence and shortest trace distance to the requested change.";
+  }
+  if (priority === "High") {
+    return "Strongly connected tests that should run immediately after Mandatory to reduce change risk early.";
+  }
+  if (priority === "Medium") {
+    return "Related tests with moderate linkage to changed behaviors and recommended for broader regression.";
+  }
+  return "Weak or indirect links to current scope; defer unless new risk signals appear.";
 }
 
 function formatRelationship(value: string): string {
@@ -177,8 +186,10 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Impacted Test Cases ({sortedTestCases.length})</h3>
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-sm text-muted-foreground">
+          Priority logic: Mandatory → High → Medium → Exclusions, ordered by trace strength and change proximity.
+        </p>
         <Badge variant="outline" className="font-mono">
           {sortedTestCases.length} total
         </Badge>
@@ -195,27 +206,31 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
                 onClick={() => togglePriorityExpand(priority)}
                 className="w-full text-left hover:bg-muted/50 transition-colors"
               >
-                <div className="p-4 flex items-center gap-3">
-                  <div className="flex items-center gap-3">
+                <div className="p-4 flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
                     {priorityExpanded ? (
                       <ChevronDown className="w-5 h-5 text-muted-foreground" />
                     ) : (
                       <ChevronRight className="w-5 h-5 text-muted-foreground" />
                     )}
-                    <span className={cn("text-lg font-bold", priorityTitleColors[priority])}>{priority}</span>
-                    <span className="font-medium text-foreground">Test Cases</span>
-                    <Badge variant="outline" className="font-mono">{tests.length}</Badge>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className={cn("text-lg font-bold", priorityTitleColors[priority])}>{priority}</span>
+                        <span className="font-medium text-foreground">Test Cases</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {getPriorityRationale(priority)}
+                      </p>
+                    </div>
                   </div>
+
+                  <Badge variant="outline" className="font-mono shrink-0">{tests.length}</Badge>
                 </div>
               </button>
 
               {priorityExpanded && (
                 <CardContent className="pt-0 pb-4 px-3 bg-muted/10 border-t space-y-2">
-                  {priority === "Mandatory" && tests.length > 0 && (
-                    <div className="rounded-md border bg-background/70 px-3 py-2 text-xs text-muted-foreground">
-                      {getMandatoryRationale()}
-                    </div>
-                  )}
                   {tests.map((testCase) => {
                     const title = resolveTestCaseTitle(testCase);
                     const summary = resolveTestCaseSummary(testCase);
