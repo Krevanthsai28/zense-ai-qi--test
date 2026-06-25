@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { Card } from "@/components/ui/card";
-import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown } from "lucide-react";
+import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, GitBranchPlus, ListChecks, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useImpactAnalyzer } from "../hooks/use-impact-analyzer";
@@ -16,6 +16,29 @@ import { cn } from "@/lib/utils";
 import type { AnalysisResult } from "../types";
 import type { SelectedConnectorInfo } from "@/components/knowledge";
 import { fetchKBProjects } from "../services/impact-analyzer.service";
+
+const TAB_CONFIG = {
+  impacted: {
+    label: "Impacted Tests",
+    description: "Priority-ranked existing tests mapped to the change graph.",
+    icon: ListChecks,
+  },
+  summary: {
+    label: "Summary",
+    description: "Coverage, urgency, and gap signals at a glance.",
+    icon: ChartColumnBig,
+  },
+  generate: {
+    label: "Generate Tests",
+    description: "New test ideas for coverage gaps and missing scenarios.",
+    icon: Sparkles,
+  },
+  tree: {
+    label: "Tree View",
+    description: "Existing and generated tests shown as a coverage map.",
+    icon: GitBranchPlus,
+  },
+} as const;
 
 export function ImpactAnalyzerWorkspace() {
   const { status, progress, result, error, analyze, cancel, reset } = useImpactAnalyzer();
@@ -219,25 +242,46 @@ export function ImpactAnalyzerWorkspace() {
 
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="impacted">
-              Impacted Tests
-              {displayResult.impacted_test_cases && (
-                <span className="ml-2 text-xs bg-primary/10 px-2 py-0.5 rounded">
-                  {displayResult.impacted_test_cases.length}
-                </span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="summary">Summary</TabsTrigger>
-            <TabsTrigger value="generate">Generate Tests</TabsTrigger>
-            <TabsTrigger value="tree">Tree View</TabsTrigger>
+          <TabsList className="grid h-auto w-full grid-cols-1 gap-2 rounded-2xl bg-muted/60 p-2 lg:grid-cols-4">
+            {(Object.entries(TAB_CONFIG) as Array<[keyof typeof TAB_CONFIG, (typeof TAB_CONFIG)[keyof typeof TAB_CONFIG]]>).map(([key, tab]) => {
+              const Icon = tab.icon;
+              const count = key === "impacted"
+                ? displayResult.impacted_test_cases?.length
+                : key === "generate"
+                  ? displayResult.generated_test_cases?.length
+                  : undefined;
+
+              return (
+                <TabsTrigger
+                  key={key}
+                  value={key}
+                  className="h-auto min-h-20 flex-col items-start justify-start gap-2 rounded-xl border border-transparent px-4 py-3 text-left data-[state=active]:border-primary/20"
+                >
+                  <div className="flex w-full items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Icon className="h-4 w-4" />
+                      <span className="font-semibold">{tab.label}</span>
+                    </div>
+                    {typeof count === "number" && (
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                        {count}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs text-muted-foreground">{tab.description}</span>
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
 
           {/* Tab 1: Impacted Test Cases */}
           <TabsContent value="impacted" className="space-y-4 mt-6">
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-semibold">Test Cases Impacted by Change</h2>
+              <div className="flex flex-col gap-3 rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h2 className="text-xl font-semibold">Test Cases Impacted by Change</h2>
+                  <p className="text-sm text-muted-foreground">Priority-ranked existing tests, with low-confidence exclusions called out separately.</p>
+                </div>
                 <Button size="sm" variant="outline" onClick={() => window.print()}>
                   Print / Export
                 </Button>
@@ -255,9 +299,12 @@ export function ImpactAnalyzerWorkspace() {
           {/* Tab 2: Summary & Statistics */}
           <TabsContent value="summary" className="space-y-4 mt-6">
             <div className="space-y-4">
-              <h2 className="text-xl font-semibold">Analysis Summary & Statistics</h2>
+              <div className="rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5">
+                <h2 className="text-xl font-semibold">Analysis Summary & Statistics</h2>
+                <p className="text-sm text-muted-foreground">Use this view to understand urgency, coverage confidence, and regression gaps.</p>
+              </div>
               {displayResult.summary_stats ? (
-                <SummaryPanel stats={displayResult.summary_stats} />
+                <SummaryPanel stats={displayResult.summary_stats} testCases={displayResult.impacted_test_cases || []} />
               ) : (
                 <Card className="p-6 text-center text-muted-foreground">
                   No summary data available.
@@ -269,7 +316,10 @@ export function ImpactAnalyzerWorkspace() {
           {/* Tab 3: Generate New Test Cases */}
           <TabsContent value="generate" className="space-y-4 mt-6">
             <div className="space-y-4">
-              <h2 className="text-xl font-semibold">Generated Test Cases for Coverage Gaps</h2>
+              <div className="rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5">
+                <h2 className="text-xl font-semibold">Generated Test Cases for Coverage Gaps</h2>
+                <p className="text-sm text-muted-foreground">Suggested additions to close coverage gaps surfaced by the impact analysis.</p>
+              </div>
               {displayResult.generated_test_cases ? (
                 <GenerateTestCasesPanel generatedTestCases={displayResult.generated_test_cases} />
               ) : (
@@ -283,7 +333,10 @@ export function ImpactAnalyzerWorkspace() {
           {/* Tab 4: Test Case Tree View */}
           <TabsContent value="tree" className="space-y-4 mt-6">
             <div className="space-y-4">
-              <h2 className="text-xl font-semibold">Test Case Coverage Map</h2>
+              <div className="rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5">
+                <h2 className="text-xl font-semibold">Test Case Coverage Map</h2>
+                <p className="text-sm text-muted-foreground">A visual split between existing impacted tests and newly proposed gap-coverage tests.</p>
+              </div>
               {displayResult.impacted_test_cases || displayResult.generated_test_cases ? (
                 <TestCaseTreePanel
                   existingTestCases={displayResult.impacted_test_cases || []}

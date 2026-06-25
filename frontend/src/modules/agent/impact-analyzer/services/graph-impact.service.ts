@@ -19,7 +19,7 @@ const PRIORITY_ORDER: Record<ImpactPriority, number> = {
   Mandatory: 0,
   High: 1,
   Medium: 2,
-  Exclusions: 3,
+  Low: 3,
 };
 const IMPACT_ORDER: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
 
@@ -101,6 +101,9 @@ type GraphImpactCandidate = {
   impactLevel: ImpactedTestCase["impact_level"];
   priority: ImpactedTestCase["priority"];
   priorityScore: number;
+  priorityFactors: string[];
+  excludedFromPrimaryRegression: boolean;
+  exclusionReason?: string;
   coverageType: string;
 };
 
@@ -113,6 +116,9 @@ type NodeMatch = {
 type PriorityComputation = {
   priority: ImpactPriority;
   score: number;
+  factors: string[];
+  excludedFromPrimaryRegression: boolean;
+  exclusionReason?: string;
 };
 
 type HiddenTestCaseMetadata = {
@@ -804,14 +810,31 @@ function computePriorityFromGraphSignals(params: {
     indirectPathPenalty;
 
   const score = Math.max(0, Math.min(1, Number(rawScore.toFixed(3))));
+  const factors = [
+    `+ Direct trace match (${Math.round(matchConfidence * 100)}%) between the change request and this test path.`,
+    `+ Relationship strength (${Math.round(relationshipStrength * 100)}%) across linked graph entities.`,
+    `+ Graph confidence (${Math.round(averageConfidence * 100)}%) for the traversed links.`,
+    `+ Coverage alignment from ${includesRule ? "business rules" : includesCapability ? "business capabilities" : includesUserStory ? "user stories" : "nearby graph context"}.`,
+    `+ Regression criticality signal from ${linkedDefectIds.length > 0 ? `${linkedDefectIds.length} linked defect(s)` : "the impacted flow classification"}.`,
+    `${directTracingBonus > 0 ? "+" : "-"} Path directness ${directTracingBonus > 0 ? "bonus" : "pressure"} based on ${hops} hop${hops === 1 ? "" : "s"}.`,
+    `- Longer or inferred paths reduce priority when certainty drops.`,
+  ];
+  const excludedFromPrimaryRegression = score < 0.32 || hops >= 4 || averageConfidence < 0.45;
+  const exclusionReason = excludedFromPrimaryRegression
+    ? hops >= 4
+      ? "Very indirect trace path; treat as an exclusion candidate unless new evidence appears."
+      : averageConfidence < 0.45
+        ? "Low-confidence graph trace; keep separate from the main regression run."
+        : "Weak linkage to the requested change; keep outside the primary regression set."
+    : undefined;
 
   // Thresholds are calibrated to the updated formula.
   // 0.80 is achievable for direct (hops=1) connections with user stories,
   // capabilities, or defects — which is exactly the Mandatory intent.
-  if (score >= 0.80) return { priority: "Mandatory", score };
-  if (score >= 0.65) return { priority: "High", score };
-  if (score >= 0.48) return { priority: "Medium", score };
-  return { priority: "Exclusions", score };
+  if (score >= 0.80) return { priority: "Mandatory", score, factors, excludedFromPrimaryRegression: false };
+  if (score >= 0.65) return { priority: "High", score, factors, excludedFromPrimaryRegression: false };
+  if (score >= 0.48) return { priority: "Medium", score, factors, excludedFromPrimaryRegression: false };
+  return { priority: "Low", score, factors, excludedFromPrimaryRegression, exclusionReason };
 }
 
 function normalizePriorityLabel(priority: string | null | undefined): ImpactPriority {
@@ -819,7 +842,7 @@ function normalizePriorityLabel(priority: string | null | undefined): ImpactPrio
   if (normalized === "mandatory" || normalized === "p0") return "Mandatory";
   if (normalized === "high" || normalized === "p1") return "High";
   if (normalized === "medium" || normalized === "p2") return "Medium";
-  return "Exclusions";
+  return "Low";
 }
 
 function normalizeGeneratedTestPriorities(testCases: GeneratedTestCase[] | undefined): GeneratedTestCase[] | undefined {
@@ -889,6 +912,9 @@ function toImpactedTestCase(candidate: GraphImpactCandidate): ImpactedTestCase {
     source_project_id: candidate.sourceProjectId,
     impact_score: Math.max(0.35, Number((candidate.relationshipStrength - candidate.hops * 0.06).toFixed(2))),
     priority_score: candidate.priorityScore,
+    priority_factors: candidate.priorityFactors,
+    excluded_from_primary_regression: candidate.excludedFromPrimaryRegression,
+    exclusion_reason: candidate.exclusionReason,
   };
 }
 
@@ -955,7 +981,7 @@ function generateSummaryStats(
   const mandatoryCount = impactedTestCases.filter((testCase) => testCase.priority === "Mandatory").length;
   const highPriorityCount = impactedTestCases.filter((testCase) => testCase.priority === "High").length;
   const mediumPriorityCount = impactedTestCases.filter((testCase) => testCase.priority === "Medium").length;
-  const exclusionsCount = impactedTestCases.filter((testCase) => testCase.priority === "Exclusions").length;
+  const lowPriorityCount = impactedTestCases.filter((testCase) => testCase.priority === "Low").length;
   const urgentCount = mandatoryCount + highPriorityCount;
   const coverageTypes = new Set(impactedTestCases.map((testCase) => testCase.coverage_type.toLowerCase()));
   const derivedCoverageGaps: CoverageGap[] = [];
@@ -999,7 +1025,7 @@ function generateSummaryStats(
     total_impacted_test_cases: impactedTestCases.length,
     high_impact_count: urgentCount,
     medium_impact_count: mediumPriorityCount,
-    low_impact_count: exclusionsCount,
+    low_impact_count: lowPriorityCount,
     coverage_percentage: impactedTestCases.length > 0 ? Math.min(100, 55 + impactedTestCases.length * 3) : 0,
     coverage_gaps: coverageGaps,
     optimization_opportunities: (baseSummaryStats?.optimization_opportunities?.length ?? 0) > 0
@@ -1078,6 +1104,9 @@ async function computeGraphCandidatesForProject(
         impactLevel: normalizedImpactLevel,
         priority: priorityComputation.priority,
         priorityScore: priorityComputation.score,
+        priorityFactors: priorityComputation.factors,
+        excludedFromPrimaryRegression: priorityComputation.excludedFromPrimaryRegression,
+        exclusionReason: priorityComputation.exclusionReason,
         coverageType,
       };
 

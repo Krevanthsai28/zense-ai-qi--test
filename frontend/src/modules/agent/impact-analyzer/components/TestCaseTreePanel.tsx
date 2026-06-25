@@ -136,9 +136,9 @@ export function TestCaseTreePanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-2 p-3 bg-slate-50 dark:bg-slate-900/30 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300">
+      <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-gradient-to-r from-primary/5 via-background to-cyan-500/5 p-4 text-foreground">
         <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0" />
-        <p className="text-sm">
+        <p className="text-sm text-muted-foreground">
           <span className="font-semibold">Green nodes:</span> Existing test cases affected by the change.{" "}
           <span className="font-semibold">Blue nodes:</span> Newly generated test cases to cover gaps.
         </p>
@@ -146,7 +146,7 @@ export function TestCaseTreePanel({
 
       <div className="space-y-3">
         {/* Existing Test Cases Group */}
-        <Card>
+        <Card className="shadow-sm">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <div className="space-y-1 flex-1">
@@ -172,7 +172,7 @@ export function TestCaseTreePanel({
         </Card>
 
         {/* Generated Test Cases Group */}
-        <Card>
+        <Card className="shadow-sm">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <div className="space-y-1 flex-1">

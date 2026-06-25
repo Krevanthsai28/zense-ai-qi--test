@@ -1,7 +1,7 @@
 // ─── Core Types ──────────────────────────────────────────────────────────
 
 export type AnalysisStatus = "idle" | "running" | "complete" | "error" | "cancelled";
-export type ImpactPriority = "Mandatory" | "High" | "Medium" | "Exclusions";
+export type ImpactPriority = "Mandatory" | "High" | "Medium" | "Low";
 
 // ─── Request/Response Types ──────────────────────────────────────────────────
 
@@ -63,6 +63,9 @@ export interface ImpactedTestCase {
   source_project_id?: string;
   impact_score?: number;
   priority_score?: number;
+  priority_factors?: string[];
+  excluded_from_primary_regression?: boolean;
+  exclusion_reason?: string;
 }
 
 export interface ImpactedTestCaseWithExpanded extends ImpactedTestCase {

@@ -16,7 +16,7 @@ const priorityColors: Record<string, string> = {
   Mandatory: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400",
   High: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400",
   Medium: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400",
-  Exclusions: "bg-slate-100 text-slate-800 dark:bg-slate-900/30 dark:text-slate-300",
+  Low: "bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300",
 };
 
 function displayTitleWithoutDuplicatedId(title: string, testCaseId: string): string {
@@ -57,9 +57,9 @@ export function GenerateTestCasesPanel({ generatedTestCases }: GenerateTestCases
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-blue-700">
+      <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-4 text-foreground">
         <Lightbulb className="w-5 h-5 mt-0.5 flex-shrink-0" />
-        <p className="text-sm">
+        <p className="text-sm text-muted-foreground">
           These test cases are generated based on coverage gaps identified in the impact analysis. They complement
           DeepSpeci-derived requirements and can be further refined with CaseGeni.
         </p>
@@ -85,7 +85,7 @@ export function GenerateTestCasesPanel({ generatedTestCases }: GenerateTestCases
       ) : (
         <div className="space-y-3">
           {generatedTestCases.map((testCase) => (
-            <Card key={testCase.test_case_id} className="overflow-hidden">
+            <Card key={testCase.test_case_id} className="overflow-hidden border-border/80 shadow-sm">
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">

@@ -2,7 +2,7 @@
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, ShieldAlert, Sparkles, GitBranch, CircleOff } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { ImpactedTestCase } from "../types";
@@ -11,15 +11,45 @@ interface ImpactedTestCasesPanelProps {
   testCases: ImpactedTestCase[];
 }
 
-const priorityTitleColors: Record<string, string> = {
-  Mandatory: "text-red-700 dark:text-red-400",
-  High: "text-orange-700 dark:text-orange-400",
-  Medium: "text-amber-700 dark:text-amber-400",
-  Exclusions: "text-slate-700 dark:text-slate-300",
+const priorityStyles: Record<string, { title: string; badge: string; border: string; panel: string; icon: string }> = {
+  Mandatory: {
+    title: "text-rose-700 dark:text-rose-300",
+    badge: "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300",
+    border: "border-l-4 border-l-rose-500",
+    panel: "bg-gradient-to-r from-rose-50/90 via-background to-rose-100/40 dark:from-rose-950/20 dark:via-background dark:to-rose-900/10",
+    icon: "text-rose-500",
+  },
+  High: {
+    title: "text-orange-700 dark:text-orange-300",
+    badge: "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-300",
+    border: "border-l-4 border-l-orange-500",
+    panel: "bg-gradient-to-r from-orange-50/90 via-background to-orange-100/40 dark:from-orange-950/20 dark:via-background dark:to-orange-900/10",
+    icon: "text-orange-500",
+  },
+  Medium: {
+    title: "text-amber-700 dark:text-amber-300",
+    badge: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300",
+    border: "border-l-4 border-l-amber-500",
+    panel: "bg-gradient-to-r from-amber-50/90 via-background to-amber-100/40 dark:from-amber-950/20 dark:via-background dark:to-amber-900/10",
+    icon: "text-amber-500",
+  },
+  Low: {
+    title: "text-sky-700 dark:text-sky-300",
+    badge: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-300",
+    border: "border-l-4 border-l-sky-500",
+    panel: "bg-gradient-to-r from-sky-50/90 via-background to-sky-100/40 dark:from-sky-950/20 dark:via-background dark:to-sky-900/10",
+    icon: "text-sky-500",
+  },
 };
 
-const priorityOrder: Record<string, number> = { Mandatory: 0, High: 1, Medium: 2, Exclusions: 3 };
+const priorityOrder: Record<string, number> = { Mandatory: 0, High: 1, Medium: 2, Low: 3 };
 const impactOrder: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
+const priorityLogicFactors = [
+  { icon: GitBranch, label: "(1) + direct trace strength", detail: "shorter graph paths and stronger linked relationships move tests upward." },
+  { icon: Sparkles, label: "(2) + confidence and business coverage", detail: "acceptance criteria, rules, capabilities, and clean graph confidence raise priority." },
+  { icon: ShieldAlert, label: "(3) + defect and regression criticality", detail: "known defects and critical flows increase urgency." },
+  { icon: CircleOff, label: "(4) - indirect or low-confidence paths", detail: "long, inferred, or weak links push items into Low and exclusion candidates." },
+];
 
 function normalizeImpactLevel(value: string): "High" | "Medium" | "Low" {
   const normalized = value.trim().toLowerCase();
@@ -87,15 +117,15 @@ function resolveTestCaseDescription(testCase: ImpactedTestCase): string | null {
 
 function getPriorityRationale(priority: string): string {
   if (priority === "Mandatory") {
-    return "Direct regression guards with strongest graph confidence and shortest trace distance to the requested change.";
+    return "Run first. These are the most direct regression guards for the requested change.";
   }
   if (priority === "High") {
-    return "Strongly connected tests that should run immediately after Mandatory to reduce change risk early.";
+    return "Run next. These keep strong graph evidence but are slightly less direct than Mandatory.";
   }
   if (priority === "Medium") {
-    return "Related tests with moderate linkage to changed behaviors and recommended for broader regression.";
+    return "Run for broader confidence. These are related and still materially connected to the change.";
   }
-  return "Weak or indirect links to current scope; defer unless new risk signals appear.";
+  return "Defer unless you need wider regression confidence. This band may include exclusion candidates.";
 }
 
 function formatRelationship(value: string): string {
@@ -137,7 +167,7 @@ function renderLinkedList(title: string, values: string[] | undefined, variant: 
 export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProps) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [expandedPriorities, setExpandedPriorities] = useState<Set<string>>(
-    new Set(["Mandatory", "High", "Medium", "Exclusions"]),
+    new Set(["Mandatory", "High", "Medium", "Low"]),
   );
 
   const toggleExpand = (id: string) => {
@@ -183,28 +213,56 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
 
   const orderedPriorities = Object.keys(groupedByPriority)
     .sort((left, right) => (priorityOrder[left] ?? 999) - (priorityOrder[right] ?? 999));
+  const exclusionCandidates = sortedTestCases.filter((testCase) => testCase.excluded_from_primary_regression);
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Priority logic: Mandatory → High → Medium → Exclusions, ordered by trace strength and change proximity.
-        </p>
-        <Badge variant="outline" className="font-mono">
-          {sortedTestCases.length} total
-        </Badge>
+      <div className="rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-4 sm:p-5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="space-y-3">
+            <div>
+              <p className="text-sm font-semibold text-foreground">Priority logic</p>
+              <p className="text-sm text-muted-foreground">
+                Mandatory → High → Medium → Low. Exclusions are called out separately for unrelated or weakly-linked cases.
+              </p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {priorityLogicFactors.map(({ icon: Icon, label, detail }) => (
+                <div key={label} className="rounded-xl border bg-background/80 p-3">
+                  <div className="flex items-start gap-2">
+                    <Icon className="mt-0.5 h-4 w-4 text-primary" />
+                    <div>
+                      <p className="text-sm font-medium text-foreground">{label}</p>
+                      <p className="text-xs text-muted-foreground">{detail}</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 self-start">
+            <Badge variant="outline" className="font-mono">
+              {sortedTestCases.length} total
+            </Badge>
+            <Badge variant="outline" className="font-mono">
+              {exclusionCandidates.length} exclusions
+            </Badge>
+          </div>
+        </div>
       </div>
 
       <div className="space-y-3">
         {orderedPriorities.map((priority) => {
           const tests = groupedByPriority[priority] ?? [];
           const priorityExpanded = expandedPriorities.has(priority);
+          const styles = priorityStyles[priority] ?? priorityStyles.Low;
 
           return (
-            <Card key={priority} className="overflow-hidden">
+            <Card key={priority} className={cn("overflow-hidden", styles.border)}>
               <button
                 onClick={() => togglePriorityExpand(priority)}
-                className="w-full text-left hover:bg-muted/50 transition-colors"
+                className={cn("w-full text-left transition-colors hover:bg-muted/40", styles.panel)}
               >
                 <div className="p-4 flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
@@ -216,8 +274,10 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className={cn("text-lg font-bold", priorityTitleColors[priority])}>{priority}</span>
-                        <span className="font-medium text-foreground">Test Cases</span>
+                        <span className={cn("text-lg font-bold leading-none", styles.title)}>{priority}</span>
+                        <Badge variant="outline" className={cn("font-medium", styles.badge)}>
+                          Test Cases
+                        </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {getPriorityRationale(priority)}
@@ -230,14 +290,14 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
               </button>
 
               {priorityExpanded && (
-                <CardContent className="pt-0 pb-4 px-3 bg-muted/10 border-t space-y-2">
+                <CardContent className="space-y-2 border-t bg-muted/10 px-3 pb-4 pt-3">
                   {tests.map((testCase) => {
                     const title = resolveTestCaseTitle(testCase);
                     const summary = resolveTestCaseSummary(testCase);
                     const description = resolveTestCaseDescription(testCase);
 
                     return (
-                      <Card key={testCase.test_case_id} className="overflow-hidden">
+                      <Card key={testCase.test_case_id} className="overflow-hidden border-border/80 bg-background/90 shadow-sm">
                         <button
                           onClick={() => toggleExpand(testCase.test_case_id)}
                           className="w-full text-left hover:bg-muted/50 transition-colors"
@@ -266,9 +326,14 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
                                     </p>
                                   )}
                                 </div>
-                                {typeof testCase.priority_score === "number" && (
-                                  <Badge variant="outline" className="text-xs font-mono shrink-0">Score {testCase.priority_score.toFixed(2)}</Badge>
-                                )}
+                                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                                  <Badge variant="outline" className={cn("text-xs font-medium", styles.badge)}>
+                                    {testCase.impact_level} impact
+                                  </Badge>
+                                  {typeof testCase.priority_score === "number" && (
+                                    <Badge variant="outline" className="text-xs font-mono shrink-0">Score {testCase.priority_score.toFixed(2)}</Badge>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           </div>
@@ -277,6 +342,30 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
                         {expandedIds.has(testCase.test_case_id) && (
                           <CardContent className="pt-0 pb-4 px-4 bg-muted/20 border-t">
                             <div className="space-y-3 text-sm">
+                              <div className={cn("rounded-xl border p-3", styles.badge)}>
+                                <h4 className="mb-1 font-semibold">Why this priority</h4>
+                                <p className="text-sm text-foreground/90">{testCase.impact_reason}</p>
+                                {testCase.excluded_from_primary_regression && testCase.exclusion_reason && (
+                                  <p className="mt-2 text-xs text-foreground/80">
+                                    Exclusion note: {testCase.exclusion_reason}
+                                  </p>
+                                )}
+                              </div>
+
+                              {testCase.priority_factors && testCase.priority_factors.length > 0 && (
+                                <div>
+                                  <h4 className="font-semibold text-muted-foreground mb-1">Priority Factors</h4>
+                                  <ul className="space-y-1 text-foreground/90">
+                                    {testCase.priority_factors.map((factor) => (
+                                      <li key={factor} className="flex gap-2">
+                                        <span className="text-muted-foreground">•</span>
+                                        <span>{factor}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+
                               {testCase.test_case_scenario && (
                                 <div>
                                   <h4 className="font-semibold text-muted-foreground mb-1">Scenario</h4>
@@ -342,6 +431,27 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
           );
         })}
       </div>
+
+      {exclusionCandidates.length > 0 && (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-950/20 dark:text-slate-300">
+          <p className="font-semibold text-sm text-slate-800 dark:text-slate-200">Exclusions / unrelated candidates</p>
+          <p className="mt-1">
+            These tests stay outside the main regression pack because their trace path is weak, indirect, or low-confidence.
+          </p>
+          <div className="mt-2 space-y-1">
+            {exclusionCandidates.map((testCase) => (
+              <div key={`exclusion-${testCase.test_case_id}`}>
+                <span className="font-mono">{testCase.test_case_id}</span>
+                <span className="mx-2">—</span>
+                <span>{resolveTestCaseTitle(testCase)}</span>
+                {testCase.exclusion_reason && (
+                  <span className="text-slate-500 dark:text-slate-400"> ({testCase.exclusion_reason})</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

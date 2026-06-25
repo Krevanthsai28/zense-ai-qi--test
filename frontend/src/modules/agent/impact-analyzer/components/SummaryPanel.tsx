@@ -8,14 +8,16 @@ import {
   TrendingUp,
   AlertCircle,
   Target,
+  Layers3,
 } from "lucide-react";
-import type { SummaryStats } from "../types";
+import type { ImpactedTestCase, SummaryStats } from "../types";
 
 interface SummaryPanelProps {
   stats: SummaryStats;
+  testCases?: ImpactedTestCase[];
 }
 
-export function SummaryPanel({ stats }: SummaryPanelProps) {
+export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
   const impactPercentage = stats.high_impact_count
     ? (stats.high_impact_count / stats.total_impacted_test_cases) * 100
     : 0;
@@ -26,9 +28,29 @@ export function SummaryPanel({ stats }: SummaryPanelProps) {
     0,
     stats.total_impacted_test_cases - stats.high_impact_count - stats.medium_impact_count,
   );
+  const mandatoryCount = testCases.filter((testCase) => testCase.priority === "Mandatory").length;
+  const highCount = testCases.filter((testCase) => testCase.priority === "High").length;
+  const lowCount = testCases.filter((testCase) => testCase.priority === "Low").length || exclusionsEstimate;
 
   return (
     <div className="space-y-6">
+      <Card className="border-primary/10 bg-gradient-to-r from-primary/5 via-background to-violet-500/5">
+        <CardContent className="flex flex-col gap-3 p-5 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="text-sm font-semibold text-foreground">Priority snapshot</p>
+            <p className="text-sm text-muted-foreground">
+              Summary uses the same Mandatory → High → Medium → Low model shown in the impacted-tests tab.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Badge variant="outline" className="border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">Mandatory {mandatoryCount}</Badge>
+            <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-300">High {highCount}</Badge>
+            <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">Medium {stats.medium_impact_count}</Badge>
+            <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-300">Low {lowCount}</Badge>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Key Metrics */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
@@ -67,19 +89,34 @@ export function SummaryPanel({ stats }: SummaryPanelProps) {
           </CardContent>
         </Card>
 
-        <Card className="border-green-200/50 bg-green-50/30 dark:bg-green-900/10">
+        <Card className="border-sky-200/50 bg-sky-50/30 dark:bg-sky-900/10">
           <CardContent className="pt-6">
             <div className="text-center space-y-2">
               <div className="flex justify-center mb-1">
-                <CheckCircle2 className="w-5 h-5 text-green-600" />
+                <Layers3 className="w-5 h-5 text-sky-600" />
               </div>
-              <p className="text-sm font-medium text-muted-foreground">Coverage</p>
-              <p className="text-3xl font-bold text-green-600">{stats.coverage_percentage.toFixed(1)}%</p>
-              <p className="text-xs text-muted-foreground">estimated</p>
+              <p className="text-sm font-medium text-muted-foreground">Low / Deferred</p>
+              <p className="text-3xl font-bold text-sky-600">{lowCount}</p>
+              <p className="text-xs text-muted-foreground">run later / review separately</p>
             </div>
           </CardContent>
         </Card>
       </div>
+
+      <Card className="border-green-200/50 bg-green-50/30 dark:bg-green-900/10">
+        <CardContent className="pt-6">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-muted-foreground">Coverage Confidence</p>
+              <p className="text-3xl font-bold text-green-600">{stats.coverage_percentage.toFixed(1)}%</p>
+            </div>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <CheckCircle2 className="h-5 w-5 text-green-600" />
+              estimated based on impacted tests and identified gaps
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -100,7 +137,7 @@ export function SummaryPanel({ stats }: SummaryPanelProps) {
               <span className="font-semibold"> {stats.coverage_gaps.length}</span> identified gap(s) to close using generated tests.
             </p>
             <p>
-              Deferred scope currently includes <span className="font-semibold">{exclusionsEstimate}</span> exclusion test(s),
+              Deferred scope currently includes <span className="font-semibold">{lowCount}</span> low-priority or exclusion candidate test(s),
               which can be scheduled after critical regression confidence is established.
             </p>
           </div>

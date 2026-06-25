@@ -96,8 +96,8 @@ export const SAMPLE_ANALYSIS_RESULT: AnalysisResult = {
   ],
   summary_stats: {
     total_impacted_test_cases: 5,
-    high_impact_count: 3,
-    medium_impact_count: 2,
+    high_impact_count: 5,
+    medium_impact_count: 0,
     low_impact_count: 0,
     coverage_percentage: 82.5,
     coverage_gaps: [
