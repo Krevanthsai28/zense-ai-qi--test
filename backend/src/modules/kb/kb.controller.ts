@@ -8,6 +8,7 @@ interface GenerateSampleStoriesBody {
   projectName: string;
   sectorLabel: string;
   jiraProjectKey: string;
+  storyTypes?: string[];
 }
 
 export const kbController = {
@@ -52,6 +53,7 @@ export const kbController = {
         projectName: body.projectName,
         sectorLabel: body.sectorLabel ?? body.projectName,
         jiraProjectKey: body.jiraProjectKey,
+        storyTypes: body.storyTypes,
       });
       res.json({ success: true, data: { stories } });
     } catch (err) {
@@ -73,7 +75,7 @@ export const kbController = {
       const result = await kbService.enrichWithWebContext(req.user!.tenantId, {
         kbProjectId,
         projectName,
-        appDescription,
+        ...(appDescription ? { appDescription } : {}),
         sectorLabel: sectorLabel ?? "General",
       });
       res.json({ success: true, data: result });

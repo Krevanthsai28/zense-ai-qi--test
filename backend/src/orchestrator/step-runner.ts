@@ -8,7 +8,7 @@ import {
   forwardMultipartUpstream,
   type UpstreamFile,
 } from "../integrations/ai/upstream-multipart.client.js";
-import { mergeLLMConfigIntoBody } from "../integrations/ai/llm-injection.js";
+import { mergeLLMConfigIntoBody, buildEmbeddingIntegration } from "../integrations/ai/llm-injection.js";
 import {
   agentNeedsSources,
   resolveAndMergeSourceCreds,
@@ -63,6 +63,27 @@ export const stepRunner = {
         ? (args.input as Record<string, unknown>)
         : { input: args.input };
     let body = llm ? mergeLLMConfigIntoBody(baseBody, llm, evalLlm) : baseBody;
+    
+    // Inject embedding integration config if agent uses Knowledge Base
+    if (typeof body === "object" && body !== null && "kb_project_ids" in body) {
+      const embeddingIntegration = await buildEmbeddingIntegration(args.ctx.tenantId);
+      if (embeddingIntegration) {
+        logger.info(`[${args.agentCode}] Injecting embedding integration: provider=${embeddingIntegration.embedding_provider}`);
+        body = { ...body, embedding_integration: embeddingIntegration };
+        logger.info(`[${args.agentCode}] Body now contains embedding_integration: ${typeof body.embedding_integration === "object" ? "✓" : "❌"}`);
+        logger.debug(`[${args.agentCode}] embedding_integration value: ${JSON.stringify(embeddingIntegration)}`);
+      } else {
+        logger.warn(`[${args.agentCode}] KB detected but embedding integration is null (LLM config missing?)`);
+      }
+    } else {
+      if (typeof body === "object" && body !== null) {
+        logger.debug(`[${args.agentCode}] No kb_project_ids in body, skipping embedding injection`);
+      }
+    }
+    
+    logger.info(`[${args.agentCode}] Final request body keys: ${Object.keys(body as Record<string, any>).join(", ")}`);
+    logger.debug(`[${args.agentCode}] Final embedding_integration in body: ${body && typeof body === "object" && "embedding_integration" in body ? JSON.stringify((body as any).embedding_integration) : "NOT PRESENT"}`);
+    
     if (agentNeedsSources(args.agentCode)) {
       body = await resolveAndMergeSourceCreds(args.agentCode, args.ctx.tenantId, body);
     }
@@ -150,6 +171,15 @@ export const stepRunner = {
     const llm = await llmIntegrationService.getDefaultConfigWithKey(args.ctx.tenantId);
     const startedAt = Date.now();
     let mergedFields = args.fields;
+    
+    // Inject embedding integration config if agent uses Knowledge Base
+    if ("kb_project_ids" in args.fields) {
+      const embeddingIntegration = await buildEmbeddingIntegration(args.ctx.tenantId);
+      if (embeddingIntegration) {
+        mergedFields = { ...mergedFields, embedding_integration: embeddingIntegration };
+      }
+    }
+    
     if (agentNeedsSources(args.agentCode)) {
       mergedFields = await resolveAndMergeSourceCreds(
         args.agentCode,

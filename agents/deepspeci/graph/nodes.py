@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import TypedDict, Optional
 import logging
 import time
 from agents.doc_classifier import classify_document, classify_and_detect_domain
@@ -259,7 +259,14 @@ class DeepSpecState(TypedDict):
     # caused kb_project_ids to silently revert to ['global'] in retrieve_context_node.
     kb_project_ids: list
     kb_enabled: bool
+    # Embedding integration config (from tenant, injected by backend)
+    # Required for Knowledge Base to use correct provider (Azure vs Google)
+    embedding_integration: Optional[dict]
     sector_hint: str
+    # Lite mode: skip quality gates, NLP preprocess, critique+refine, golden
+    # checklist and LLM judge. Used by Payments Rail / callers that only need
+    # user_stories[] to avoid ~45s of unnecessary analysis.
+    skip_quality_gates: bool
 
 
 # ── Core pipeline nodes ──────────────────────────────────────────
@@ -395,6 +402,11 @@ def retrieve_context_node(state: DeepSpecState):
     if isinstance(kb_project_ids, str):
         kb_project_ids = [kb_project_ids]
     
+    # Get embedding integration config if available
+    # (backend passes this so KB uses correct provider for vector search)
+    embedding_integration = state.get("embedding_integration", None)
+    print(f"[retrieve_context] embedding_integration from state: {'✓' if embedding_integration else '✗ MISSING'}", flush=True)
+    
     context_parts = []
     
     # ── Step 1: Query Knowledge Base for standards, templates, and guidelines ──
@@ -408,6 +420,7 @@ def retrieve_context_node(state: DeepSpecState):
                 doc_type=doc_type.lower() if doc_type else "brd",
                 project_ids=kb_project_ids,  # Pass array of project IDs
                 enabled=kb_enabled,
+                integration=embedding_integration,  # Pass embedding config for correct KB provider
             )
             if kb_context:
                 context_parts.append("=== KNOWLEDGE BASE CONTEXT ===\n" + kb_context)
@@ -1425,6 +1438,8 @@ def critique_and_refine_node(state: DeepSpecState):
     conflict_report = state.get("conflict_report", [])
     testability_report = state.get("testability_report", [])
     nlp = state.get("nlp_preprocess", {})
+    # KB context retrieved earlier in the pipeline — used on EVERY refinement attempt
+    rag_context = state.get("rag_context", "") or ""
     
     # Get refinement attempt info for progress display
     ref_config = get_refinement_config()
@@ -1439,6 +1454,10 @@ def critique_and_refine_node(state: DeepSpecState):
     else:
         print(f"-> [FIRST RUN] Using generated stories from original user input")
         print(f"   Input stories: {len(stories)} stories")
+    if rag_context:
+        print(f"   KB context available: {len(rag_context)} chars (attempt {current_attempt})")
+    else:
+        print(f"   KB context: not available (attempt {current_attempt})")
     
     print(f"-> Critiquing, Refining & Validating Stories (attempt {current_attempt}/{max_attempts})...")
     _emit_progress(f"Refining stories (attempt {current_attempt}/{max_attempts}) | Gate Compliance Threshold: {threshold}%", 85)
@@ -1724,14 +1743,15 @@ def critique_and_refine_node(state: DeepSpecState):
     # CHUNKED REFINEMENT: Process stories in chunks to avoid token truncation
     # ══════════════════════════════════════════════════════════════════════════
     
-    def _refine_story_chunk(chunk_stories: list, chunk_num: int = 1, total_chunks: int = 1) -> dict:
+    def _refine_story_chunk(chunk_stories: list, chunk_num: int = 1, total_chunks: int = 1, kb_context: str = "") -> dict:
         """Refine a chunk of stories and return the result dict."""
         chunk_count = len(chunk_stories)
         chunk_json = json.dumps(chunk_stories, indent=1)
         
         chunk_prompt = (
             f"You are an expert Agile Product Owner in the '{domain}' domain.\n\n"
-            f"TASK: Refine the {chunk_count} user stories below"
+            + (f"KNOWLEDGE BASE CONTEXT (use this to align stories with established standards and domain knowledge):\n{kb_context}\n\n" if kb_context else "")
+            + f"TASK: Refine the {chunk_count} user stories below"
             + (f" (chunk {chunk_num}/{total_chunks}).\n\n" if total_chunks > 1 else ".\n\n")
             + (f"{gate_scores_context}\n\n" if gate_scores_context else "")
             + "SCORING GOALS (improve failing gates WITHOUT degrading passing ones):\n"
@@ -1805,7 +1825,7 @@ def critique_and_refine_node(state: DeepSpecState):
         chunk_num = chunk_idx + 1
         print(f"   [CHUNK {chunk_num}/{total_chunks}] Refining {len(chunk)} stories...")
         
-        chunk_result = _refine_story_chunk(chunk, chunk_num, total_chunks)
+        chunk_result = _refine_story_chunk(chunk, chunk_num, total_chunks, kb_context=rag_context)
         
         if chunk_result:
             # Merge chunk results

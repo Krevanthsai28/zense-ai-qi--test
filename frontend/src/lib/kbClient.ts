@@ -80,6 +80,7 @@ export async function generateKBSampleStories(input: {
   projectName: string;
   sectorLabel: string;
   jiraProjectKey: string;
+  storyTypes?: string[];
 }): Promise<KBSampleStory[]> {
   const res = await apiPost<{ stories: KBSampleStory[] }>(
     "/kb/generate-sample-stories",

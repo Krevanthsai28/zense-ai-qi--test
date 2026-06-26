@@ -13,12 +13,40 @@ carries all fields required for:
   - Test case / test scenario generation
   - End-to-end scenario stitching
 
+## Chunking Strategy (Flow-Based, Not Slide-Based)
+
+**Problem:** Naive slide/heading-based splitting produces incomplete chunks where
+flow definition, business rules, state transitions, and test content are scattered
+across separate chunks.
+
+**Solution:** Intelligent flow-based merging that groups related sections together:
+  1. **Split** document into candidate sections using structural markers
+  2. **Classify** each section: flow_definition, business_rules, test_content, metadata, overview
+  3. **Merge** consecutive flow_definition sections if they share:
+     - Same flow category (mandate, payment, exception, etc.)
+     - Common actors or message types
+     - Or if sections are short (likely continuation)
+  4. **Attach** following business_rules/test_content sections to the last flow
+  5. **Emit** complete, self-contained chunks
+
+**Result:** Each chunk includes:
+  - Full flow definition
+  - Lifecycle stage
+  - Input/output messages (ISO/ACH)
+  - Actor interactions
+  - Business rules
+  - State transitions
+  - Exceptions
+  - Upstream and downstream dependencies
+  - Generated UAT stories, acceptance criteria, test scenarios
+
 Extraction strategy (pure heuristic — no LLM required):
   1. Split the raw text into candidate "flow sections" using known
      structural anchors (headings, numbered flows, phase markers).
-  2. For each candidate section, classify it into a flow category.
-  3. Extract all required fields from the section text.
-  4. Emit one PaymentFlowChunk per section.
+  2. Merge related sections using flow-based grouping logic.
+  3. For each merged section, classify it into a flow category.
+  4. Extract all required fields from the complete section text.
+  5. Emit one PaymentFlowChunk per merged section.
 
 When extraction_mode='llm-assisted', the caller (connectors.py) has
 already normalised the raw text through document_llm.normalize_document()
@@ -212,25 +240,65 @@ class PaymentFlowChunk:
     parent_document_title: str = ""
 
     def to_content(self) -> str:
-        """Build the text block stored as KnowledgeItem.content."""
+        """
+        Build the text block stored as KnowledgeItem.content.
+        
+        Contains ALL extracted fields from the document for complete RAG retrieval:
+        - Full flow definition
+        - Lifecycle stage
+        - Input/output messages (ISO/ACH)
+        - Actor interactions
+        - Business rules
+        - State transitions
+        - Exceptions
+        - Upstream and downstream dependencies
+        
+        Generated test content (UAT stories, AC, test scenarios) lives in
+        metadata only and is NOT included to avoid polluting embeddings.
+        """
         parts = [self.full_flow_text]
+        
+        # Lifecycle stage
+        if self.lifecycle_stage:
+            parts.append(f"\n## Lifecycle Stage\n{self.lifecycle_stage}")
+        
+        # Rail/Payment system
+        if self.rail:
+            parts.append(f"\n## Payment Rail\n{self.rail}")
+        
+        # Actors
+        if self.actors:
+            parts.append("\n## Actors\n" + "\n".join(f"- {a}" for a in self.actors))
+        
+        # Input/Output messages
+        if self.input_messages:
+            parts.append("\n## Input Messages\n" + "\n".join(f"- {m}" for m in self.input_messages))
+        if self.output_messages:
+            parts.append("\n## Output Messages\n" + "\n".join(f"- {m}" for m in self.output_messages))
+        
+        # Business rules
         if self.business_rules:
             parts.append("\n## Business Rules\n" + "\n".join(f"- {r}" for r in self.business_rules))
+        
+        # State transitions
         if self.state_transitions:
             parts.append("\n## State Transitions\n" + "\n".join(f"- {s}" for s in self.state_transitions))
+        
+        # Exceptions
         if self.exceptions:
             parts.append("\n## Exceptions\n" + "\n".join(f"- {e}" for e in self.exceptions))
-        if self.uat_story_seeds:
-            parts.append("\n## UAT User Stories\n" + "\n".join(f"- {u}" for u in self.uat_story_seeds))
-        if self.acceptance_criteria_seeds:
-            parts.append(
-                "\n## Acceptance Criteria\n"
-                + "\n".join(f"- {a}" for a in self.acceptance_criteria_seeds)
-            )
-        if self.test_scenario_seeds:
-            parts.append("\n## Test Scenarios\n" + "\n".join(f"- {t}" for t in self.test_scenario_seeds))
-        if self.negative_case_seeds:
-            parts.append("\n## Negative Test Cases\n" + "\n".join(f"- {n}" for n in self.negative_case_seeds))
+        
+        # Dependencies
+        if self.upstream_dependencies:
+            parts.append("\n## Upstream Dependencies\n" + "\n".join(f"- {d}" for d in self.upstream_dependencies))
+        if self.downstream_dependencies:
+            parts.append("\n## Downstream Dependencies\n" + "\n".join(f"- {d}" for d in self.downstream_dependencies))
+        
+        # NOTE: Generated seeds (UAT stories, AC, test scenarios, negative cases)
+        # are stored in metadata only via to_metadata(). They are NOT included
+        # in the searchable content to avoid polluting the vector embeddings
+        # with synthetic content. Agents can access them via metadata filters.
+        
         return "\n".join(parts)
 
     def to_metadata(self) -> Dict[str, Any]:
@@ -282,9 +350,13 @@ class PaymentsFlowExtractor:
         doc_id: str = "",
     ) -> List[PaymentFlowChunk]:
         sections = self._split_sections(text)
+        
+        # NEW: Merge related sections into complete flows before chunking
+        merged_sections = self._merge_flow_sections(sections)
+        
         chunks: List[PaymentFlowChunk] = []
 
-        for raw_section in sections:
+        for raw_section in merged_sections:
             section = raw_section.strip()
             if len(section) < 80:
                 continue  # skip trivially short sections
@@ -377,6 +449,140 @@ class PaymentsFlowExtractor:
                 merged.append(section.strip())
 
         return merged if merged else [text.strip()]
+
+    def _merge_flow_sections(self, sections: List[str]) -> List[str]:
+        """
+        Merge related sections into complete payment flows.
+        
+        Strategy:
+          1. Classify each section as: flow_definition, business_rules, test_content, or metadata
+          2. Group consecutive flow_definition sections with the same category
+          3. Attach following business_rules/test_content sections to the last flow
+          4. Return merged sections where each contains a complete flow
+        """
+        if not sections:
+            return []
+        
+        if len(sections) == 1:
+            return sections
+        
+        # Classify each section
+        classified = [(self._classify_section_type(s), s) for s in sections]
+        
+        merged: List[str] = []
+        current_flow: List[str] = []
+        current_category: Optional[str] = None
+        
+        for section_type, section in classified:
+            if section_type == "flow_definition":
+                # Detect if this is a new flow or continuation of current
+                section_category = self._classify_category(section)
+                section_actors = set([a.lower() for a in _ACTOR_RE.findall(section)])
+                section_msgs = set([m.upper() for m in _MSG_TYPES_RE.findall(section)])
+                
+                # Check if this should continue the current flow or start a new one
+                should_continue = False
+                if current_flow and current_category == section_category:
+                    # Same category - check for shared context
+                    last_section = current_flow[-1]
+                    last_actors = set([a.lower() for a in _ACTOR_RE.findall(last_section)])
+                    last_msgs = set([m.upper() for m in _MSG_TYPES_RE.findall(last_section)])
+                    
+                    # Continue if shares actors, messages, or is short (likely continuation)
+                    if (section_actors & last_actors) or (section_msgs & last_msgs) or len(section) < 500:
+                        should_continue = True
+                
+                if should_continue:
+                    current_flow.append(section)
+                else:
+                    # Start new flow - save current if exists
+                    if current_flow:
+                        merged.append("\n\n".join(current_flow))
+                    current_flow = [section]
+                    current_category = section_category
+                    
+            elif section_type in ("business_rules", "test_content", "metadata"):
+                # Append to current flow if one exists
+                if current_flow:
+                    current_flow.append(section)
+                else:
+                    # Orphaned appendix content - treat as standalone
+                    merged.append(section)
+            else:
+                # overview or other - treat as standalone
+                if current_flow:
+                    merged.append("\n\n".join(current_flow))
+                    current_flow = []
+                    current_category = None
+                merged.append(section)
+        
+        # Don't forget the last flow
+        if current_flow:
+            merged.append("\n\n".join(current_flow))
+        
+        return merged if merged else sections
+
+    def _classify_section_type(self, section: str) -> str:
+        """
+        Classify a section as one of:
+          - flow_definition: describes a specific payment flow/process
+          - business_rules: contains rules, constraints, requirements
+          - test_content: contains test scenarios, acceptance criteria, UAT stories
+          - metadata: message formats, standards lists, navigation
+          - overview: introductory/summary content
+        """
+        section_lower = section.lower()
+        
+        # Check for test content first (most specific)
+        test_markers = [
+            "acceptance criteria", "test scenario", "test case", "uat", "user stories",
+            "tc-", "negative test", "boundary", "happy path",
+        ]
+        if any(marker in section_lower for marker in test_markers):
+            return "test_content"
+        
+        # Check for business rules section
+        rules_markers = [
+            "business rules", "general rules", "rules:", "requirements:",
+            "constraints:", "policies:",
+        ]
+        if any(marker in section_lower for marker in rules_markers):
+            return "business_rules"
+        
+        # Check for state transitions section
+        if "state transition" in section_lower or "lifecycle stage" in section_lower:
+            return "business_rules"
+        
+        # Check for metadata/reference sections
+        metadata_markers = [
+            "message format", "iso20022 format", "swift standard", 
+            "clearing", "content:", "notes:", "slide"
+        ]
+        # Only classify as metadata if it's mostly just lists without action language
+        if any(marker in section_lower for marker in metadata_markers):
+            # But not if it has substantial flow language
+            if not any(word in section_lower for word in ["flow", "process", "step", "lifecycle", "stage"]):
+                if len(section.strip()) < 300:  # Short reference section
+                    return "metadata"
+        
+        # Check for overview/intro sections
+        overview_markers = ["overview", "introduction", "about ", "what is"]
+        if any(marker in section_lower for marker in overview_markers):
+            # Unless it also has flow details
+            if not any(word in section_lower for word in ["state", "transition", "message", "actor"]):
+                return "overview"
+        
+        # Default: assume it's a flow definition if it has any flow language
+        flow_indicators = [
+            "flow", "process", "lifecycle", "stage", "step", "phase",
+            "authentication", "authoris", "clearing", "settlement",
+            "mandate", "payment", "transaction", "collection"
+        ]
+        if any(indicator in section_lower for indicator in flow_indicators):
+            return "flow_definition"
+        
+        # Final fallback
+        return "overview"
 
     def _build_chunk(
         self,

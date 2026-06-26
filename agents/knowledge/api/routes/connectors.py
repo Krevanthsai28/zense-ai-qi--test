@@ -4,6 +4,8 @@ ZenseAI.QI Knowledge Service - Connector API Routes
 API endpoints for managing data source connectors.
 """
 
+import hashlib
+import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -12,8 +14,6 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-
-import hashlib
 
 from db import (
     get_db,
@@ -43,6 +43,7 @@ from connectors import (
 
 
 router = APIRouter(prefix="/connectors", tags=["Connectors"])
+logger = logging.getLogger("knowledge.connectors")
 
 
 def _to_ui_sync_status(raw: Optional[str]) -> Optional[str]:
@@ -237,6 +238,7 @@ class CrawlRequest(BaseModel):
     urls: List[str] = Field(min_length=1)
     max_depth: int = Field(default=1, ge=0, le=5)
     max_pages: int = Field(default=10, ge=1, le=100)
+    integration: Optional[Dict[str, Any]] = Field(default=None, description="Embedding integration config (injected by backend)")
 
 
 class CrawlResponse(BaseModel):
@@ -708,6 +710,9 @@ async def upload_file(
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
     """Upload a file to the knowledge base."""
+    print(f"[KB Upload] ===== FILE UPLOAD STARTED =====", flush=True)
+    print(f"[KB Upload] Project: {project_id}, File: {file.filename}", flush=True)
+    
     # Get project
     project = await db.execute(
         select(Project).where(Project.external_id == project_id)
@@ -729,7 +734,12 @@ async def upload_file(
     handler = FileUploadHandler(config)
 
     # Apply per-request embedding config from the frontend's Integrations page
+    print(f"[KB Upload] Received embedding_provider: {embedding_provider}", flush=True)
+    print(f"[KB Upload] Azure endpoint: {azure_endpoint}, model: {azure_model}", flush=True)
+    print(f"[KB Upload] Google model: {google_model}", flush=True)
+    
     if embedding_provider:
+        print(f"[KB Upload] Setting embedding config: provider={embedding_provider}", flush=True)
         set_embedding_config(
             provider=embedding_provider,
             google_api_key=google_api_key,
@@ -740,6 +750,8 @@ async def upload_file(
             ollama_host=ollama_host,
             ollama_model=ollama_model,
         )
+    else:
+        print("[KB Upload] WARNING: No embedding_provider received - will use default from .env", flush=True)
 
     try:
         await handler.connect()
@@ -886,7 +898,10 @@ async def upload_file(
         # Phase 2: Batch embed all chunks at once
         if chunks_to_embed:
             texts_to_embed = [chunk_content for (_, chunk_content, _) in chunks_to_embed]
+            print(f"[KB Upload] About to embed {len(texts_to_embed)} chunks using embedding service", flush=True)
+            print(f"[KB Upload] Embedding service provider: {embedding_service.provider_name}", flush=True)
             embeddings = await embedding_service.embed_texts(texts_to_embed)
+            print(f"[KB Upload] Successfully generated {len(embeddings)} embeddings", flush=True)
 
             # Phase 3: Store items with their embeddings
             for embed_idx, (i, chunk_content, chunk_hash) in enumerate(chunks_to_embed):
@@ -975,6 +990,17 @@ async def crawl_url(
             detail=f"Project '{project_id}' not found"
         )
 
+    # Apply embedding override if provided by backend
+    if hasattr(request, 'integration') and request.integration:
+        set_embedding_config(
+            provider=request.integration.get('embedding_provider') if isinstance(request.integration, dict) else getattr(request.integration, 'embedding_provider', None),
+            azure_endpoint=request.integration.get('azure_endpoint') if isinstance(request.integration, dict) else getattr(request.integration, 'azure_endpoint', None),
+            azure_api_key=request.integration.get('azure_api_key') if isinstance(request.integration, dict) else getattr(request.integration, 'azure_api_key', None),
+            azure_model=request.integration.get('azure_model') if isinstance(request.integration, dict) else getattr(request.integration, 'azure_model', None),
+            google_api_key=request.integration.get('google_api_key') if isinstance(request.integration, dict) else getattr(request.integration, 'google_api_key', None),
+            google_model=request.integration.get('google_model') if isinstance(request.integration, dict) else getattr(request.integration, 'google_model', None),
+        )
+
     # Create crawler
     config = ConnectorConfig(
         connector_type=ConnectorType.URL_CRAWL,
@@ -1005,6 +1031,8 @@ async def crawl_url(
             "documentation": DBContentType.DOCUMENTATION,
         }
 
+        logger.info(f"[crawl_url] Processing {len(items)} crawled items for project {project_id}")
+
         chunker = ContentChunker()
         chunks_to_embed: List[tuple[Any, str, str, str, int, int]] = []
         items_skipped = 0
@@ -1018,10 +1046,12 @@ async def crawl_url(
             )
 
             if not chunks:
+                logger.warning(f"[crawl_url] No chunks generated for item: {item.title}")
                 continue
 
             total_item_chunks = len(chunks)
             total_chunks += total_item_chunks
+            logger.info(f"[crawl_url] Item '{item.title}' created {total_item_chunks} chunks")
 
             for chunk_index, chunk_data in enumerate(chunks):
                 chunk_content = chunk_data["content"]
@@ -1033,7 +1063,9 @@ async def crawl_url(
                         KnowledgeItem.content_hash == chunk_hash,
                     )
                 )
-                if existing.scalar_one_or_none():
+                # Use .scalars().first() instead of .scalar_one_or_none() to handle duplicate rows gracefully
+                if existing.scalars().first():
+                    logger.debug(f"[crawl_url] Chunk {chunk_index} of '{item.title}' already exists (hash: {chunk_hash[:8]}...)")
                     items_skipped += 1
                     continue
 
@@ -1050,9 +1082,13 @@ async def crawl_url(
 
         embeddings: List[List[float]] = []
         if chunks_to_embed:
+            logger.info(f"[crawl_url] Generating embeddings for {len(chunks_to_embed)} chunks...")
             embeddings = await embedding_service.embed_texts(
                 [chunk_content for (_, chunk_content, _, _, _, _) in chunks_to_embed]
             )
+            logger.info(f"[crawl_url] Generated {len(embeddings)} embeddings (first embedding size: {len(embeddings[0]) if embeddings else 0})")
+        else:
+            logger.warning(f"[crawl_url] No chunks to embed (all {total_chunks} chunks were deduplicated or failed)")
 
         items_stored = 0
         for embed_index, (item, chunk_content, chunk_hash, external_id, chunk_index, total_item_chunks) in enumerate(chunks_to_embed):
@@ -1082,6 +1118,7 @@ async def crawl_url(
             items_stored += 1
 
         await db.commit()
+        logger.info(f"[crawl_url] Crawl complete: items_crawled={len(items)} items_stored={items_stored} items_skipped={items_skipped} total_chunks={total_chunks}")
 
         return CrawlResponse(
             success=True,
@@ -1097,6 +1134,9 @@ async def crawl_url(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Crawl error: {str(e)}"
         )
+    
+    finally:
+        clear_embedding_config()
 
 
 # ── Helper Functions ───────────────────────────────────────────────

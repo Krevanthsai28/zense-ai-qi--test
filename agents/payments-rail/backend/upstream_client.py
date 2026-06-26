@@ -114,6 +114,7 @@ async def call_deepspeci(
     kb_project_ids: list[str] | None = None,
     sector_hint: str = "bfsi",
     timeout_s: float = 180.0,
+    embedding_integration: dict[str, Any] | None = None,
 ) -> Optional[dict[str, Any]]:
     """Run DeepSpeci ``/process/stream`` and return its final result dict.
 
@@ -134,10 +135,14 @@ async def call_deepspeci(
         "kb_project_ids": kb_project_ids or ["global"],
         "kb_enabled": bool(kb_project_ids),
         "llm_temperature": ds_temperature,
-        # Allow 2 refinement passes — the first pass occasionally collapses
-        # multiple stories into one; a second attempt lets DeepSpeci recover
-        # and preserve the original story count.
-        "max_refinement_attempts": 2,
+        # Payments Rail only needs user_stories[] — quality gates, NLP preprocess,
+        # ambiguity/conflict/testability, critique+refine loop, golden checklist
+        # and LLM judge are not used downstream. skip_quality_gates routes the
+        # LangGraph workflow directly from structure_stories → acceptance_criteria
+        # → END, saving ~45s of unnecessary analysis per run.
+        "skip_quality_gates": True,
+        # Setting to 1 skips the costly second refinement pass (~30s saving).
+        "max_refinement_attempts": 1,
     }
     if llm.provider:
         payload["llm_provider"] = llm.provider
@@ -154,6 +159,13 @@ async def call_deepspeci(
         payload.setdefault("eval_llm_provider", llm.provider)
     payload.setdefault("eval_llm_model", "claude-opus-4-6-demo")
     payload.setdefault("eval_llm_temperature", 0.1)
+    
+    # Forward embedding_integration so DeepSpeci can pass it to KB
+    if embedding_integration:
+        payload["embedding_integration"] = embedding_integration
+        print(f"[payments-rail->deepspeci] ✓ forwarding embedding_integration (provider={embedding_integration.get('embedding_provider')})")
+    else:
+        print("[payments-rail->deepspeci] ✗ NO embedding_integration to forward")
 
     url = f"{DEEPSPECI_URL.rstrip('/')}/process/stream"
     print(
@@ -176,6 +188,7 @@ async def call_casegeni(
     max_test_count: int = 40,
     max_per_ac: int = 5,
     timeout_s: float = 180.0,
+    embedding_integration: dict[str, Any] | None = None,
 ) -> Optional[dict[str, Any]]:
     """Run CaseGeni ``/generate/stream`` and return its final result dict."""
     if not text or not text.strip():
@@ -191,6 +204,10 @@ async def call_casegeni(
         "execution_tags": ["Smoke", "Regression"],
         "max_test_count": max_test_count,
         "max_per_ac": max_per_ac,
+        # Payments Rail only uses test_cases[] — A6 (prioritization),
+        # A7 (optimization), A8 (traceability), A9 (reviewer) and A10 (dashboard)
+        # are all skipped. Saves ~20s per story call.
+        "lite_mode": True,
         "use_llm": True,
         "sector_hint": sector_hint,
         "kb_enabled": bool(kb_project_ids),
@@ -206,6 +223,13 @@ async def call_casegeni(
         payload["llm_endpoint"] = llm.endpoint
     if llm.temperature is not None:
         payload["llm_temperature"] = llm.temperature
+    
+    # Forward embedding_integration so CaseGeni can pass it to KB
+    if embedding_integration:
+        payload["embedding_integration"] = embedding_integration
+        print(f"[payments-rail->casegeni] ✓ forwarding embedding_integration (provider={embedding_integration.get('embedding_provider')})")
+    else:
+        print("[payments-rail->casegeni] ✗ NO embedding_integration to forward")
 
     url = f"{CASEGENI_URL.rstrip('/')}/generate/stream"
     print(
