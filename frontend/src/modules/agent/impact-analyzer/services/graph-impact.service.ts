@@ -16,7 +16,7 @@ import type {
 
 const NON_PROJECT_PREFIX = "connector::";
 const DEFAULT_MAX_HOPS = 5;
-const CR_SCENARIO_TIMEOUT_MS = 6000;
+const CR_SCENARIO_TIMEOUT_MS = 15000;
 
 const PRIORITY_ORDER: Record<ImpactPriority, number> = {
   Mandatory: 0,
@@ -976,12 +976,130 @@ function extractChangeRequestAcScenarioGaps(changeRequest: string): CoverageGap[
   }));
 }
 
+function extractHeuristicScenarioGaps(changeRequest: string): CoverageGap[] {
+  const text = changeRequest?.trim();
+  if (!text) return [];
+
+  const candidates = new Set<string>();
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  for (const line of lines) {
+    const bullet = line.match(/^\s*(?:[-*]|\d+[.)])\s+(.{20,220})$/);
+    if (bullet?.[1]) {
+      candidates.add(bullet[1].trim());
+      continue;
+    }
+
+    const prefixed = line.match(/^(?:Given|When|Then|And|But|As\s+a|The\s+system\s+should|Should|Must)\b\s*(.{12,220})$/i);
+    if (prefixed?.[1]) {
+      candidates.add(`${line.replace(/\s+/g, " ").trim()}`);
+    }
+  }
+
+  if (candidates.size === 0) {
+    const sentenceCandidates = text
+      .split(/[.!?]\s+/)
+      .map((segment) => segment.trim())
+      .filter((segment) => segment.length >= 30 && segment.length <= 220)
+      .filter((segment) => /\b(should|must|when|if|allow|prevent|validate|verify|reject|accept|display|update)\b/i.test(segment));
+    sentenceCandidates.slice(0, 7).forEach((segment) => candidates.add(segment));
+  }
+
+  return Array.from(candidates)
+    .slice(0, 7)
+    .map((description, index) => ({
+      gap_id: `GAP-NEW-HEUR-${index + 1}`,
+      description: `New scenario from change request: ${description}`,
+      affected_area: "Change Request Scenarios",
+      severity: "High",
+      suggested_test_count: 1,
+    }));
+}
+
+type ParsedScenario = {
+  scenario_title: string;
+  given: string;
+  when: string;
+  then: string[];
+};
+
+function normalizeParsedScenario(raw: unknown, index: number): ParsedScenario | null {
+  if (!raw || typeof raw !== "object") return null;
+  const scenario = raw as Record<string, unknown>;
+
+  const title = asNonEmptyString(scenario.scenario_title)
+    ?? asNonEmptyString(scenario.title)
+    ?? asNonEmptyString(scenario.name)
+    ?? `CR Scenario ${index + 1}`;
+  const given = asNonEmptyString(scenario.given) ?? "Relevant preconditions are satisfied";
+  const when = asNonEmptyString(scenario.when) ?? "The change-specific action is executed";
+
+  const thenRaw = scenario.then;
+  const then = Array.isArray(thenRaw)
+    ? thenRaw.map((item) => asNonEmptyString(item)).filter((item): item is string => Boolean(item))
+    : asNonEmptyString(thenRaw)
+      ? [asNonEmptyString(thenRaw) as string]
+      : ["Expected behavior aligns with the new change request"];
+
+  return {
+    scenario_title: title,
+    given,
+    when,
+    then,
+  };
+}
+
+function parseLLMScenarioPayload(content: string): ParsedScenario[] {
+  const trimmed = content.trim();
+  if (!trimmed) return [];
+
+  const parseCandidate = (candidate: string): ParsedScenario[] => {
+    try {
+      const parsed = JSON.parse(candidate) as unknown;
+      const items = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === "object"
+          ? ((parsed as Record<string, unknown>).scenarios
+            ?? (parsed as Record<string, unknown>).test_scenarios
+            ?? (parsed as Record<string, unknown>).items)
+          : null;
+
+      if (!Array.isArray(items)) return [];
+      return items
+        .map((item, index) => normalizeParsedScenario(item, index))
+        .filter((item): item is ParsedScenario => Boolean(item));
+    } catch {
+      return [];
+    }
+  };
+
+  const direct = parseCandidate(trimmed);
+  if (direct.length > 0) return direct;
+
+  const fencedBlock = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1]?.trim();
+  if (fencedBlock) {
+    const fencedParsed = parseCandidate(fencedBlock);
+    if (fencedParsed.length > 0) return fencedParsed;
+  }
+
+  const arrayMatch = trimmed.match(/\[[\s\S]*\]/);
+  if (arrayMatch?.[0]) {
+    const arrayParsed = parseCandidate(arrayMatch[0]);
+    if (arrayParsed.length > 0) return arrayParsed;
+  }
+
+  return [];
+}
+
 async function generateCRSpecificScenarios(changeRequest: string): Promise<CoverageGap[]> {
   if (!changeRequest?.trim()) return [];
 
   const systemPrompt = `You are an expert test scenario architect specializing in BDD (Behavior Driven Development) for software quality assurance. Your role is to analyze change requests and identify NEW, CR-specific test scenarios that would not exist without this change.`;
 
-  const userPrompt = `Analyze this change request and identify 3-4 essential new test scenarios that would need to be added specifically for this change. For each scenario, provide it in BDD format.
+  const userPrompt = `Analyze this change request and identify 5-7 essential new test scenarios that would need to be added specifically for this change. For each scenario, provide it in BDD format.
 
 CHANGE REQUEST:
 ${changeRequest}
@@ -1001,7 +1119,8 @@ Rules:
 - Each scenario should be testable and specific
 - Do not include generic smoke tests or baseline scenarios
 - Keep descriptions concise (under 20 words per sentence)
-- Return a valid JSON array only, no markdown or extra text`;
+- Return a valid JSON array only, no markdown or extra text
+- If you cannot infer scenarios, return []`;
 
   try {
     const data = (await Promise.race([
@@ -1025,36 +1144,27 @@ Rules:
 
     const content = data?.content || data?.message || "";
       
-    try {
-      const jsonMatch = content.match(/\[[\s\S]*\]/);
-      if (jsonMatch) {
-        const scenarios = JSON.parse(jsonMatch[0]) as Array<{
-          scenario_title: string;
-          given: string;
-          when: string;
-          then: string[];
-        }>;
-
-        return scenarios.map((scenario, index) => ({
-          gap_id: `GAP-CR-SCENARIO-${index + 1}`,
-          description: scenario.scenario_title,
-          affected_area: "Change Request Scenarios",
-          severity: "High",
-          suggested_test_count: 1,
-          is_cr_specific: true,
-          bdd_scenarios: [
-            {
-              title: scenario.scenario_title,
-              given: scenario.given,
-              when: scenario.when,
-              then: scenario.then,
-            },
-          ],
-        }));
-      }
-    } catch (parseErr) {
-      console.warn("[Impact Analyzer] Failed to parse LLM response for CR scenarios:", parseErr);
+    const scenarios = parseLLMScenarioPayload(content).slice(0, 7);
+    if (scenarios.length > 0) {
+      return scenarios.map((scenario, index) => ({
+        gap_id: `GAP-CR-SCENARIO-${index + 1}`,
+        description: scenario.scenario_title,
+        affected_area: "Change Request Scenarios",
+        severity: "High",
+        suggested_test_count: 1,
+        is_cr_specific: true,
+        bdd_scenarios: [
+          {
+            title: scenario.scenario_title,
+            given: scenario.given,
+            when: scenario.when,
+            then: scenario.then,
+          },
+        ],
+      }));
     }
+
+    console.warn("[Impact Analyzer] LLM response did not contain parseable CR scenarios.");
   } catch (err) {
     if (err instanceof Error && err.message === "CR_SCENARIO_TIMEOUT") {
       console.warn("[Impact Analyzer] CR scenario generation timed out; continuing without CR-specific scenarios.");
@@ -1108,11 +1218,23 @@ async function generateSummaryStats(
   }
 
   const requestScenarioGaps = extractChangeRequestAcScenarioGaps(changeRequest);
-  const crSpecificScenarios = await generateCRSpecificScenarios(changeRequest);
+  const heuristicScenarioGaps = requestScenarioGaps.length > 0 ? [] : extractHeuristicScenarioGaps(changeRequest);
+  const generatedCRSpecificScenarios = await generateCRSpecificScenarios(changeRequest);
+  const fallbackSourceScenarios = requestScenarioGaps.length > 0 ? requestScenarioGaps : heuristicScenarioGaps;
+  const fallbackCRSpecificScenarios: CoverageGap[] = fallbackSourceScenarios.map((gap, index) => ({
+    ...gap,
+    gap_id: `GAP-CR-FALLBACK-${index + 1}`,
+    affected_area: "Change Request Scenarios",
+    is_cr_specific: true,
+  })).slice(0, 7);
+  const crSpecificScenarios = generatedCRSpecificScenarios.length > 0
+    ? generatedCRSpecificScenarios
+    : fallbackCRSpecificScenarios;
   const coverageGaps = dedupeCoverageGaps([
     ...(baseSummaryStats?.coverage_gaps ?? []),
     ...derivedCoverageGaps,
     ...requestScenarioGaps,
+    ...heuristicScenarioGaps,
     ...crSpecificScenarios,
   ]);
 

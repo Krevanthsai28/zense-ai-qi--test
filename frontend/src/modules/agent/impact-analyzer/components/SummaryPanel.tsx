@@ -23,6 +23,10 @@ interface SummaryPanelProps {
 
 export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
   const [expandedScenarios, setExpandedScenarios] = useState<Set<string>>(new Set());
+  const crSpecificScenarios =
+    stats.cr_specific_scenarios && stats.cr_specific_scenarios.length > 0
+      ? stats.cr_specific_scenarios
+      : stats.coverage_gaps.filter((gap) => gap.is_cr_specific);
 
   const toggleScenario = (gapId: string) => {
     setExpandedScenarios((prev) => {
@@ -159,20 +163,24 @@ export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
       </Card>
 
       {/* CR-Specific Test Scenarios */}
-      {stats.cr_specific_scenarios && stats.cr_specific_scenarios.length > 0 && (
-        <Card className="border-violet-200/50 bg-violet-50/30 dark:bg-violet-900/10">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-violet-600" />
-              CR-Specific Test Scenarios ({stats.cr_specific_scenarios.length})
-            </CardTitle>
-            <CardDescription>
-              New test scenarios extracted from the change request using BDD format
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+      <Card className="border-violet-200/50 bg-violet-50/30 dark:bg-violet-900/10">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-violet-600" />
+            CR-Specific Test Scenarios ({crSpecificScenarios.length})
+          </CardTitle>
+          <CardDescription>
+            New test scenarios extracted from the change request using BDD format
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {crSpecificScenarios.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No CR-specific scenarios were generated for this run. Try a more detailed change request to produce scenario-level outputs.
+            </p>
+          ) : (
             <div className="space-y-3">
-              {stats.cr_specific_scenarios.map((gap) => (
+              {crSpecificScenarios.map((gap) => (
                 <div key={gap.gap_id} className="border border-violet-200/40 dark:border-violet-800/40 rounded-lg overflow-hidden bg-white dark:bg-slate-950">
                   <button
                     onClick={() => toggleScenario(gap.gap_id)}
@@ -225,9 +233,9 @@ export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
                 </div>
               ))}
             </div>
-          </CardContent>
-        </Card>
-      )}
+          )}
+        </CardContent>
+      </Card>
 
       {/* Coverage Gaps */}
       <Card>

@@ -25,6 +25,7 @@ import type { AnalysisResult } from "../types";
 import type { SelectedConnectorInfo } from "@/components/knowledge";
 import { fetchKBProjects, exportAnalysisAsCSV, exportAnalysisAsJSON } from "../services/impact-analyzer.service";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
+import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 
 const TAB_CONFIG = {
   impacted: {
@@ -47,10 +48,18 @@ const TAB_CONFIG = {
 
 export function ImpactAnalyzerWorkspace() {
   const { status, progress, result, error, analyze, cancel, reset } = useImpactAnalyzer();
-  const { context: pipelineContext, saveOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, getOwnOutput, getRunHistory, saveOutput } = usePipelineContext();
   const [activeTab, setActiveTab] = useState("impacted");
   const [previousResultsVisible, setPreviousResultsVisible] = useState(false);
   const [savedResults, setSavedResults] = useState<AnalysisResult | null>(null);
+  const [runHistory, setRunHistory] = useState<AgentOutput[]>([]);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  
+  // Refs to track pipeline state
+  const hasLoadedViewResults = useRef(false);
+  const hasSavedResult = useRef(false);
+  const isViewingPreviousResults = useRef(false);
+  const runStartTime = useRef<number>(0);
   
   // Knowledge Base configuration
   const [config, setConfig] = useState<any>({
@@ -59,6 +68,56 @@ export function ImpactAnalyzerWorkspace() {
   });
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
+
+  // Load previous results from pipeline when viewResults is true — wait for hydration
+  useEffect(() => {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+      hasLoadedViewResults.current = true;
+      isViewingPreviousResults.current = true;
+      const history = getRunHistory("impact-analyzer");
+      setRunHistory(history);
+
+      // If a specific run was requested, find and load it; otherwise load latest
+      const targetRunId = pipelineContext.selectedRunId;
+      const target = targetRunId
+        ? history.find(r => r.runId === targetRunId) ?? null
+        : getOwnOutput("impact-analyzer");
+
+      if (target?.data) {
+        setSavedResults(target.data as AnalysisResult);
+        setSelectedRunId(target.runId || null);
+      }
+    }
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId]);
+
+  // Auto-save result when analysis completes (if running from pipeline)
+  // Only save if we're running a new analysis, not viewing previous results
+  useEffect(() => {
+    if (status === "complete" && result && pipelineContext && !hasSavedResult.current && !isViewingPreviousResults.current) {
+      hasSavedResult.current = true;
+      // Save the FULL result to pipeline data (not validated yet - user can validate if needed)
+      const _elapsedMs = runStartTime.current > 0 ? Date.now() - runStartTime.current : undefined;
+      const runId = saveOutput("impact-analyzer", {
+        _elapsedMs,
+        ...result,
+      }, false);
+      if (runId) {
+        setSelectedRunId(runId);
+        // Update run history
+        const history = getRunHistory("impact-analyzer");
+        setRunHistory(history);
+      }
+    }
+  }, [status, result, pipelineContext]);
+
+  // Reset flags when starting a new analysis
+  useEffect(() => {
+    if (status === "running") {
+      runStartTime.current = Date.now();
+      hasSavedResult.current = false;
+      isViewingPreviousResults.current = false;
+    }
+  }, [status]);
 
   // Load results from sessionStorage on mount
   useEffect(() => {
@@ -79,20 +138,6 @@ export function ImpactAnalyzerWorkspace() {
       setSavedResults(result);
     }
   }, [result]);
-
-  const handleSaveToPipeline = () => {
-    if (!displayResult || !pipelineContext) {
-      alert("No analysis result to save or not in pipeline context");
-      return;
-    }
-    try {
-      saveOutput("impact-analyzer", displayResult, false);
-      alert("Analysis results saved to pipeline successfully!");
-    } catch (err) {
-      console.error("Failed to save to pipeline:", err);
-      alert("Failed to save results to pipeline. Check console for details.");
-    }
-  };
 
   const displayResult = result || savedResults;
   const isAnalyzing = status === "running";
@@ -275,15 +320,6 @@ export function ImpactAnalyzerWorkspace() {
                   <FileJson className="w-4 h-4" />
                   <span>Export as JSON</span>
                 </DropdownMenuItem>
-                {pipelineContext && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={handleSaveToPipeline} className="gap-2">
-                      <Save className="w-4 h-4" />
-                      <span>Save to Pipeline</span>
-                    </DropdownMenuItem>
-                  </>
-                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
