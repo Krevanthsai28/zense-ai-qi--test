@@ -173,6 +173,19 @@ export function TestCaseTreePanel({
     });
   };
 
+  const toJoinedText = (value: unknown): string => {
+    if (Array.isArray(value)) {
+      return value
+        .map((item) => String(item ?? "").trim())
+        .filter(Boolean)
+        .join("; ");
+    }
+    if (typeof value === "string") {
+      return value.trim();
+    }
+    return "";
+  };
+
   const exportToCSV = () => {
     const rows: (string | number | boolean | null)[][] = [
       ["Test Case ID", "Title", "Priority", "Type", "Impact Level", "Summary", "Preconditions", "Test Data", "Steps", "Expected Result"],
@@ -190,9 +203,9 @@ export function TestCaseTreePanel({
           node.type,
           isExisting ? (node as any).impactLevel || "" : "",
           node.summary || "",
-          (isExisting ? data.preconditions : data.preconditions || []).join("; ") || "",
-          (isExisting ? data.test_data : data.test_data || []).join("; ") || "",
-          (isExisting ? data.test_steps : data.acceptance_criteria || []).join("; ") || "",
+          toJoinedText(data.preconditions),
+          toJoinedText(data.test_data),
+          toJoinedText(isExisting ? data.test_steps : data.acceptance_criteria),
           data.expected_result || "",
         ]);
       }
@@ -409,6 +422,30 @@ export function TestCaseTreePanel({
 
   return (
     <div className="space-y-4">
+      {selectedNodeKeys.size > 0 && (
+        <div className="flex justify-end">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline" className="gap-1.5">
+                <Download className="w-3.5 h-3.5" />
+                Export selected
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onClick={exportToCSV} className="gap-2">
+                <FileSpreadsheet className="w-4 h-4" />
+                Export as CSV
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={exportToJSON} className="gap-2">
+                <FileJson className="w-4 h-4" />
+                Export as JSON
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
+
       <div className="space-y-3">
         {/* Impacted Test Cases Group */}
         <Card className="border-green-200/70 bg-gradient-to-br from-green-50/90 via-background to-green-100/60 shadow-sm dark:border-green-900/60 dark:from-green-950/20 dark:to-green-900/10">
@@ -418,32 +455,9 @@ export function TestCaseTreePanel({
                 <CardTitle className="text-base">Impacted Test Cases</CardTitle>
                 <CardDescription>Test cases impacted by the change</CardDescription>
               </div>
-              <div className="flex items-center gap-2">
-                <Badge variant="outline" className="font-mono">
-                  {existingNodes.length}
-                </Badge>
-                {existingNodes.length > 0 && selectedNodeKeys.size > 0 && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="sm" variant="outline" className="gap-1.5">
-                        <Download className="w-3.5 h-3.5" />
-                        Export
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-40">
-                      <DropdownMenuItem onClick={exportToCSV} className="gap-2">
-                        <FileSpreadsheet className="w-4 h-4" />
-                        Export as CSV
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={exportToJSON} className="gap-2">
-                        <FileJson className="w-4 h-4" />
-                        Export as JSON
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </div>
+              <Badge variant="outline" className="font-mono">
+                {existingNodes.length}
+              </Badge>
             </div>
           </CardHeader>
           <CardContent>
@@ -478,32 +492,9 @@ export function TestCaseTreePanel({
                 <CardTitle className="text-base">Generated Test Cases</CardTitle>
                 <CardDescription>New test cases to cover identified gaps</CardDescription>
               </div>
-              <div className="flex items-center gap-2">
-                <Badge variant="outline" className="font-mono">
-                  {generatedNodes.length}
-                </Badge>
-                {generatedNodes.length > 0 && selectedNodeKeys.size > 0 && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="sm" variant="outline" className="gap-1.5">
-                        <Download className="w-3.5 h-3.5" />
-                        Export
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-40">
-                      <DropdownMenuItem onClick={exportToCSV} className="gap-2">
-                        <FileSpreadsheet className="w-4 h-4" />
-                        Export as CSV
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={exportToJSON} className="gap-2">
-                        <FileJson className="w-4 h-4" />
-                        Export as JSON
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </div>
+              <Badge variant="outline" className="font-mono">
+                {generatedNodes.length}
+              </Badge>
             </div>
           </CardHeader>
           <CardContent>
