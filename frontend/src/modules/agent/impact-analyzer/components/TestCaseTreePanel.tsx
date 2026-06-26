@@ -75,16 +75,18 @@ export function TestCaseTreePanel({
     setExpandedNodes(newExpanded);
   };
 
-  const existingNodes: TreeNode[] = existingTestCases.map((tc) => ({
-    nodeKey: `existing:${tc.test_case_id}`,
-    testCaseId: tc.test_case_id,
-    title: tc.test_case_title,
-    summary: tc.test_case_summary || tc.test_case_scenario || tc.test_case_description || tc.impact_reason,
-    type: "existing",
-    data: tc,
-    priority: tc.priority,
-    impactLevel: tc.impact_level,
-  }));
+  const existingNodes: TreeNode[] = existingTestCases
+    .filter((tc) => (tc.priority as string) !== "Exclusions")
+    .map((tc) => ({
+      nodeKey: `existing:${tc.test_case_id}`,
+      testCaseId: tc.test_case_id,
+      title: tc.test_case_title,
+      summary: tc.test_case_summary || tc.test_case_scenario || tc.test_case_description || tc.impact_reason,
+      type: "existing",
+      data: tc,
+      priority: tc.priority,
+      impactLevel: tc.impact_level,
+    }));
 
   const generatedNodes: TreeNode[] = generatedTestCases.map((tc) => ({
     nodeKey: `generated:${tc.test_case_id}`,
@@ -241,12 +243,9 @@ export function TestCaseTreePanel({
 
     const details: { label: string; value: string[] | string | undefined }[] = isExisting
       ? [
-          { label: "Linked Requirement", value: data.linked_requirement_title },
           { label: "Impact Reason", value: data.impact_reason },
           { label: "Coverage Type", value: data.coverage_type },
-          { label: "User Stories", value: data.linked_user_story_ids },
-          { label: "Defects", value: data.linked_defect_ids },
-          { label: "Business Rules", value: data.linked_business_rules },
+          { label: "Linked Requirement", value: data.linked_requirement_title },
         ]
       : [
           { label: "Description", value: data.description },
