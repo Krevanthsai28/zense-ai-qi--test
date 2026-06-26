@@ -112,6 +112,10 @@ export interface GeneratedTestCase {
   acceptance_criteria: string[];
   priority: ImpactPriority;
   generated_by: string;
+  /** "bdd_generated" = came from CR-Specific BDD scenarios; "coverage_gap" = came from coverage gap analysis */
+  source?: "bdd_generated" | "coverage_gap";
+  scenario_type?: string;
+  layer?: string;
 }
 
 export interface TestCaseTreeNode {

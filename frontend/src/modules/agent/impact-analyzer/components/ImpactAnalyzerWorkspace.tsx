@@ -21,9 +21,9 @@ import { GenerateTestCasesPanel } from "./GenerateTestCasesPanel";
 import { TestCaseTreePanel } from "./TestCaseTreePanel";
 import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
 import { cn } from "@/lib/utils";
-import type { AnalysisResult } from "../types";
+import type { AnalysisResult, CoverageGap } from "../types";
 import type { SelectedConnectorInfo } from "@/components/knowledge";
-import { fetchKBProjects, exportAnalysisAsCSV, exportAnalysisAsJSON } from "../services/impact-analyzer.service";
+import { fetchKBProjects, exportAnalysisAsCSV, exportAnalysisAsJSON, generateFromBDDScenarios } from "../services/impact-analyzer.service";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 
@@ -37,7 +37,7 @@ const TAB_CONFIG = {
     icon: ChartColumnBig,
   },
   generate: {
-    label: "Generate Tests",
+    label: "Generated New Tests",
     icon: Sparkles,
   },
   tree: {
@@ -47,13 +47,14 @@ const TAB_CONFIG = {
 } as const;
 
 export function ImpactAnalyzerWorkspace() {
-  const { status, progress, result, error, analyze, cancel, reset } = useImpactAnalyzer();
+  const { status, progress, result, error, analyze, cancel, reset, setResult } = useImpactAnalyzer();
   const { context: pipelineContext, hydrated, backUrl, getOwnOutput, getRunHistory, saveOutput } = usePipelineContext();
   const [activeTab, setActiveTab] = useState("impacted");
   const [previousResultsVisible, setPreviousResultsVisible] = useState(false);
   const [savedResults, setSavedResults] = useState<AnalysisResult | null>(null);
   const [runHistory, setRunHistory] = useState<AgentOutput[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [isGeneratingBDD, setIsGeneratingBDD] = useState(false);
   
   // Refs to track pipeline state
   const hasLoadedViewResults = useRef(false);
@@ -163,6 +164,49 @@ export function ImpactAnalyzerWorkspace() {
     setPreviousResultsVisible(false);
     setSavedResults(null);
     sessionStorage.removeItem("impact_analyzer_result");
+  };
+
+  const handleGenerateFromBDD = async (selectedOrEditedGaps?: CoverageGap[]) => {
+    if (!displayResult?.summary_stats) return;
+    const bddGaps = (selectedOrEditedGaps && selectedOrEditedGaps.length > 0)
+      ? selectedOrEditedGaps
+      : [
+          ...(displayResult.summary_stats.cr_specific_scenarios ?? []),
+          ...displayResult.summary_stats.coverage_gaps.filter((g) => g.is_cr_specific),
+        ].filter((g, idx, arr) => arr.findIndex((x) => x.gap_id === g.gap_id) === idx);
+
+    if (bddGaps.length === 0) return;
+    setIsGeneratingBDD(true);
+    try {
+      const newCases = await generateFromBDDScenarios(
+        displayResult.change_request,
+        bddGaps,
+        {
+          kbProjectIds: config.kb_project_ids,
+          llmApiKey: config.llm_api_key,
+          llmProvider: config.llm_provider,
+        },
+      );
+      if (newCases.length > 0) {
+        const mergedResult: AnalysisResult = {
+          ...displayResult,
+          generated_test_cases: [
+            ...newCases,
+            ...(displayResult.generated_test_cases ?? []).filter(
+              (existing) => !newCases.some((n) => n.test_case_id === existing.test_case_id),
+            ),
+          ],
+        };
+        setResult(mergedResult);
+        setSavedResults(mergedResult);
+        sessionStorage.setItem("impact_analyzer_result", JSON.stringify(mergedResult));
+        setActiveTab("generate");
+      }
+    } catch (err) {
+      console.error("[ImpactAnalyzer] handleGenerateFromBDD error:", err);
+    } finally {
+      setIsGeneratingBDD(false);
+    }
   };
 
   // Show input panel + analysis or previous results
@@ -392,7 +436,12 @@ export function ImpactAnalyzerWorkspace() {
                 <p className="text-sm text-muted-foreground">Use this view to understand urgency and LLM-generated key findings for the change request.</p>
               </div>
               {displayResult.summary_stats ? (
-                <SummaryPanel stats={displayResult.summary_stats} testCases={displayResult.impacted_test_cases || []} />
+                <SummaryPanel
+                  stats={displayResult.summary_stats}
+                  testCases={displayResult.impacted_test_cases || []}
+                  onGenerateFromBDD={handleGenerateFromBDD}
+                  isGeneratingBDD={isGeneratingBDD}
+                />
               ) : (
                 <Card className="p-6 text-center text-muted-foreground">
                   No summary data available.
@@ -405,14 +454,36 @@ export function ImpactAnalyzerWorkspace() {
           <TabsContent value="generate" className="space-y-4 mt-6">
             <div className="space-y-4">
               <div className="rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5">
-                <h2 className="text-xl font-semibold">Generated Test Cases for Coverage Gaps</h2>
-                <p className="text-sm text-muted-foreground">Suggested additions to close coverage gaps surfaced by the impact analysis.</p>
+                <h2 className="text-xl font-semibold">Generated New Test Cases</h2>
+                <p className="text-sm text-muted-foreground">
+                  Test cases generated by CaseGeni from BDD scenarios (via Summary tab) or coverage gaps identified in the impact analysis.
+                  Click any row to expand details, or use the edit button to refine each test case.
+                </p>
               </div>
-              {displayResult.generated_test_cases ? (
-                <GenerateTestCasesPanel generatedTestCases={displayResult.generated_test_cases} />
+              {displayResult.generated_test_cases !== undefined ? (
+                <GenerateTestCasesPanel
+                  generatedTestCases={displayResult.generated_test_cases ?? []}
+                  onChange={(updated) => {
+                    const mergedResult: AnalysisResult = {
+                      ...displayResult,
+                      generated_test_cases: updated,
+                    };
+                    setResult(mergedResult);
+                    setSavedResults(mergedResult);
+                    sessionStorage.setItem("impact_analyzer_result", JSON.stringify(mergedResult));
+                  }}
+                />
               ) : (
                 <Card className="p-6 text-center text-muted-foreground">
                   No new test cases were generated.
+                </Card>
+              )}
+              {isGeneratingBDD && (
+                <Card className="p-4 border-primary/30 bg-primary/5">
+                  <div className="flex items-center gap-2 text-sm text-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                    Generating test cases from selected BDD scenarios… results will appear here automatically.
+                  </div>
                 </Card>
               )}
             </div>
