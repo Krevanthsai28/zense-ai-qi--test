@@ -9,7 +9,11 @@ import {
   AlertCircle,
   Target,
   Layers3,
+  Sparkles,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
+import { useState } from "react";
 import type { ImpactedTestCase, SummaryStats } from "../types";
 
 interface SummaryPanelProps {
@@ -18,6 +22,16 @@ interface SummaryPanelProps {
 }
 
 export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
+  const [expandedScenarios, setExpandedScenarios] = useState<Set<string>>(new Set());
+
+  const toggleScenario = (gapId: string) => {
+    setExpandedScenarios((prev) => {
+      const newSet = new Set(prev);
+      newSet.has(gapId) ? newSet.delete(gapId) : newSet.add(gapId);
+      return newSet;
+    });
+  };
+
   const impactPercentage = stats.high_impact_count
     ? (stats.high_impact_count / stats.total_impacted_test_cases) * 100
     : 0;
@@ -143,6 +157,77 @@ export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
           </div>
         </CardContent>
       </Card>
+
+      {/* CR-Specific Test Scenarios */}
+      {stats.cr_specific_scenarios && stats.cr_specific_scenarios.length > 0 && (
+        <Card className="border-violet-200/50 bg-violet-50/30 dark:bg-violet-900/10">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-violet-600" />
+              CR-Specific Test Scenarios ({stats.cr_specific_scenarios.length})
+            </CardTitle>
+            <CardDescription>
+              New test scenarios extracted from the change request using BDD format
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {stats.cr_specific_scenarios.map((gap) => (
+                <div key={gap.gap_id} className="border border-violet-200/40 dark:border-violet-800/40 rounded-lg overflow-hidden bg-white dark:bg-slate-950">
+                  <button
+                    onClick={() => toggleScenario(gap.gap_id)}
+                    className="w-full px-4 py-3 flex items-center justify-between hover:bg-violet-50/50 dark:hover:bg-violet-950/20 transition-colors"
+                  >
+                    <div className="flex items-start justify-between gap-2 flex-1">
+                      <h4 className="font-semibold text-foreground text-left">{gap.description}</h4>
+                      <Badge
+                        variant={gap.severity === "High" ? "destructive" : "secondary"}
+                        className="flex-shrink-0"
+                      >
+                        {gap.severity}
+                      </Badge>
+                    </div>
+                    {expandedScenarios.has(gap.gap_id) ? (
+                      <ChevronUp className="w-4 h-4 text-muted-foreground self-center" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-muted-foreground self-center" />
+                    )}
+                  </button>
+
+                  {expandedScenarios.has(gap.gap_id) && gap.bdd_scenarios && (
+                    <div className="border-t border-violet-200/40 dark:border-violet-800/40 px-4 py-3 space-y-3 bg-violet-50/30 dark:bg-violet-950/10">
+                      {gap.bdd_scenarios.map((scenario, idx) => (
+                        <div key={idx} className="space-y-2 text-sm">
+                          <div className="font-mono text-xs space-y-1">
+                            <div>
+                              <span className="font-semibold text-violet-700 dark:text-violet-300">Given</span>
+                              <span className="text-foreground ml-2">{scenario.given}</span>
+                            </div>
+                            <div>
+                              <span className="font-semibold text-violet-700 dark:text-violet-300">When</span>
+                              <span className="text-foreground ml-2">{scenario.when}</span>
+                            </div>
+                            <div>
+                              <span className="font-semibold text-violet-700 dark:text-violet-300">Then</span>
+                              <div className="ml-2 space-y-1">
+                                {scenario.then.map((outcome, outIdx) => (
+                                  <div key={outIdx} className="text-foreground">
+                                    {outcome}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Coverage Gaps */}
       <Card>

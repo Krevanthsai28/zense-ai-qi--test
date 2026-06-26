@@ -885,7 +885,13 @@ function filterKnowledgeGraph(
       }
     }
 
-    const reducedNodes = nodes.filter((node) => retainedNodeIds.has(node.id));
+    // Deduplicate nodes by ID before filtering
+    const seenNodeIds = new Set<string>();
+    const reducedNodes = nodes.filter((node) => {
+      if (!retainedNodeIds.has(node.id) || seenNodeIds.has(node.id)) return false;
+      seenNodeIds.add(node.id);
+      return true;
+    });
     const reducedNodeIds = new Set(reducedNodes.map((node) => node.id));
     const reducedEdges = edges.filter(
       (edge) => reducedNodeIds.has(edge.source) && reducedNodeIds.has(edge.target),
@@ -893,7 +899,15 @@ function filterKnowledgeGraph(
     return { nodes: reducedNodes, edges: reducedEdges };
   }
 
-  return { nodes, edges };
+  // Deduplicate nodes by ID in the final return
+  const seenNodeIds = new Set<string>();
+  const finalNodes = nodes.filter((node) => {
+    if (seenNodeIds.has(node.id)) return false;
+    seenNodeIds.add(node.id);
+    return true;
+  });
+
+  return { nodes: finalNodes, edges };
 }
 
 function applyTypeFilter(
@@ -916,7 +930,13 @@ function applyTypeFilter(
       if (matchingTypeIds.has(edge.target)) retainedIds.add(edge.source);
     }
 
-    const filteredNodes = graph.nodes.filter((node) => retainedIds.has(node.id));
+    // Deduplicate nodes by ID before filtering
+    const seenNodeIds = new Set<string>();
+    const filteredNodes = graph.nodes.filter((node) => {
+      if (!retainedIds.has(node.id) || seenNodeIds.has(node.id)) return false;
+      seenNodeIds.add(node.id);
+      return true;
+    });
     const filteredEdges = graph.edges.filter(
       (edge) => retainedIds.has(edge.source) && retainedIds.has(edge.target),
     );
@@ -939,13 +959,26 @@ function applyTypeFilter(
   });
 
   if (filteredEdges.length === 0) {
+    // Deduplicate nodes when filtering
+    const seenNodeIds = new Set<string>();
+    const nodes = graph.nodes.filter((node) => {
+      if (node.id !== selectedNodeId || seenNodeIds.has(node.id)) return false;
+      seenNodeIds.add(node.id);
+      return true;
+    });
     return {
-      nodes: graph.nodes.filter((node) => node.id === selectedNodeId),
+      nodes,
       edges: [],
     };
   }
 
-  const filteredNodes = graph.nodes.filter((node) => retainedIds.has(node.id));
+  // Deduplicate nodes by ID before filtering
+  const seenNodeIds = new Set<string>();
+  const filteredNodes = graph.nodes.filter((node) => {
+    if (!retainedIds.has(node.id) || seenNodeIds.has(node.id)) return false;
+    seenNodeIds.add(node.id);
+    return true;
+  });
 
   return { nodes: filteredNodes, edges: filteredEdges };
 }
@@ -1104,15 +1137,22 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   );
 
   const pathNodeOptions = useMemo(
-    () =>
-      [...(effectiveGraph?.nodes ?? [])]
+    () => {
+      const seen = new Set<string>();
+      return [...(effectiveGraph?.nodes ?? [])]
         .map((node) => ({
           id: node.id,
           label: node.label || node.id,
           type: node.type,
           typedLabel: formatTypedNodeLabel(node),
         }))
-        .sort((left, right) => left.typedLabel.localeCompare(right.typedLabel)),
+        .filter((node) => {
+          if (seen.has(node.id)) return false;
+          seen.add(node.id);
+          return true;
+        })
+        .sort((left, right) => left.typedLabel.localeCompare(right.typedLabel));
+    },
     [effectiveGraph],
   );
 

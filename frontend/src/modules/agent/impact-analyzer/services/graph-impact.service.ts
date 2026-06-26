@@ -1,4 +1,5 @@
 import { getCurrentProjectId } from "@/lib/agentClient";
+import { apiPost } from "@/lib/apiClient";
 import { getKnowledgeGraph } from "@/app/(dashboard)/knowledge/api";
 import type { GraphEdge, GraphNode, KnowledgeGraph } from "@/app/(dashboard)/knowledge/types";
 import type {
@@ -10,10 +11,12 @@ import type {
   TraceNodeRef,
   ImpactPriority,
   GeneratedTestCase,
+  BDDScenario,
 } from "../types";
 
 const NON_PROJECT_PREFIX = "connector::";
 const DEFAULT_MAX_HOPS = 5;
+const CR_SCENARIO_TIMEOUT_MS = 6000;
 
 const PRIORITY_ORDER: Record<ImpactPriority, number> = {
   Mandatory: 0,
@@ -973,11 +976,101 @@ function extractChangeRequestAcScenarioGaps(changeRequest: string): CoverageGap[
   }));
 }
 
-function generateSummaryStats(
+async function generateCRSpecificScenarios(changeRequest: string): Promise<CoverageGap[]> {
+  if (!changeRequest?.trim()) return [];
+
+  const systemPrompt = `You are an expert test scenario architect specializing in BDD (Behavior Driven Development) for software quality assurance. Your role is to analyze change requests and identify NEW, CR-specific test scenarios that would not exist without this change.`;
+
+  const userPrompt = `Analyze this change request and identify 3-4 essential new test scenarios that would need to be added specifically for this change. For each scenario, provide it in BDD format.
+
+CHANGE REQUEST:
+${changeRequest}
+
+For each scenario, provide JSON in this exact format (return a JSON array):
+[
+  {
+    "scenario_title": "Brief, action-oriented scenario name",
+    "given": "Initial condition or prerequisite (short, single line)",
+    "when": "The action or event being tested (single line)",
+    "then": ["Expected outcome 1", "Expected outcome 2"]
+  }
+]
+
+Rules:
+- Focus ONLY on scenarios directly related to THIS change
+- Each scenario should be testable and specific
+- Do not include generic smoke tests or baseline scenarios
+- Keep descriptions concise (under 20 words per sentence)
+- Return a valid JSON array only, no markdown or extra text`;
+
+  try {
+    const data = (await Promise.race([
+      apiPost<{
+        content?: string;
+        message?: string;
+      }>("/llm/complete", {
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0.7,
+      }),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error("CR_SCENARIO_TIMEOUT")), CR_SCENARIO_TIMEOUT_MS);
+      }),
+    ])) as {
+      content?: string;
+      message?: string;
+    };
+
+    const content = data?.content || data?.message || "";
+      
+    try {
+      const jsonMatch = content.match(/\[[\s\S]*\]/);
+      if (jsonMatch) {
+        const scenarios = JSON.parse(jsonMatch[0]) as Array<{
+          scenario_title: string;
+          given: string;
+          when: string;
+          then: string[];
+        }>;
+
+        return scenarios.map((scenario, index) => ({
+          gap_id: `GAP-CR-SCENARIO-${index + 1}`,
+          description: scenario.scenario_title,
+          affected_area: "Change Request Scenarios",
+          severity: "High",
+          suggested_test_count: 1,
+          is_cr_specific: true,
+          bdd_scenarios: [
+            {
+              title: scenario.scenario_title,
+              given: scenario.given,
+              when: scenario.when,
+              then: scenario.then,
+            },
+          ],
+        }));
+      }
+    } catch (parseErr) {
+      console.warn("[Impact Analyzer] Failed to parse LLM response for CR scenarios:", parseErr);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === "CR_SCENARIO_TIMEOUT") {
+      console.warn("[Impact Analyzer] CR scenario generation timed out; continuing without CR-specific scenarios.");
+    } else {
+      console.warn("[Impact Analyzer] Failed to generate CR-specific scenarios:", err);
+    }
+  }
+
+  return [];
+}
+
+async function generateSummaryStats(
   impactedTestCases: ImpactedTestCase[],
   changeRequest: string,
   baseSummaryStats?: SummaryStats,
-): SummaryStats {
+): Promise<SummaryStats> {
   const mandatoryCount = impactedTestCases.filter((testCase) => testCase.priority === "Mandatory").length;
   const highPriorityCount = impactedTestCases.filter((testCase) => testCase.priority === "High").length;
   const mediumPriorityCount = impactedTestCases.filter((testCase) => testCase.priority === "Medium").length;
@@ -1015,10 +1108,12 @@ function generateSummaryStats(
   }
 
   const requestScenarioGaps = extractChangeRequestAcScenarioGaps(changeRequest);
+  const crSpecificScenarios = await generateCRSpecificScenarios(changeRequest);
   const coverageGaps = dedupeCoverageGaps([
     ...(baseSummaryStats?.coverage_gaps ?? []),
     ...derivedCoverageGaps,
     ...requestScenarioGaps,
+    ...crSpecificScenarios,
   ]);
 
   return {
@@ -1028,6 +1123,7 @@ function generateSummaryStats(
     low_impact_count: lowPriorityCount,
     coverage_percentage: impactedTestCases.length > 0 ? Math.min(100, 55 + impactedTestCases.length * 3) : 0,
     coverage_gaps: coverageGaps,
+    cr_specific_scenarios: crSpecificScenarios,
     optimization_opportunities: (baseSummaryStats?.optimization_opportunities?.length ?? 0) > 0
       ? (baseSummaryStats?.optimization_opportunities ?? [])
       : impactedTestCases.length > 0
@@ -1222,7 +1318,7 @@ export async function enrichAnalysisWithGraphImpact(
     ...baseResult,
     change_request: changeRequest,
     impacted_test_cases: impactedTestCases,
-    summary_stats: generateSummaryStats(impactedTestCases, changeRequest, baseResult.summary_stats),
+    summary_stats: await generateSummaryStats(impactedTestCases, changeRequest, baseResult.summary_stats),
     generated_test_cases: impactedTestCases.length > 0
       ? normalizeGeneratedTestPriorities(baseResult.generated_test_cases)
       : undefined,

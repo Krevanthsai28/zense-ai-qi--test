@@ -2,9 +2,17 @@
 
 import { useState, useEffect, useRef } from "react";
 import { Card } from "@/components/ui/card";
-import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, GitBranchPlus, ListChecks, Sparkles } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, GitBranchPlus, ListChecks, Sparkles, Download, FileJson, FileSpreadsheet, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useImpactAnalyzer } from "../hooks/use-impact-analyzer";
 import { InputPanel } from "./InputPanel";
 import { ImpactedTestCasesPanel } from "./ImpactedTestCasesPanel";
@@ -15,33 +23,31 @@ import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowled
 import { cn } from "@/lib/utils";
 import type { AnalysisResult } from "../types";
 import type { SelectedConnectorInfo } from "@/components/knowledge";
-import { fetchKBProjects } from "../services/impact-analyzer.service";
+import { fetchKBProjects, exportAnalysisAsCSV, exportAnalysisAsJSON } from "../services/impact-analyzer.service";
+import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 
 const TAB_CONFIG = {
   impacted: {
     label: "Impacted Tests",
-    description: "Priority-ranked existing tests mapped to the change graph.",
     icon: ListChecks,
   },
   summary: {
     label: "Summary",
-    description: "Coverage, urgency, and gap signals at a glance.",
     icon: ChartColumnBig,
   },
   generate: {
     label: "Generate Tests",
-    description: "New test ideas for coverage gaps and missing scenarios.",
     icon: Sparkles,
   },
   tree: {
     label: "Tree View",
-    description: "Existing and generated tests shown as a coverage map.",
     icon: GitBranchPlus,
   },
 } as const;
 
 export function ImpactAnalyzerWorkspace() {
   const { status, progress, result, error, analyze, cancel, reset } = useImpactAnalyzer();
+  const { context: pipelineContext, saveOutput } = usePipelineContext();
   const [activeTab, setActiveTab] = useState("impacted");
   const [previousResultsVisible, setPreviousResultsVisible] = useState(false);
   const [savedResults, setSavedResults] = useState<AnalysisResult | null>(null);
@@ -73,6 +79,20 @@ export function ImpactAnalyzerWorkspace() {
       setSavedResults(result);
     }
   }, [result]);
+
+  const handleSaveToPipeline = () => {
+    if (!displayResult || !pipelineContext) {
+      alert("No analysis result to save or not in pipeline context");
+      return;
+    }
+    try {
+      saveOutput("impact-analyzer", displayResult, false);
+      alert("Analysis results saved to pipeline successfully!");
+    } catch (err) {
+      console.error("Failed to save to pipeline:", err);
+      alert("Failed to save results to pipeline. Check console for details.");
+    }
+  };
 
   const displayResult = result || savedResults;
   const isAnalyzing = status === "running";
@@ -230,13 +250,42 @@ export function ImpactAnalyzerWorkspace() {
             </div>
             <h1 className="text-3xl font-bold">Impact Analysis Results</h1>
           </div>
-          <div className="text-right text-xs text-muted-foreground">
-            <p>Analysis ID: {displayResult.analysis_id}</p>
+          <div className="flex items-center gap-2">
             {displayResult.timestamp && (
-              <p>
-                {new Date(displayResult.timestamp).toLocaleString()}
-              </p>
+              <div className="text-right text-xs text-muted-foreground">
+                <p>
+                  {new Date(displayResult.timestamp).toLocaleString()}
+                </p>
+              </div>
             )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline" className="gap-2">
+                  <Download className="w-4 h-4" />
+                  Export
+                  <ChevronDown className="w-3 h-3" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onClick={() => exportAnalysisAsCSV(displayResult)} className="gap-2">
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>Export as CSV</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => exportAnalysisAsJSON(displayResult)} className="gap-2">
+                  <FileJson className="w-4 h-4" />
+                  <span>Export as JSON</span>
+                </DropdownMenuItem>
+                {pipelineContext && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={handleSaveToPipeline} className="gap-2">
+                      <Save className="w-4 h-4" />
+                      <span>Save to Pipeline</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
@@ -255,12 +304,12 @@ export function ImpactAnalyzerWorkspace() {
                 <TabsTrigger
                   key={key}
                   value={key}
-                  className="h-auto min-h-20 flex-col items-start justify-start gap-2 rounded-xl border border-transparent px-4 py-3 text-left data-[state=active]:border-primary/20"
+                  className="h-auto min-h-14 rounded-xl border border-transparent px-4 py-3 text-left data-[state=active]:border-primary/20"
                 >
                   <div className="flex w-full items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Icon className="h-4 w-4" />
-                      <span className="font-semibold">{tab.label}</span>
+                      <span className="text-[15px] font-semibold leading-none">{tab.label}</span>
                     </div>
                     {typeof count === "number" && (
                       <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
@@ -268,7 +317,6 @@ export function ImpactAnalyzerWorkspace() {
                       </span>
                     )}
                   </div>
-                  <span className="text-xs text-muted-foreground">{tab.description}</span>
                 </TabsTrigger>
               );
             })}
@@ -278,13 +326,17 @@ export function ImpactAnalyzerWorkspace() {
           <TabsContent value="impacted" className="space-y-4 mt-6">
             <div className="space-y-4">
               <div className="flex flex-col gap-3 rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5 lg:flex-row lg:items-center lg:justify-between">
-                <div>
+                <div className="flex flex-col gap-2">
                   <h2 className="text-xl font-semibold">Test Cases Impacted by Change</h2>
-                  <p className="text-sm text-muted-foreground">Priority-ranked existing tests, with low-confidence exclusions called out separately.</p>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="font-mono text-xs">
+                      {displayResult.impacted_test_cases?.length ?? 0} total
+                    </Badge>
+                    <Badge variant="outline" className="font-mono text-xs">
+                      {(displayResult.impacted_test_cases?.filter((tc) => tc.excluded_from_primary_regression)?.length ?? 0)} exclusions
+                    </Badge>
+                  </div>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => window.print()}>
-                  Print / Export
-                </Button>
               </div>
               {displayResult.impacted_test_cases ? (
                 <ImpactedTestCasesPanel testCases={displayResult.impacted_test_cases} />

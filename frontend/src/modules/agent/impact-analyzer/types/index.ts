@@ -74,12 +74,21 @@ export interface ImpactedTestCaseWithExpanded extends ImpactedTestCase {
 
 // ─── Coverage and Gaps ───────────────────────────────────────────────────────
 
+export interface BDDScenario {
+  title: string;
+  given: string;
+  when: string;
+  then: string[];
+}
+
 export interface CoverageGap {
   gap_id: string;
   description: string;
   affected_area: string;
   severity: "High" | "Medium" | "Low";
   suggested_test_count: number;
+  bdd_scenarios?: BDDScenario[];
+  is_cr_specific?: boolean;
 }
 
 export interface SummaryStats {
@@ -89,6 +98,7 @@ export interface SummaryStats {
   low_impact_count: number;
   coverage_percentage: number;
   coverage_gaps: CoverageGap[];
+  cr_specific_scenarios?: CoverageGap[];
   optimization_opportunities: string[];
 }
 

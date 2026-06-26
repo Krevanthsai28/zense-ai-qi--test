@@ -166,9 +166,8 @@ function renderLinkedList(title: string, values: string[] | undefined, variant: 
 
 export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProps) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [expandedPriorities, setExpandedPriorities] = useState<Set<string>>(
-    new Set(["Mandatory", "High", "Medium", "Low"]),
-  );
+  const [expandedPriorities, setExpandedPriorities] = useState<Set<string>>(new Set());
+  const [exclusionsExpanded, setExclusionsExpanded] = useState(false);
 
   const toggleExpand = (id: string) => {
     const newExpanded = new Set(expandedIds);
@@ -217,37 +216,20 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-4 sm:p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="space-y-3">
-            <div>
-              <p className="text-sm font-semibold text-foreground">Priority logic</p>
-              <p className="text-sm text-muted-foreground">
-                Mandatory → High → Medium → Low. Exclusions are called out separately for unrelated or weakly-linked cases.
-              </p>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {priorityLogicFactors.map(({ icon: Icon, label, detail }) => (
-                <div key={label} className="rounded-xl border bg-background/80 p-3">
-                  <div className="flex items-start gap-2">
-                    <Icon className="mt-0.5 h-4 w-4 text-primary" />
-                    <div>
-                      <p className="text-sm font-medium text-foreground">{label}</p>
-                      <p className="text-xs text-muted-foreground">{detail}</p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-start">
-            <Badge variant="outline" className="font-mono">
-              {sortedTestCases.length} total
-            </Badge>
-            <Badge variant="outline" className="font-mono">
-              {exclusionCandidates.length} exclusions
-            </Badge>
+      <div className="rounded-xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground shrink-0">Priority logic</span>
+          <div className="flex flex-wrap items-center gap-1.5 flex-1">
+            {priorityLogicFactors.map(({ icon: Icon, label, detail }) => (
+              <div
+                key={label}
+                title={detail}
+                className="flex items-center gap-1 rounded-full border bg-background/90 px-2.5 py-1 cursor-default hover:bg-muted/60 transition-colors"
+              >
+                <Icon className="h-3 w-3 shrink-0 text-primary" />
+                <span className="text-xs font-medium text-foreground whitespace-nowrap">{label}</span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -433,24 +415,46 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
       </div>
 
       {exclusionCandidates.length > 0 && (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-950/20 dark:text-slate-300">
-          <p className="font-semibold text-sm text-slate-800 dark:text-slate-200">Exclusions / unrelated candidates</p>
-          <p className="mt-1">
-            These tests stay outside the main regression pack because their trace path is weak, indirect, or low-confidence.
-          </p>
-          <div className="mt-2 space-y-1">
-            {exclusionCandidates.map((testCase) => (
-              <div key={`exclusion-${testCase.test_case_id}`}>
-                <span className="font-mono">{testCase.test_case_id}</span>
-                <span className="mx-2">—</span>
-                <span>{resolveTestCaseTitle(testCase)}</span>
-                {testCase.exclusion_reason && (
-                  <span className="text-slate-500 dark:text-slate-400"> ({testCase.exclusion_reason})</span>
+        <Card className="overflow-hidden border-dashed border-slate-300 dark:border-slate-700">
+          <button
+            onClick={() => setExclusionsExpanded((value) => !value)}
+            className="w-full bg-slate-50/70 px-4 py-3 text-left transition-colors hover:bg-slate-100/80 dark:bg-slate-950/20 dark:hover:bg-slate-900/30"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                {exclusionsExpanded ? (
+                  <ChevronDown className="h-5 w-5 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="h-5 w-5 text-muted-foreground" />
                 )}
+                <div>
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">Exclusions / unrelated candidates</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Weak, indirect, or low-confidence traces kept outside the main regression run.
+                  </p>
+                </div>
               </div>
-            ))}
-          </div>
-        </div>
+              <Badge variant="outline" className="shrink-0 font-mono text-xs">
+                {exclusionCandidates.length}
+              </Badge>
+            </div>
+          </button>
+
+          {exclusionsExpanded && (
+            <CardContent className="space-y-2 border-t bg-slate-50/50 px-4 py-3 text-xs text-slate-600 dark:bg-slate-950/10 dark:text-slate-300">
+              {exclusionCandidates.map((testCase) => (
+                <div key={`exclusion-${testCase.test_case_id}`}>
+                  <span className="font-mono">{testCase.test_case_id}</span>
+                  <span className="mx-2">—</span>
+                  <span>{resolveTestCaseTitle(testCase)}</span>
+                  {testCase.exclusion_reason && (
+                    <span className="text-slate-500 dark:text-slate-400"> ({testCase.exclusion_reason})</span>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          )}
+        </Card>
       )}
     </div>
   );
