@@ -4,10 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import {
   AlertTriangle,
-  CheckCircle2,
   TrendingUp,
-  AlertCircle,
-  Target,
   Layers3,
   Sparkles,
   ChevronDown,
@@ -39,9 +36,6 @@ export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
   const impactPercentage = stats.high_impact_count
     ? (stats.high_impact_count / stats.total_impacted_test_cases) * 100
     : 0;
-  const mediumPercentage = stats.total_impacted_test_cases
-    ? (stats.medium_impact_count / stats.total_impacted_test_cases) * 100
-    : 0;
   const exclusionsEstimate = Math.max(
     0,
     stats.total_impacted_test_cases - stats.high_impact_count - stats.medium_impact_count,
@@ -49,6 +43,16 @@ export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
   const mandatoryCount = testCases.filter((testCase) => testCase.priority === "Mandatory").length;
   const highCount = testCases.filter((testCase) => testCase.priority === "High").length;
   const lowCount = testCases.filter((testCase) => testCase.priority === "Low").length || exclusionsEstimate;
+  const keyFindings = (stats.key_findings ?? [])
+    .map((finding) => finding.trim())
+    .filter(Boolean);
+  const fallbackFindings = [
+    `This change currently impacts ${stats.total_impacted_test_cases} existing test cases.`,
+    `${stats.high_impact_count} Mandatory/High test cases should be prioritized for immediate regression.`,
+    `${stats.medium_impact_count} Medium-impact tests should run in the next validation wave.`,
+    `${lowCount} Low-priority scenarios can be scheduled as deferred validation.`,
+  ];
+  const findingPoints = keyFindings.length > 0 ? keyFindings : fallbackFindings;
 
   return (
     <div className="space-y-6">
@@ -121,44 +125,19 @@ export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
         </Card>
       </div>
 
-      <Card className="border-green-200/50 bg-green-50/30 dark:bg-green-900/10">
-        <CardContent className="pt-6">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">Coverage Confidence</p>
-              <p className="text-3xl font-bold text-green-600">{stats.coverage_percentage.toFixed(1)}%</p>
-            </div>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <CheckCircle2 className="h-5 w-5 text-green-600" />
-              estimated based on impacted tests and identified gaps
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
       <Card>
         <CardHeader>
           <CardTitle>Key Findings</CardTitle>
           <CardDescription>
-            Plain-English summary of what this analysis means.
+            LLM-generated summary points for quick decision-making.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2 text-sm text-foreground">
-            <p>
-              This change affects <span className="font-semibold">{stats.total_impacted_test_cases}</span> known tests. Most urgent
-              regression focus is on <span className="font-semibold">Mandatory + High</span> tests ({stats.high_impact_count}, {impactPercentage.toFixed(0)}%),
-              followed by <span className="font-semibold">Medium</span> priority tests ({stats.medium_impact_count}, {mediumPercentage.toFixed(0)}%).
-            </p>
-            <p>
-              Estimated coverage is <span className="font-semibold">{stats.coverage_percentage.toFixed(1)}%</span>, with
-              <span className="font-semibold"> {stats.coverage_gaps.length}</span> identified gap(s) to close using generated tests.
-            </p>
-            <p>
-              Deferred scope currently includes <span className="font-semibold">{lowCount}</span> low-priority or exclusion candidate test(s),
-              which can be scheduled after critical regression confidence is established.
-            </p>
-          </div>
+        <CardContent>
+          <ul className="space-y-2 text-sm text-foreground list-disc pl-5">
+            {findingPoints.map((finding, index) => (
+              <li key={`${finding}-${index}`}>{finding}</li>
+            ))}
+          </ul>
         </CardContent>
       </Card>
 
@@ -237,48 +216,6 @@ export function SummaryPanel({ stats, testCases = [] }: SummaryPanelProps) {
         </CardContent>
       </Card>
 
-      {/* Coverage Gaps */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <AlertCircle className="w-5 h-5 text-orange-600" />
-            Coverage Gaps ({stats.coverage_gaps.length})
-          </CardTitle>
-          <CardDescription>
-            Areas where test coverage is incomplete or insufficient
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {stats.coverage_gaps.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No coverage gaps identified.</p>
-          ) : (
-            <div className="space-y-3">
-              {stats.coverage_gaps.map((gap) => (
-                <div key={gap.gap_id} className="border rounded-lg p-3 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="font-semibold text-foreground">{gap.description}</h4>
-                    <Badge
-                      variant={gap.severity === "High" ? "destructive" : "secondary"}
-                      className="flex-shrink-0"
-                    >
-                      {gap.severity}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                    <span>
-                      <span className="font-semibold text-foreground">{gap.affected_area}</span> area
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Target className="w-4 h-4" />
-                      {gap.suggested_test_count} tests suggested
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }

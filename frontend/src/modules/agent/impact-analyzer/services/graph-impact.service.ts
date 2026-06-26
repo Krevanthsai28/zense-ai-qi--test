@@ -17,6 +17,7 @@ import type {
 const NON_PROJECT_PREFIX = "connector::";
 const DEFAULT_MAX_HOPS = 5;
 const CR_SCENARIO_TIMEOUT_MS = 15000;
+const KEY_FINDINGS_TIMEOUT_MS = 12000;
 
 const PRIORITY_ORDER: Record<ImpactPriority, number> = {
   Mandatory: 0,
@@ -1094,6 +1095,152 @@ function parseLLMScenarioPayload(content: string): ParsedScenario[] {
   return [];
 }
 
+function normalizeParsedFinding(raw: unknown): string | null {
+  if (typeof raw === "string") {
+    const value = raw.trim();
+    return value.length > 0 ? value : null;
+  }
+  if (!raw || typeof raw !== "object") return null;
+
+  const finding = raw as Record<string, unknown>;
+  return asNonEmptyString(finding.finding)
+    ?? asNonEmptyString(finding.point)
+    ?? asNonEmptyString(finding.summary)
+    ?? asNonEmptyString(finding.text)
+    ?? null;
+}
+
+function parseLLMKeyFindingsPayload(content: string): string[] {
+  const trimmed = content.trim();
+  if (!trimmed) return [];
+
+  const parseCandidate = (candidate: string): string[] => {
+    try {
+      const parsed = JSON.parse(candidate) as unknown;
+      const items = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === "object"
+          ? ((parsed as Record<string, unknown>).key_findings
+            ?? (parsed as Record<string, unknown>).findings
+            ?? (parsed as Record<string, unknown>).items)
+          : null;
+
+      if (!Array.isArray(items)) return [];
+
+      return items
+        .map((item) => normalizeParsedFinding(item))
+        .filter((item): item is string => Boolean(item));
+    } catch {
+      return [];
+    }
+  };
+
+  const direct = parseCandidate(trimmed);
+  if (direct.length > 0) return direct;
+
+  const fencedBlock = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1]?.trim();
+  if (fencedBlock) {
+    const fencedParsed = parseCandidate(fencedBlock);
+    if (fencedParsed.length > 0) return fencedParsed;
+  }
+
+  const arrayMatch = trimmed.match(/\[[\s\S]*\]/);
+  if (arrayMatch?.[0]) {
+    const arrayParsed = parseCandidate(arrayMatch[0]);
+    if (arrayParsed.length > 0) return arrayParsed;
+  }
+
+  return [];
+}
+
+async function generateKeyFindings(
+  changeRequest: string,
+  impactedTestCases: ImpactedTestCase[],
+  mandatoryCount: number,
+  highPriorityCount: number,
+  mediumPriorityCount: number,
+  lowPriorityCount: number,
+): Promise<string[]> {
+  const fallback = [
+    `The change currently impacts ${impactedTestCases.length} existing test case(s).`,
+    `${mandatoryCount + highPriorityCount} Mandatory/High test(s) should be prioritized in immediate regression.`,
+    `${mediumPriorityCount} Medium-priority test(s) should be run after critical validation passes.`,
+    `${lowPriorityCount} Low-priority test(s) can be scheduled for deferred or targeted validation.`,
+  ];
+
+  if (!changeRequest?.trim()) {
+    return fallback;
+  }
+
+  const systemPrompt = "You are a senior QA impact analyst. Produce concise, actionable test-impact findings for engineering stakeholders.";
+  const userPrompt = `Summarize this impact analysis into 4-6 key findings as concise bullet-ready statements.
+
+CHANGE REQUEST:
+${changeRequest}
+
+ANALYSIS SNAPSHOT:
+- Total impacted tests: ${impactedTestCases.length}
+- Mandatory tests: ${mandatoryCount}
+- High tests: ${highPriorityCount}
+- Medium tests: ${mediumPriorityCount}
+- Low tests: ${lowPriorityCount}
+
+Return JSON in this exact format:
+{
+  "key_findings": [
+    "Finding 1",
+    "Finding 2"
+  ]
+}
+
+Rules:
+- Keep each finding under 24 words
+- Focus on impact scope, risk concentration, and test execution priorities
+- Avoid mentioning confidence percentages or coverage-gap counts
+- Return valid JSON only, no markdown`;
+
+  try {
+    const data = (await Promise.race([
+      apiPost<{
+        content?: string;
+        message?: string;
+      }>("/llm/complete", {
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0.4,
+      }),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error("KEY_FINDINGS_TIMEOUT")), KEY_FINDINGS_TIMEOUT_MS);
+      }),
+    ])) as {
+      content?: string;
+      message?: string;
+    };
+
+    const content = data?.content || data?.message || "";
+    const findings = parseLLMKeyFindingsPayload(content)
+      .map((finding) => finding.replace(/\s+/g, " ").trim())
+      .filter(Boolean)
+      .slice(0, 6);
+
+    if (findings.length > 0) {
+      return findings;
+    }
+
+    console.warn("[Impact Analyzer] LLM response did not contain parseable key findings.");
+  } catch (err) {
+    if (err instanceof Error && err.message === "KEY_FINDINGS_TIMEOUT") {
+      console.warn("[Impact Analyzer] Key findings generation timed out; using fallback findings.");
+    } else {
+      console.warn("[Impact Analyzer] Failed to generate key findings:", err);
+    }
+  }
+
+  return fallback;
+}
+
 async function generateCRSpecificScenarios(changeRequest: string): Promise<CoverageGap[]> {
   if (!changeRequest?.trim()) return [];
 
@@ -1230,6 +1377,16 @@ async function generateSummaryStats(
   const crSpecificScenarios = generatedCRSpecificScenarios.length > 0
     ? generatedCRSpecificScenarios
     : fallbackCRSpecificScenarios;
+  const keyFindings = (baseSummaryStats?.key_findings?.length ?? 0) > 0
+    ? (baseSummaryStats?.key_findings ?? [])
+    : await generateKeyFindings(
+        changeRequest,
+        impactedTestCases,
+        mandatoryCount,
+        highPriorityCount,
+        mediumPriorityCount,
+        lowPriorityCount,
+      );
   const coverageGaps = dedupeCoverageGaps([
     ...(baseSummaryStats?.coverage_gaps ?? []),
     ...derivedCoverageGaps,
@@ -1254,6 +1411,7 @@ async function generateSummaryStats(
           "Review traced business-rule and defect coverage before adding generated tests.",
         ]
       : ["No explicit graph path was found from the change request to existing tests."],
+    key_findings: keyFindings,
   };
 }
 

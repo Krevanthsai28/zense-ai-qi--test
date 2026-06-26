@@ -100,6 +100,7 @@ export interface SummaryStats {
   coverage_gaps: CoverageGap[];
   cr_specific_scenarios?: CoverageGap[];
   optimization_opportunities: string[];
+  key_findings?: string[];
 }
 
 // ─── Generated Test Cases ────────────────────────────────────────────────────

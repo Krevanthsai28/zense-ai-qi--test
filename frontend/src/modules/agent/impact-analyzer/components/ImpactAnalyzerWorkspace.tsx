@@ -389,7 +389,7 @@ export function ImpactAnalyzerWorkspace() {
             <div className="space-y-4">
               <div className="rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5">
                 <h2 className="text-xl font-semibold">Analysis Summary & Statistics</h2>
-                <p className="text-sm text-muted-foreground">Use this view to understand urgency, coverage confidence, and regression gaps.</p>
+                <p className="text-sm text-muted-foreground">Use this view to understand urgency and LLM-generated key findings for the change request.</p>
               </div>
               {displayResult.summary_stats ? (
                 <SummaryPanel stats={displayResult.summary_stats} testCases={displayResult.impacted_test_cases || []} />
