@@ -89,6 +89,10 @@ type GraphImpactCandidate = {
   testCaseSummary?: string;
   testCaseScenario?: string;
   testCaseDescription?: string;
+  preconditions?: string[];
+  testData?: string[];
+  expectedResult?: string;
+  testSteps?: string[];
   sourceProjectId: string;
   hops: number;
   matchConfidence: number;
@@ -130,6 +134,10 @@ type HiddenTestCaseMetadata = {
   summary?: string;
   scenario?: string;
   description?: string;
+  preconditions?: string[];
+  testData?: string[];
+  expectedResult?: string;
+  testSteps?: string[];
 };
 
 function normalizeToken(value: string): string {
@@ -503,6 +511,25 @@ function asNonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function asStringArray(value: unknown): string[] | undefined {
+  if (Array.isArray(value)) {
+    const cleaned = value
+      .map((item) => (typeof item === "string" ? item.trim() : String(item ?? "").trim()))
+      .filter(Boolean);
+    return cleaned.length > 0 ? cleaned : undefined;
+  }
+
+  const text = asNonEmptyString(value);
+  if (!text) return undefined;
+
+  const split = text
+    .split(/\r?\n|\s*[;|]\s*/)
+    .map((item) => item.replace(/^[-*#\d\.\)\s]+/, "").trim())
+    .filter(Boolean);
+
+  return split.length > 1 ? split : [text];
+}
+
 function getTestCaseMetadata(node: GraphNode): HiddenTestCaseMetadata {
   const metadata = node.metadata;
   if (!metadata || typeof metadata !== "object") {
@@ -521,6 +548,16 @@ function getTestCaseMetadata(node: GraphNode): HiddenTestCaseMetadata {
       if (hiddenValue) return hiddenValue;
       const topLevelValue = asNonEmptyString(topLevelValues[key]);
       if (topLevelValue) return topLevelValue;
+    }
+    return undefined;
+  };
+
+  const pickFirstList = (keys: string[]): string[] | undefined => {
+    for (const key of keys) {
+      const hiddenValue = asStringArray(hiddenValues[key]);
+      if (hiddenValue?.length) return hiddenValue;
+      const topLevelValue = asStringArray(topLevelValues[key]);
+      if (topLevelValue?.length) return topLevelValue;
     }
     return undefined;
   };
@@ -569,11 +606,46 @@ function getTestCaseMetadata(node: GraphNode): HiddenTestCaseMetadata {
     "objective",
   ]) ?? title;
 
+  const preconditions = pickFirstList([
+    "preconditions",
+    "pre_conditions",
+    "preConditions",
+    "prerequisites",
+  ]);
+
+  const testData = pickFirstList([
+    "test_data",
+    "testData",
+    "data",
+    "sample_data",
+    "sampleData",
+  ]);
+
+  const expectedResult = pickFirst([
+    "expected_result",
+    "expectedResult",
+    "expected",
+    "result",
+    "outcome",
+  ]);
+
+  const testSteps = pickFirstList([
+    "test_steps",
+    "testSteps",
+    "steps",
+    "procedure",
+    "actions",
+  ]);
+
   return {
     title,
     summary,
     scenario,
     description,
+    preconditions,
+    testData,
+    expectedResult,
+    testSteps,
   };
 }
 
@@ -900,6 +972,10 @@ function toImpactedTestCase(candidate: GraphImpactCandidate): ImpactedTestCase {
     test_case_summary: candidate.testCaseSummary,
     test_case_scenario: candidate.testCaseScenario,
     test_case_description: candidate.testCaseDescription,
+    preconditions: candidate.preconditions,
+    test_data: candidate.testData,
+    expected_result: candidate.expectedResult,
+    test_steps: candidate.testSteps,
     priority: candidate.priority,
     impact_level: normalizedImpactLevel,
     impact_reason: candidate.impactReason,
@@ -1464,6 +1540,10 @@ async function computeGraphCandidatesForProject(
         testCaseSummary: testCaseMetadata.summary,
         testCaseScenario: testCaseMetadata.scenario,
         testCaseDescription: testCaseMetadata.description,
+        preconditions: testCaseMetadata.preconditions,
+        testData: testCaseMetadata.testData,
+        expectedResult: testCaseMetadata.expectedResult,
+        testSteps: testCaseMetadata.testSteps,
         sourceProjectId: projectId,
         hops: path.hops,
         matchConfidence,
@@ -1587,6 +1667,10 @@ export async function enrichAnalysisWithGraphImpact(
         test_case_summary:     tc.test_case_summary     ?? base.test_case_summary,
         test_case_scenario:    tc.test_case_scenario    ?? base.test_case_scenario,
         test_case_description: tc.test_case_description ?? base.test_case_description,
+        preconditions:         tc.preconditions         ?? base.preconditions,
+        test_data:             tc.test_data             ?? base.test_data,
+        expected_result:       tc.expected_result       ?? base.expected_result,
+        test_steps:            tc.test_steps            ?? base.test_steps,
         // Preserve KB requirement linkage when the graph didn't supply it
         linked_requirement_id:    tc.linked_requirement_id    ?? base.linked_requirement_id,
         linked_requirement_title: tc.linked_requirement_title ?? base.linked_requirement_title,

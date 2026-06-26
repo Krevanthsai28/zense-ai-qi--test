@@ -41,6 +41,10 @@ class ImpactedTestCase(BaseModel):
     """A test case impacted by the change request."""
     test_case_id: str
     test_case_title: str
+    preconditions: Optional[List[str]] = None
+    test_data: Optional[List[str]] = None
+    expected_result: Optional[str] = None
+    test_steps: Optional[List[str]] = None
     priority: str  # Mandatory, High, Medium, Exclusions
     impact_level: str  # High, Medium, Low
     impact_reason: str
@@ -438,6 +442,47 @@ def _infer_impact(score: float) -> str:
     return "Low"
 
 
+def _coerce_to_str_list(value: Any) -> Optional[List[str]]:
+    if value is None:
+        return None
+    if isinstance(value, list):
+        cleaned = [str(item).strip() for item in value if str(item).strip()]
+        return cleaned or None
+    text = str(value).strip()
+    if not text:
+        return None
+    parts = [segment.strip(" -*#\t") for segment in re.split(r"\r?\n|\s*[;|]\s*", text) if segment.strip()]
+    return parts or [text]
+
+
+def _extract_test_steps(metadata: dict[str, Any], content: str) -> Optional[List[str]]:
+    candidates = [
+        metadata.get("test_steps"),
+        metadata.get("testSteps"),
+        metadata.get("steps"),
+        metadata.get("procedure"),
+        metadata.get("actions"),
+    ]
+    for candidate in candidates:
+        steps = _coerce_to_str_list(candidate)
+        if steps:
+            return steps
+
+    if not content:
+        return None
+
+    extracted: List[str] = []
+    for raw_line in str(content).splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r"^(step\s*\d+|\d+[\.)]|[-*])\s+", line, flags=re.IGNORECASE):
+            cleaned = re.sub(r"^(step\s*\d+|\d+[\.)]|[-*])\s*", "", line, flags=re.IGNORECASE).strip()
+            if cleaned:
+                extracted.append(cleaned)
+    return extracted or None
+
+
 def _normalize_id_like(value: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "", value or "").lower()
 
@@ -550,9 +595,35 @@ def _to_impacted_test_case(item: dict[str, Any], change_request: str, idx: int) 
         f"Relevance={score:.2f} against current change request."
     )
 
+    preconditions = _coerce_to_str_list(
+        metadata.get("preconditions")
+        or metadata.get("pre_conditions")
+        or metadata.get("preConditions")
+        or metadata.get("prerequisites")
+    )
+    test_data = _coerce_to_str_list(
+        metadata.get("test_data")
+        or metadata.get("testData")
+        or metadata.get("data")
+        or metadata.get("sample_data")
+    )
+    expected_result_raw = (
+        metadata.get("expected_result")
+        or metadata.get("expectedResult")
+        or metadata.get("expected")
+        or metadata.get("result")
+        or metadata.get("outcome")
+    )
+    expected_result = str(expected_result_raw).strip() if expected_result_raw else None
+    test_steps = _extract_test_steps(metadata, str(content))
+
     return ImpactedTestCase(
         test_case_id=str(test_case_id),
         test_case_title=str(title) if title else f"Impacted scenario derived from KB item {idx}",
+        preconditions=preconditions,
+        test_data=test_data,
+        expected_result=expected_result,
+        test_steps=test_steps,
         priority=_infer_priority(joined),
         impact_level=_infer_impact(score),
         impact_reason=reason,

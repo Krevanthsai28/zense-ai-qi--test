@@ -45,6 +45,10 @@ export interface ImpactedTestCase {
   test_case_summary?: string;
   test_case_scenario?: string;
   test_case_description?: string;
+  preconditions?: string[];
+  test_data?: string[];
+  expected_result?: string;
+  test_steps?: string[];
   priority: ImpactPriority;
   impact_level: "High" | "Medium" | "Low";
   impact_reason: string;
