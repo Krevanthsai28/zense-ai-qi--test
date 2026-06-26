@@ -77,6 +77,9 @@ class GeneratedTestCase(BaseModel):
     test_case_id: str
     test_case_title: str
     description: str
+    preconditions: Optional[List[str]] = None
+    test_data: Optional[List[str]] = None
+    expected_result: Optional[str] = None
     acceptance_criteria: List[str]
     priority: str
     generated_by: str  # Agent name (deepspeci, casegeni, etc.)
@@ -596,7 +599,11 @@ def _format_casegeni_input(change_request: str, coverage_gaps: List[CoverageGap]
         "# Impact Analyzer Request\n\n"
         f"Change Request:\n{change_request}\n\n"
         "## Coverage Gaps to Address\n"
-        f"{gaps_text or '- No explicit gaps; generate regression-strengthening tests.'}\n"
+        f"{gaps_text or '- No explicit gaps; generate regression-strengthening tests.'}\n\n"
+        "## Generation Constraints\n"
+        "- Generate only UI-layer functional test cases.\n"
+        "- Exclude exception-handling scenarios.\n"
+        "- For each scenario/acceptance-criterion, keep generated count between 6 and 8 tests.\n"
     )
 
 
@@ -638,10 +645,27 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
         else:
             ac = ["Then the system should behave as expected for the impacted change scope"]
 
+    def _to_str_list(value: Any) -> Optional[List[str]]:
+        if value is None:
+            return None
+        if isinstance(value, list):
+            cleaned = [str(v).strip() for v in value if str(v).strip()]
+            return cleaned or None
+        text = str(value).strip()
+        return [text] if text else None
+
+    preconditions = _to_str_list(tc.get("preconditions"))
+    test_data = _to_str_list(tc.get("test_data"))
+    expected_result_raw = tc.get("expected_result") or tc.get("expected")
+    expected_result = str(expected_result_raw).strip() if expected_result_raw else None
+
     return GeneratedTestCase(
         test_case_id=str(tc_id),
         test_case_title=str(title),
         description=str(objective),
+        preconditions=preconditions,
+        test_data=test_data,
+        expected_result=expected_result,
         acceptance_criteria=ac,
         priority=priority,
         generated_by="casegeni",
@@ -664,12 +688,12 @@ def _generate_tests_via_casegeni(
         "text": _format_casegeni_input(change_request, coverage_gaps),
         "execution_mode": "online",
         "reviewer_mode": "online",
-        "layers": ["UI", "API", "Database", "ETL"],
+        "layers": ["UI"],
         "test_types": ["Functional"],
-        "nf_subtypes": ["Security", "Performance", "Compatibility"],
+        "nf_subtypes": [],
         "execution_tags": ["Regression", "Smoke"],
         "max_test_count": max(10, min(60, len(impacted_test_cases) * 3 or 12)),
-        "max_per_ac": 6,
+        "max_per_ac": 8,
         "use_llm": True,
         "llm_model": llm_model,
         "llm_temperature": llm_temperature,
@@ -703,6 +727,12 @@ def _generate_tests_via_casegeni(
         generated: List[GeneratedTestCase] = []
         for idx, tc in enumerate(test_cases, start=1):
             if not isinstance(tc, dict):
+                continue
+            layer = str(tc.get("test_case_layer") or tc.get("layer") or "").strip().lower()
+            scenario_type = str(tc.get("scenario_type") or "").strip().lower()
+            if layer and layer != "ui":
+                continue
+            if scenario_type == "exception handling":
                 continue
             generated.append(_to_generated_test_case(tc, idx))
 

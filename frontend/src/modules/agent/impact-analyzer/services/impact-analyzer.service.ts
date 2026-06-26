@@ -205,70 +205,90 @@ export async function generateFromBDDScenarios(
     llmProvider?: string;
   },
 ): Promise<GeneratedTestCase[]> {
-  const scenarioBlocks = bddGaps
-    .filter((gap) => gap.bdd_scenarios && gap.bdd_scenarios.length > 0)
-    .map((gap) => {
-      const scenariosText = gap.bdd_scenarios!
-        .map((s) => {
-          const thenLines = (s.then ?? []).map((t) => `    And ${t}`).join("\n");
-          return `  Scenario: ${s.title}\n    Given ${s.given}\n    When ${s.when}\n${thenLines}`;
-        })
-        .join("\n\n");
-      return `### ${gap.description} (Severity: ${gap.severity})\n\n${scenariosText}`;
-    })
-    .join("\n\n---\n\n");
+  const scenarioUnits = bddGaps
+    .flatMap((gap) => (gap.bdd_scenarios ?? []).map((scenario, scenarioIndex) => ({
+      gap,
+      scenario,
+      scenarioIndex,
+    })));
 
-  if (!scenarioBlocks.trim()) {
+  if (scenarioUnits.length === 0) {
     return [];
   }
 
-  const inputText =
-    `# CR-Specific BDD Test Scenarios\n\n` +
-    `**Change Request:** ${changeRequest}\n\n` +
-    `## BDD Scenarios to Convert into Test Cases\n\n` +
-    scenarioBlocks;
-
-  const requestBody: Record<string, unknown> = {
-    text: inputText,
-    execution_mode: "online",
-    reviewer_mode: "online",
-    layers: ["UI", "API", "Database"],
-    test_types: ["Functional"],
-    nf_subtypes: [],
-    execution_tags: ["Regression", "Smoke"],
-    max_test_count: 60,
-    max_per_ac: 6,
-    use_llm: true,
-    llm_temperature: 1.0,
-    kb_enabled: false,
-    kb_project_ids: options?.kbProjectIds ?? [],
-  };
-
-  if (options?.llmApiKey) requestBody.llm_api_key = options.llmApiKey;
-  if (options?.llmProvider) requestBody.llm_provider = options.llmProvider;
-
   try {
-    let completedTestCases: unknown[] = [];
+    const listify = (value: unknown): string[] | undefined => {
+      if (Array.isArray(value)) {
+        const cleaned = value.map((x) => String(x ?? "").trim()).filter(Boolean);
+        return cleaned.length > 0 ? cleaned : undefined;
+      }
+      if (typeof value === "string" && value.trim()) return [value.trim()];
+      return undefined;
+    };
 
-    await streamAgent<Record<string, unknown>>({
-      agentCode: "casegeni",
-      input: requestBody,
-      onEvent: (ev: AgentStreamEvent) => {
-        const payload = ev.data as Record<string, unknown> | null;
-        if (!payload || typeof payload !== "object") return;
-        if ((payload as Record<string, unknown>).event === "complete") {
-          const result = (payload as Record<string, unknown>).result as Record<string, unknown> | undefined;
-          if (result && Array.isArray(result.test_cases)) {
-            completedTestCases = result.test_cases as unknown[];
+    const mappedCases: GeneratedTestCase[] = [];
+
+    for (const unit of scenarioUnits) {
+      const thenLines = (unit.scenario.then ?? []).map((t) => `    And ${t}`).join("\n");
+      const scenarioBlock =
+        `### ${unit.gap.description} (Severity: ${unit.gap.severity})\n\n` +
+        `  Scenario: ${unit.scenario.title}\n` +
+        `    Given ${unit.scenario.given}\n` +
+        `    When ${unit.scenario.when}\n` +
+        `${thenLines}`;
+
+      const inputText =
+        `# CR-Specific BDD Test Scenarios\n\n` +
+        `**Change Request:** ${changeRequest}\n\n` +
+        `## BDD Scenario to Convert into Test Cases\n\n` +
+        `## Generation Constraints\n` +
+        `- Generate only UI-layer functional test cases.\n` +
+        `- Exclude exception-handling scenarios.\n` +
+        `- Generate between 6 and 8 test cases for this single scenario.\n\n` +
+        scenarioBlock;
+
+      const requestBody: Record<string, unknown> = {
+        text: inputText,
+        execution_mode: "online",
+        reviewer_mode: "online",
+        layers: ["UI"],
+        test_types: ["Functional"],
+        nf_subtypes: [],
+        execution_tags: ["Regression", "Smoke"],
+        max_test_count: 8,
+        max_per_ac: 8,
+        use_llm: true,
+        llm_temperature: 1.0,
+        kb_enabled: false,
+        kb_project_ids: options?.kbProjectIds ?? [],
+      };
+
+      if (options?.llmApiKey) requestBody.llm_api_key = options.llmApiKey;
+      if (options?.llmProvider) requestBody.llm_provider = options.llmProvider;
+
+      let completedTestCases: unknown[] = [];
+      await streamAgent<Record<string, unknown>>({
+        agentCode: "casegeni",
+        input: requestBody,
+        onEvent: (ev: AgentStreamEvent) => {
+          const payload = ev.data as Record<string, unknown> | null;
+          if (!payload || typeof payload !== "object") return;
+          if ((payload as Record<string, unknown>).event === "complete") {
+            const result = (payload as Record<string, unknown>).result as Record<string, unknown> | undefined;
+            if (result && Array.isArray(result.test_cases)) {
+              completedTestCases = result.test_cases as unknown[];
+            }
           }
-        }
-      },
-    });
+        },
+      });
 
-    if (completedTestCases.length === 0) return [];
-
-    return completedTestCases.map((tc: unknown, idx: number) => {
+      const scenarioCases = completedTestCases.flatMap((tc: unknown, idx: number) => {
       const t = tc as Record<string, unknown>;
+      const layer = ((t.test_case_layer as string) ?? (t.layer as string) ?? "").trim();
+      const scenarioType = ((t.scenario_type as string) ?? "").trim();
+      if (layer && layer.toLowerCase() !== "ui") return [];
+      if (scenarioType.toLowerCase() === "exception handling") return [];
+
       const rawSteps = t.steps as unknown[] | undefined;
       const steps: string[] = Array.isArray(rawSteps)
         ? rawSteps.slice(0, 8).map((s) => {
@@ -279,23 +299,36 @@ export async function generateFromBDDScenarios(
             return exp ? `${step} → ${exp}` : step;
           })
         : [];
+
+      const expectedResult = String((t.expected_result ?? t.expected ?? "") as string).trim() || undefined;
+
       const ac: string[] =
         steps.length > 0
           ? steps
-          : [(t.expected_result as string) || "Then the system behaves as expected."];
+          : [expectedResult || "Then the system behaves as expected."];
 
-      return {
-        test_case_id: (t.test_case_id as string) || `BDD-TC-${String(idx + 1).padStart(3, "0")}`,
+      return [{
+        test_case_id:
+          (t.test_case_id as string)
+          || `BDD-${String(mappedCases.length + idx + 1).padStart(4, "0")}`,
         test_case_title: (t.title ?? t.test_case_title ?? `BDD scenario ${idx + 1}`) as string,
         description: (t.objective ?? t.description ?? t.ac_text ?? "") as string,
+        preconditions: listify(t.preconditions),
+        test_data: listify(t.test_data),
+        expected_result: expectedResult,
         acceptance_criteria: ac,
         priority: mapCaseGeniPriority((t.priority as string) ?? "P2"),
         generated_by: "casegeni",
         source: "bdd_generated" as const,
         scenario_type: (t.scenario_type as string) ?? "Positive",
         layer: (t.test_case_layer as string) ?? "UI",
-      } satisfies GeneratedTestCase;
-    });
+      } satisfies GeneratedTestCase];
+      }).slice(0, 8);
+
+      mappedCases.push(...scenarioCases);
+    }
+
+    return mappedCases;
   } catch (err) {
     console.warn("[ImpactAnalyzer] generateFromBDDScenarios error:", err);
     return [];

@@ -109,6 +109,9 @@ export interface GeneratedTestCase {
   test_case_id: string;
   test_case_title: string;
   description: string;
+  preconditions?: string[];
+  test_data?: string[];
+  expected_result?: string;
   acceptance_criteria: string[];
   priority: ImpactPriority;
   generated_by: string;

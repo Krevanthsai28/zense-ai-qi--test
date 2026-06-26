@@ -190,12 +190,7 @@ export function ImpactAnalyzerWorkspace() {
       if (newCases.length > 0) {
         const mergedResult: AnalysisResult = {
           ...displayResult,
-          generated_test_cases: [
-            ...newCases,
-            ...(displayResult.generated_test_cases ?? []).filter(
-              (existing) => !newCases.some((n) => n.test_case_id === existing.test_case_id),
-            ),
-          ],
+          generated_test_cases: newCases,
         };
         setResult(mergedResult);
         setSavedResults(mergedResult);
