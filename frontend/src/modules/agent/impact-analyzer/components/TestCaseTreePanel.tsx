@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, AlertCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import type { ImpactedTestCase, GeneratedTestCase } from "../types";
 
@@ -13,21 +14,47 @@ interface TestCaseTreePanelProps {
 }
 
 interface TreeNode {
-  id: string;
-  label: string;
+  nodeKey: string;
+  testCaseId: string;
+  title: string;
+  summary?: string;
   type: "existing" | "generated";
   data: ImpactedTestCase | GeneratedTestCase;
   priority: string;
   impactLevel?: string;
 }
 
+interface PriorityGroup {
+  key: string;
+  label: string;
+  nodes: TreeNode[];
+}
+
+const PRIORITY_ORDER = ["Mandatory", "High", "Medium", "Low", "Exclusions"] as const;
+
 export function TestCaseTreePanel({
   existingTestCases,
   generatedTestCases,
 }: TestCaseTreePanelProps) {
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(
-    new Set(["existing", "generated"])
+    new Set([
+      "existing",
+      "generated",
+      "existing:priority:Mandatory",
+      "existing:priority:High",
+      "existing:priority:Medium",
+      "existing:priority:Low",
+      "existing:priority:Exclusions",
+      "existing:priority:Unspecified",
+      "generated:priority:Mandatory",
+      "generated:priority:High",
+      "generated:priority:Medium",
+      "generated:priority:Low",
+      "generated:priority:Exclusions",
+      "generated:priority:Unspecified",
+    ])
   );
+  const [selectedNodeKeys, setSelectedNodeKeys] = useState<Set<string>>(new Set());
 
   const toggleNode = (id: string) => {
     const newExpanded = new Set(expandedNodes);
@@ -40,8 +67,10 @@ export function TestCaseTreePanel({
   };
 
   const existingNodes: TreeNode[] = existingTestCases.map((tc) => ({
-    id: tc.test_case_id,
-    label: tc.test_case_title,
+    nodeKey: `existing:${tc.test_case_id}`,
+    testCaseId: tc.test_case_id,
+    title: tc.test_case_title,
+    summary: tc.test_case_summary || tc.test_case_scenario || tc.test_case_description || tc.impact_reason,
     type: "existing",
     data: tc,
     priority: tc.priority,
@@ -49,22 +78,87 @@ export function TestCaseTreePanel({
   }));
 
   const generatedNodes: TreeNode[] = generatedTestCases.map((tc) => ({
-    id: tc.test_case_id,
-    label: tc.test_case_title,
+    nodeKey: `generated:${tc.test_case_id}`,
+    testCaseId: tc.test_case_id,
+    title: tc.test_case_title,
+    summary: tc.description || tc.expected_result,
     type: "generated",
     data: tc,
     priority: tc.priority,
   }));
 
+  const toPriorityGroups = (prefix: "existing" | "generated", nodes: TreeNode[]): PriorityGroup[] => {
+    const byPriority = new Map<string, TreeNode[]>();
+    for (const node of nodes) {
+      const key = node.priority || "Unspecified";
+      byPriority.set(key, [...(byPriority.get(key) ?? []), node]);
+    }
+
+    return Array.from(byPriority.entries())
+      .sort((a, b) => {
+        const indexA = PRIORITY_ORDER.indexOf(a[0] as (typeof PRIORITY_ORDER)[number]);
+        const indexB = PRIORITY_ORDER.indexOf(b[0] as (typeof PRIORITY_ORDER)[number]);
+        const orderA = indexA === -1 ? 999 : indexA;
+        const orderB = indexB === -1 ? 999 : indexB;
+        if (orderA !== orderB) return orderA - orderB;
+        return a[0].localeCompare(b[0]);
+      })
+      .map(([priority, groupedNodes]) => ({
+        key: `${prefix}:priority:${priority}`,
+        label: priority,
+        nodes: groupedNodes,
+      }));
+  };
+
+  const existingGroups = useMemo(() => toPriorityGroups("existing", existingNodes), [existingNodes]);
+  const generatedGroups = useMemo(() => toPriorityGroups("generated", generatedNodes), [generatedNodes]);
+
+  const getSelectionState = (nodeKeys: string[]): boolean | "indeterminate" => {
+    if (nodeKeys.length === 0) return false;
+    let selectedCount = 0;
+    for (const nodeKey of nodeKeys) {
+      if (selectedNodeKeys.has(nodeKey)) selectedCount += 1;
+    }
+    if (selectedCount === 0) return false;
+    if (selectedCount === nodeKeys.length) return true;
+    return "indeterminate";
+  };
+
+  const toggleSelectionForNode = (nodeKey: string, checked: boolean) => {
+    setSelectedNodeKeys((prev) => {
+      const next = new Set(prev);
+      if (checked) {
+        next.add(nodeKey);
+      } else {
+        next.delete(nodeKey);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectionForMany = (nodeKeys: string[], checked: boolean) => {
+    setSelectedNodeKeys((prev) => {
+      const next = new Set(prev);
+      for (const nodeKey of nodeKeys) {
+        if (checked) {
+          next.add(nodeKey);
+        } else {
+          next.delete(nodeKey);
+        }
+      }
+      return next;
+    });
+  };
+
   const TreeNodeComponent = ({ node, depth = 0 }: { node: TreeNode; depth?: number }) => {
     const isLeaf = true;
-    const isExpanded = expandedNodes.has(node.id);
+    const isExpanded = expandedNodes.has(node.nodeKey);
     const isExisting = node.type === "existing";
     const existingTestCase = node.data as ImpactedTestCase;
-    const generatedTestCase = node.data as GeneratedTestCase;
+    const nodeSelected = selectedNodeKeys.has(node.nodeKey);
 
     return (
-      <div key={node.id}>
+      <div key={node.nodeKey}>
         <div
           className={cn(
             "flex items-center gap-2 py-2 px-3 rounded-lg hover:bg-muted/50 transition-colors cursor-pointer",
@@ -76,8 +170,9 @@ export function TestCaseTreePanel({
         >
           {!isLeaf ? (
             <button
-              onClick={() => toggleNode(node.id)}
+              onClick={() => toggleNode(node.nodeKey)}
               className="flex-shrink-0 hover:bg-muted rounded"
+              type="button"
             >
               {isExpanded ? (
                 <ChevronDown className="w-4 h-4" />
@@ -89,6 +184,12 @@ export function TestCaseTreePanel({
             <div className="w-4" />
           )}
 
+          <Checkbox
+            checked={nodeSelected}
+            onCheckedChange={(checked) => toggleSelectionForNode(node.nodeKey, checked === true)}
+            aria-label={`Select ${node.testCaseId}`}
+          />
+
           <Badge
             className={cn(
               "flex-shrink-0 font-mono text-xs",
@@ -97,11 +198,14 @@ export function TestCaseTreePanel({
                 : "bg-blue-200 text-blue-900 dark:bg-blue-800 dark:text-blue-100"
             )}
           >
-            {node.priority}
+            {node.testCaseId}
           </Badge>
 
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-foreground truncate">{node.label}</p>
+            <p className="text-sm font-medium text-foreground truncate">{node.title || node.testCaseId}</p>
+            {node.summary && (
+              <p className="text-xs text-muted-foreground truncate">{node.summary}</p>
+            )}
           </div>
 
           <Badge
@@ -134,6 +238,52 @@ export function TestCaseTreePanel({
     );
   };
 
+  const renderPriorityGroup = ({ group, depth = 1 }: { group: PriorityGroup; depth?: number }) => {
+    const isExpanded = expandedNodes.has(group.key);
+    const groupNodeKeys = group.nodes.map((node) => node.nodeKey);
+    const groupSelection = getSelectionState(groupNodeKeys);
+
+    return (
+      <div key={group.key} className="space-y-1">
+        <div
+          className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2"
+          style={{ marginLeft: `${depth * 12}px` }}
+        >
+          <button
+            onClick={() => toggleNode(group.key)}
+            className="flex-shrink-0 hover:bg-muted rounded"
+            type="button"
+          >
+            {isExpanded ? (
+              <ChevronDown className="w-4 h-4" />
+            ) : (
+              <ChevronRight className="w-4 h-4" />
+            )}
+          </button>
+
+          <Checkbox
+            checked={groupSelection}
+            onCheckedChange={(checked) => toggleSelectionForMany(groupNodeKeys, checked === true)}
+            aria-label={`Select ${group.label} test cases`}
+          />
+
+          <p className="text-sm font-medium">{group.label}</p>
+          <Badge variant="outline" className="font-mono text-xs">
+            {group.nodes.length}
+          </Badge>
+        </div>
+
+        {isExpanded && (
+          <div className="space-y-1">
+            {group.nodes.map((node) => (
+              <TreeNodeComponent key={node.nodeKey} node={node} depth={depth + 1} />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-gradient-to-r from-primary/5 via-background to-cyan-500/5 p-4 text-foreground">
@@ -162,10 +312,21 @@ export function TestCaseTreePanel({
             {existingNodes.length === 0 ? (
               <p className="text-sm text-muted-foreground">No existing test cases found.</p>
             ) : (
-              <div className="space-y-1">
-                {existingNodes.map((node) => (
-                  <TreeNodeComponent key={node.id} node={node} depth={1} />
-                ))}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      checked={getSelectionState(existingNodes.map((n) => n.nodeKey))}
+                      onCheckedChange={(checked) => toggleSelectionForMany(existingNodes.map((n) => n.nodeKey), checked === true)}
+                      aria-label="Select all existing test cases"
+                    />
+                    <p className="text-sm font-medium">Select all existing</p>
+                  </div>
+                  <Badge variant="outline" className="font-mono text-xs">
+                    {Array.from(selectedNodeKeys).filter((key) => key.startsWith("existing:")).length}/{existingNodes.length}
+                  </Badge>
+                </div>
+                {existingGroups.map((group) => renderPriorityGroup({ group, depth: 1 }))}
               </div>
             )}
           </CardContent>
@@ -188,10 +349,21 @@ export function TestCaseTreePanel({
             {generatedNodes.length === 0 ? (
               <p className="text-sm text-muted-foreground">No new test cases generated.</p>
             ) : (
-              <div className="space-y-1">
-                {generatedNodes.map((node) => (
-                  <TreeNodeComponent key={node.id} node={node} depth={1} />
-                ))}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      checked={getSelectionState(generatedNodes.map((n) => n.nodeKey))}
+                      onCheckedChange={(checked) => toggleSelectionForMany(generatedNodes.map((n) => n.nodeKey), checked === true)}
+                      aria-label="Select all generated test cases"
+                    />
+                    <p className="text-sm font-medium">Select all generated</p>
+                  </div>
+                  <Badge variant="outline" className="font-mono text-xs">
+                    {Array.from(selectedNodeKeys).filter((key) => key.startsWith("generated:")).length}/{generatedNodes.length}
+                  </Badge>
+                </div>
+                {generatedGroups.map((group) => renderPriorityGroup({ group, depth: 1 }))}
               </div>
             )}
           </CardContent>
