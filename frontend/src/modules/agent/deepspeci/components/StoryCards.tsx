@@ -531,8 +531,13 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
 
                   {/* Section 2: Acceptance Criteria comparison */}
                   {acChanged && (() => {
-                    // Strip metadata noise the LLM sometimes emits as AC items
-                    const acNoise = /^[\w][\w\s]*:\s*$|^Generated\s+\S+\s+by\s+\w+\.?$/i;
+                    // Strip metadata noise the LLM sometimes emits as AC items:
+                    // • Header-only labels like "Criteria:"
+                    // • "Generated X by Y." lines
+                    // • Raw JSON outer-field fragments leaking from backend
+                    //   (improvement_notes / invest_compliance / duplication_report)
+                    // • Lines beginning with JSON closing/opening brackets
+                    const acNoise = /^[\w][\w\s]*:\s*$|^Generated\s+\S+\s+by\s+\w+\.?$|"(?:improvement_notes|invest_compliance|duplication_report|user_stories)"\s*:|^[}\]]/i;
                     const origAC = (original!.acceptance_criteria ?? []).filter(ac => !acNoise.test(ac.trim()));
                     const refinedAC = (story.acceptance_criteria ?? []).filter(ac => !acNoise.test(ac.trim()));
                     // Build a set of original AC texts for detecting new ACs

@@ -1795,7 +1795,11 @@ def critique_and_refine_node(state: DeepSpecState):
             f"    - Remove or rewrite any AC that lacks a measurable Then clause\n\n"
             f"Return ONLY valid JSON. Do NOT include explanations, text, markdown, or comments.\n"
             f"Ensure proper escaping of quotes and special characters.\n"
-            f"Output must be directly parsable by json.loads().\n\n"
+            f"Output must be directly parsable by json.loads().\n"
+            f"CRITICAL JSON FORMATTING:\n"
+            f"  - Write URLs without surrounding double quotes (bare URL, no \"quotes\" around it)\n"
+            f"  - For UI element names inside AC strings, use single quotes: click the 'Submit' button\n"
+            f"  - Never embed a literal double-quote character inside a JSON string value\n\n"
             f"Output format:\n{json_template}\n\n"
             f"Stories to refine ({chunk_count} total):\n{chunk_json}\n"
         )
@@ -1887,6 +1891,60 @@ def critique_and_refine_node(state: DeepSpecState):
             # Empty list — flag error, do NOT silently fall back
             print(f"   [critique] ERROR: Refined stories list is empty — flagging error")
             refined = [{**s, "_refinement_error": "Empty refinement output"} if isinstance(s, dict) else s for s in stories]
+
+        # ── Sanitize: remove JSON artifacts / non-BDD items from AC lists ──
+        # The LLM occasionally leaks improvement_notes.changes strings or raw
+        # JSON fragments (invest_compliance, duplication_report) into the
+        # acceptance_criteria array. Strip them before downstream processing.
+        import re as _re_ac_san
+        _AC_JSON_FIELD = _re_ac_san.compile(
+            r'"(?:improvement_notes|invest_compliance|duplication_report|user_stories|story_id|changes)"\s*:',
+            _re_ac_san.IGNORECASE,
+        )
+        _BDD_KEYWORDS = _re_ac_san.compile(r'\bgiven\b|\bwhen\b|\bthen\b', _re_ac_san.IGNORECASE)
+        # Build original AC count map so we only apply the BDD filter to items
+        # that were added by the LLM (i.e. beyond the original count)
+        _orig_ac_counts = {
+            s.get("story_id", ""): len(s.get("acceptance_criteria", []))
+            for s in stories
+            if isinstance(s, dict)
+        }
+        if isinstance(refined, list):
+            for _rs in refined:
+                if not isinstance(_rs, dict):
+                    continue
+                _acs = _rs.get("acceptance_criteria", [])
+                if not isinstance(_acs, list):
+                    continue
+                _orig_n = _orig_ac_counts.get(_rs.get("story_id", ""), 0)
+                _clean = []
+                for _i, _ac in enumerate(_acs):
+                    if not isinstance(_ac, str):
+                        continue
+                    _s = _ac.strip()
+                    # Definitely corrupted: starts with JSON closing/opening brackets
+                    if _s.startswith(('}', ']', '{')):
+                        print(f"   [sanitize_acs] {_rs.get('story_id','?')}: stripped JSON bracket: {_s[:40]}")
+                        continue
+                    # Contains outer JSON field markers — may have valid BDD before the marker
+                    _json_match = _AC_JSON_FIELD.search(_s)
+                    if _json_match:
+                        _prefix = _s[:_json_match.start()].rstrip(' ,"\']\\')
+                        if len(_prefix) > 30 and _BDD_KEYWORDS.search(_prefix):
+                            # Valid AC with JSON tail — keep just the AC part
+                            print(f"   [sanitize_acs] {_rs.get('story_id','?')}: truncated JSON tail from AC[{_i}]: {_prefix[:60]}")
+                            _clean.append(_prefix)
+                        else:
+                            print(f"   [sanitize_acs] {_rs.get('story_id','?')}: stripped pure JSON artifact [{_i}]: {_s[:70]}")
+                        continue
+                    # Likely leaked from improvement_notes.changes: item beyond the
+                    # original AC count that contains no BDD keywords at all
+                    if _i >= _orig_n and not _BDD_KEYWORDS.search(_s):
+                        print(f"   [sanitize_acs] {_rs.get('story_id','?')}: stripped non-BDD extra item [{_i}]: {_s[:70]}")
+                        continue
+                    _clean.append(_ac)
+                if len(_clean) < len(_acs):
+                    _rs["acceptance_criteria"] = _clean
 
         # Safeguard: ensure AC numbering is sequential and unique (replace, not merge)
         import re as _re

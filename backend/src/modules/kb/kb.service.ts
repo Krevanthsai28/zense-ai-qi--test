@@ -313,6 +313,8 @@ export const kbService = {
       sectorLabel: string;
       jiraProjectKey: string;
       storyTypes?: string[];
+      appUrl?: string;
+      testFocus?: "ui-automation" | "accessibility" | "standard";
     },
   ): Promise<Array<{
     storyId: string;
@@ -371,7 +373,51 @@ export const kbService = {
       storyTypesGuidance = `\nFocus Areas: Generate stories covering these types: ${typeDescriptions}.\nEach story should cover ONE of these types — ensure diversity across the 3 stories.\n`;
     }
 
-    const prompt = `You are a Business Analyst writing rough FIRST-DRAFT user stories for a demo.
+    const isUIMode = input.testFocus === "ui-automation" || input.testFocus === "accessibility";
+    const urlLine = input.appUrl ? `Application URL: ${input.appUrl}\n` : "";
+    const accessibilityExtra = input.testFocus === "accessibility"
+      ? "- At least one story must cover keyboard navigation, ARIA labels, or colour-contrast compliance.\n"
+      : "";
+
+    const prompt = isUIMode
+      ? `You are a senior QA automation engineer writing FIRST-DRAFT user stories for automated UI testing.
+
+Project: "${input.projectName}"
+${urlLine}Sector: ${input.sectorLabel}
+${contextBlock}${storyTypesGuidance}
+Generate exactly 3 user stories that a QA engineer can implement as Playwright or Selenium test scripts.
+These stories are INTENTIONALLY incomplete drafts — they will be refined live using an AI tool during the demo.
+
+Each story MUST:
+- Describe a specific UI interaction visible in the crawled content (navigation, form submission, search, authentication, CTA)
+- Reference real UI elements: specific buttons, navigation links, form fields, page sections, or modals
+- Include the page URL or navigation path where the interaction occurs
+- Use strict BDD Given/When/Then acceptance criteria:
+    Given  → specific page URL and user's starting state
+    When   → a precise browser action (click a named button, fill a named field, navigate to a path)
+    Then   → a verifiable UI outcome (element becomes visible, URL changes, specific text appears)
+${accessibilityExtra}
+Return ONLY valid JSON in this exact shape (no markdown, no commentary):
+{
+  "stories": [
+    {
+      "title": "<Short action-oriented title, e.g. 'Header Navigation to Business Services'>",
+      "description": "<one-sentence description of the UI journey>",
+      "acceptanceCriteria": [
+        "AC1: Given [page URL and user state], When [precise UI action], Then [verifiable outcome]",
+        "AC2: Given [page URL and user state], When [precise UI action], Then [verifiable outcome]",
+        "AC3: Given [page URL and user state], When [precise UI action], Then [verifiable outcome]"
+      ]
+    }
+  ]
+}
+
+Rules:
+- Titles must be short action-oriented feature titles (3-7 words)
+- ACs must follow the Given/When/Then format — no vague language
+- Stories must be specific to the crawled UI content, not abstract business capabilities
+- Cover different journey types: navigation, form submission, search/filter, and authentication`
+      : `You are a Business Analyst writing rough FIRST-DRAFT user stories for a demo.
 
 Project: "${input.projectName}"
 Sector: ${input.sectorLabel}

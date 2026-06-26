@@ -9,6 +9,8 @@ interface GenerateSampleStoriesBody {
   sectorLabel: string;
   jiraProjectKey: string;
   storyTypes?: string[];
+  appUrl?: string;
+  testFocus?: "ui-automation" | "accessibility" | "standard";
 }
 
 export const kbController = {
@@ -54,6 +56,8 @@ export const kbController = {
         sectorLabel: body.sectorLabel ?? body.projectName,
         jiraProjectKey: body.jiraProjectKey,
         storyTypes: body.storyTypes,
+        appUrl: body.appUrl,
+        testFocus: body.testFocus,
       });
       res.json({ success: true, data: { stories } });
     } catch (err) {

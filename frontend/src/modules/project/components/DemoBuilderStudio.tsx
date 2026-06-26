@@ -73,8 +73,53 @@ function buildSeedText(
   appDescription: string,
   template: PipelineTemplate,
 ): string {
+  const url = appUrl.trim();
+
+  const agentIds = template.agents.map((a) => a.agentId);
+  const isUIAutomation   = agentIds.includes("auto-playpilot");
+  const isAccessibility  = agentIds.includes("accessibility-intelligence");
+  const isPlaywrightMode = url && (isUIAutomation || isAccessibility);
+
+  if (isPlaywrightMode) {
+    const scope = appDescription.trim() || template.useCase;
+    const focusLabel = isAccessibility && !isUIAutomation
+      ? "accessibility and WCAG compliance"
+      : isAccessibility
+      ? "UI automation and accessibility"
+      : "UI automation";
+    const lines = [
+      `You are a senior QA automation engineer writing user stories for ${focusLabel} testing of: ${url}`,
+      `Application: ${projectName}`,
+      `Scope: ${scope}`,
+      ``,
+      `Generate 5 user stories that a QA engineer can directly implement as Playwright or Selenium test scripts.`,
+      ``,
+      `Every user story MUST:`,
+      `- Describe a concrete UI interaction or end-to-end journey on the live application`,
+      `- Reference real, visible UI elements: specific page sections, navigation links, buttons, form fields, modals, and CTAs`,
+      `- State the exact page URL or navigation path where the interaction happens`,
+      `- Use strict BDD Given/When/Then acceptance criteria where:`,
+      `    Given  → identifies the specific page URL and the user's starting state`,
+      `    When   → describes a precise UI action (click, fill, select, submit, hover)`,
+      `    Then   → asserts a verifiable UI outcome (element visible, URL changes, text appears, redirect happens)`,
+      `- Each story should cover a different user journey type: navigation flows, form submission,`,
+      `  search or filtering, authentication, and a key CTA or conversion step`,
+      ...(isAccessibility ? [
+        `- Include accessibility-specific criteria: keyboard navigation, ARIA labels, colour contrast, focus management`,
+      ] : []),
+      ``,
+      `Do NOT generate abstract business-capability or feature-description stories.`,
+      `Write stories as if you are about to record them in Playwright — every step must map to a real browser action.`,
+    ];
+    if (template.sampleRequirements) {
+      lines.push(``, `---`, ``, `Sample Requirements:`, template.sampleRequirements);
+    }
+    return lines.join("\n");
+  }
+
+  // Standard prompt for non-automation templates (security, performance, data, etc.)
   const lines: string[] = [`Application: ${projectName}`];
-  if (appUrl.trim()) lines.push(`Application URL: ${appUrl.trim()}`);
+  if (url) lines.push(`Application URL: ${url}`);
   if (appDescription.trim()) lines.push(`Description: ${appDescription.trim()}`);
   lines.push(`Domain / Use Case: ${template.useCase}`);
   lines.push(`Requirements: Generate exactly 5 detailed user stories.`);
@@ -404,12 +449,19 @@ export function DemoBuilderStudio() {
       // ── Step: Seed Jira — create the Epic + 5 draft stories, capture epicKey for DeepSpeci to reuse ──
       setCreatingStepIndex(3);
       let existingJiraEpicKey: string | undefined;
+      const _tplAgentIds = selectedTemplate.agents.map((a) => a.agentId);
+      const _isUIAuto   = _tplAgentIds.includes("auto-playpilot");
+      const _isA11y     = _tplAgentIds.includes("accessibility-intelligence");
+      const _testFocus: "ui-automation" | "accessibility" | "standard" =
+        _isA11y && !_isUIAuto ? "accessibility" : _isUIAuto ? "ui-automation" : "standard";
       const sampleRows = await generateKBSampleStories({
         kbProjectId: kbAgentId ?? kbExternalId ?? kbSlug,
         projectName: projectName.trim(),
         sectorLabel: sectorConfig?.label ?? sector,
         jiraProjectKey: selectedJiraKey,
         storyTypes: selectedStoryTypes.length > 0 ? selectedStoryTypes : undefined,
+        appUrl: appUrl.trim() || undefined,
+        testFocus: _testFocus,
       });
       const epicName = `${projectName.trim()} — Feature Backlog`;
       try {

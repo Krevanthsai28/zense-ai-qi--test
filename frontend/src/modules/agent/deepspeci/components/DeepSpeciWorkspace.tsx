@@ -609,7 +609,6 @@ export function DeepSpeciWorkspace() {
           onAnalyze={handleAnalyze}
           config={config}
           onConfigChange={setConfig}
-          initialText={demoPackSeedText ?? undefined}
         />
       )}
 
