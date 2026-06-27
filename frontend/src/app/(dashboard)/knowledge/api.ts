@@ -208,10 +208,18 @@ async function fetchApi<T>(
 ): Promise<T> {
   const url = proxyUrl(endpoint);
   try {
+    const method = (options.method ?? 'GET').toUpperCase();
+    const isGet = method === 'GET';
     const response = await fetch(url, {
       ...options,
+      method,
       credentials: 'include',
+      ...(isGet ? { cache: 'no-store' as RequestCache } : {}),
       headers: authHeaders({
+        ...(isGet ? {
+          'Cache-Control': 'no-cache',
+          Pragma: 'no-cache',
+        } : {}),
         'Content-Type': 'application/json',
         ...(options.headers as Record<string, string> | undefined),
       }),
@@ -8147,9 +8155,10 @@ function pruneIsolatedBusinessRuleAndRoleNodes(graph: KnowledgeGraph): void {
 
 export async function getKnowledgeGraph(
   projectId: string,
-  options?: { forceRebuild?: boolean },
+  options?: { forceRebuild?: boolean; preferSnapshotOnly?: boolean },
 ): Promise<KnowledgeGraph> {
   const forceRebuild = options?.forceRebuild === true;
+  const preferSnapshotOnly = options?.preferSnapshotOnly === true;
   const [itemsResponse, links] = await Promise.all([
     listItems(projectId, { limit: 1000 }),
     getTraceLinks(projectId),
@@ -8230,11 +8239,29 @@ export async function getKnowledgeGraph(
         snapshotFingerprint: snapshot.fingerprint,
         snapshotSchemaVersion: snapshot.schemaVersion,
       });
+
+      if (preferSnapshotOnly) {
+        console.warn('[KnowledgeGraph] source=snapshot-only-skip-local-build', {
+          projectId,
+          graphFingerprint,
+          expectedSchemaVersion,
+        });
+        return { nodes: [], edges: [] };
+      }
     } catch (error) {
       console.warn('[KnowledgeGraph] backend snapshot lookup failed, falling back to local graph build.', {
         projectId,
         error,
       });
+
+      if (preferSnapshotOnly) {
+        console.warn('[KnowledgeGraph] source=snapshot-only-on-error', {
+          projectId,
+          graphFingerprint,
+          error,
+        });
+        return { nodes: [], edges: [] };
+      }
     }
   }
 

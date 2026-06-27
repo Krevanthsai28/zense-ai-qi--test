@@ -228,11 +228,19 @@ export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T
   // even when the SSE connection itself is fully buffered by a proxy.
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   const progressUrl = `${baseUrl}/agents/${args.agentCode}/progress/${progressKey}`;
-  const authHeaders: Record<string, string> = { accept: "application/json" };
+  const authHeaders: Record<string, string> = {
+    accept: "application/json",
+    "cache-control": "no-cache",
+    pragma: "no-cache",
+  };
 
   pollTimer = setInterval(async () => {
     try {
-      const resp = await fetch(progressUrl, { headers: authHeaders, credentials: "include" });
+      const resp = await fetch(progressUrl, {
+        headers: authHeaders,
+        credentials: "include",
+        cache: "no-store",
+      });
       if (!resp.ok) return;
       const body = (await resp.json()) as { stage: string; percent: number };
       if (body.percent >= 0 && args.onEvent) {

@@ -159,11 +159,13 @@ export function CaseGeniWorkspace() {
     } else if (requiredKBConnectorName && !config.required_kb_connector) {
       // Template requires a connector but the user already had KB selected;
       // still mirror the name + resolved IDs so the backend prompt hint fires.
-      setConfig(prev => ({
-        ...prev,
-        kb_connector_ids: Array.from(new Set([...(prev.kb_connector_ids ?? []), ...resolvedConnectorIds])),
-        required_kb_connector: requiredKBConnectorName,
-      }));
+      setConfig((prev: typeof config) => {
+        return {
+          ...prev,
+          kb_connector_ids: Array.from(new Set([...(prev.kb_connector_ids ?? []), ...resolvedConnectorIds])),
+          required_kb_connector: requiredKBConnectorName,
+        };
+      });
     }
   }, [kbPreSelectedIds, requiredKBConnectorName, resolvedConnectorIds]); // eslint-disable-line react-hooks/exhaustive-deps
 

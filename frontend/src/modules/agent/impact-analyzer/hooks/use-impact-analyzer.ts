@@ -32,12 +32,15 @@ export function useImpactAnalyzer(): UseImpactAnalyzerReturn {
 
     // Clean up any previous run
     abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     taskIdRef.current = null;
 
     setStatus("running");
     setProgress(DEFAULT_PROGRESS);
     setError(null);
     setResult(null);
+    let receivedCompleteEvent = false;
 
     const handleEvent = (event: StreamEvent) => {
       if (event.type === "start") {
@@ -50,9 +53,8 @@ export function useImpactAnalyzer(): UseImpactAnalyzerReturn {
         });
       } else if (event.type === "complete") {
         if (event.result) {
-          setResult(event.result);
-          setStatus("complete");
-          setProgress({ stage: "complete", percent: 100 });
+          receivedCompleteEvent = true;
+          setProgress({ stage: "enriching_graph_impact", percent: 95 });
         }
       } else if (event.type === "error") {
         setError(event.error || "Analysis failed");
@@ -64,12 +66,16 @@ export function useImpactAnalyzer(): UseImpactAnalyzerReturn {
       model: config?.llm_model,
       temperature: config?.llm_temperature,
       kbProjectIds: config?.kb_project_ids,
+      signal: controller.signal,
     })
       .then((finalResult) => {
         if (finalResult) {
           setResult(finalResult);
           setStatus("complete");
           setProgress({ stage: "complete", percent: 100 });
+        } else if (receivedCompleteEvent) {
+          setError("Analysis completed but no final result was returned.");
+          setStatus("error");
         }
         isRunningRef.current = false;
       })
@@ -83,6 +89,11 @@ export function useImpactAnalyzer(): UseImpactAnalyzerReturn {
           setStatus("error");
         }
         isRunningRef.current = false;
+      })
+      .finally(() => {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
       });
   }, []);
 
@@ -95,6 +106,9 @@ export function useImpactAnalyzer(): UseImpactAnalyzerReturn {
   }, []);
 
   const reset = useCallback(() => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    isRunningRef.current = false;
     setStatus("idle");
     setProgress(DEFAULT_PROGRESS);
     setResult(null);

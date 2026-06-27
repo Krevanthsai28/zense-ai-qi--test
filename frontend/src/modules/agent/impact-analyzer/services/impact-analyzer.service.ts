@@ -23,6 +23,62 @@ interface KBProject {
 }
 
 const AGENT_CODE = "impact-analyzer";
+const GRAPH_ENRICHMENT_TIMEOUT_MS = (() => {
+  const configured = Number(process.env.NEXT_PUBLIC_IMPACT_ANALYZER_GRAPH_ENRICH_TIMEOUT_MS);
+  if (Number.isFinite(configured) && configured > 0) {
+    return configured;
+  }
+  return 30000; // 30s safeguard; return base stream result if enrichment is slow
+})();
+
+function isAbortError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.name === "AbortError" || error.message === "cancelled";
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, timeoutMessage: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
+
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch((error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+  });
+}
+
+async function enrichAnalysisSafely(
+  changeRequest: string,
+  kbProjectIds: string[] | undefined,
+  baseResult: AnalysisResult,
+): Promise<AnalysisResult> {
+  try {
+    return await withTimeout(
+      enrichAnalysisWithGraphImpact(changeRequest, kbProjectIds, baseResult),
+      GRAPH_ENRICHMENT_TIMEOUT_MS,
+      "GRAPH_ENRICHMENT_TIMEOUT",
+    );
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+
+    if (error instanceof Error && error.message === "GRAPH_ENRICHMENT_TIMEOUT") {
+      console.warn("[Impact Analyzer] Graph enrichment timed out; returning base stream result.");
+      return baseResult;
+    }
+
+    console.warn("[Impact Analyzer] Graph enrichment failed; returning base stream result.", error);
+    return baseResult;
+  }
+}
 
 /**
  * Execute impact analysis synchronously via HTTP.
@@ -44,7 +100,7 @@ export async function runAnalysis(
   };
 
   const result = await executeAgent({ agentCode: AGENT_CODE, input });
-  return enrichAnalysisWithGraphImpact(
+  return enrichAnalysisSafely(
     changeRequest,
     input.kb_project_ids,
     result.data as AnalysisResult,
@@ -62,6 +118,7 @@ export async function streamAnalysis(
     model?: string;
     temperature?: number;
     kbProjectIds?: string[];
+    signal?: AbortSignal;
   },
 ): Promise<AnalysisResult | null> {
   const input: ImpactAnalyzerRequest = {
@@ -72,19 +129,60 @@ export async function streamAnalysis(
     kb_enabled: (options?.kbProjectIds?.length ?? 0) > 0,
   };
 
-  const result = await streamAgent<AnalysisResult>({
+  let completedResult: AnalysisResult | null = null;
+
+  await streamAgent<unknown>({
     agentCode: AGENT_CODE,
     input,
+    signal: options?.signal,
     onEvent: (rawEvent) => {
-      onEvent(rawEvent.data as StreamEvent);
+      const payload = rawEvent.data as StreamEvent;
+      onEvent(payload);
+
+      if (payload?.type === "complete" && payload.result) {
+        completedResult = payload.result;
+      }
     },
   });
 
-  if (!result) {
-    return null;
+  if (!completedResult) {
+    throw new Error("Impact Analyzer stream ended without a completion payload.");
   }
 
-  return enrichAnalysisWithGraphImpact(changeRequest, input.kb_project_ids, result);
+  if (options?.signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
+
+  onEvent({
+    type: "progress",
+    stage: "enriching_graph_impact",
+    percent: 95,
+  });
+
+  const enrichStartedAt = Date.now();
+  const enrichmentHeartbeat = setInterval(() => {
+    const elapsedSeconds = Math.floor((Date.now() - enrichStartedAt) / 1000);
+    onEvent({
+      type: "progress",
+      stage: `enriching_graph_impact (${elapsedSeconds}s)`,
+      percent: 95,
+    });
+  }, 5000);
+
+  let enriched: AnalysisResult;
+  try {
+    enriched = await enrichAnalysisSafely(changeRequest, input.kb_project_ids, completedResult);
+  } finally {
+    clearInterval(enrichmentHeartbeat);
+  }
+
+  onEvent({
+    type: "progress",
+    stage: "finalizing_results",
+    percent: 99,
+  });
+
+  return enriched;
 }
 
 /**

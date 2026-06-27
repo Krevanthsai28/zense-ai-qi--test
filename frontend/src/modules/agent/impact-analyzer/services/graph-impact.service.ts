@@ -1,6 +1,5 @@
 import { getCurrentProjectId } from "@/lib/agentClient";
 import { apiPost } from "@/lib/apiClient";
-import { getKnowledgeGraph } from "@/app/(dashboard)/knowledge/api";
 import type { GraphEdge, GraphNode, KnowledgeGraph } from "@/app/(dashboard)/knowledge/types";
 import type {
   AnalysisResult,
@@ -15,9 +14,38 @@ import type {
 } from "../types";
 
 const NON_PROJECT_PREFIX = "connector::";
-const DEFAULT_MAX_HOPS = 5;
+const DEFAULT_MAX_HOPS = (() => {
+  const configured = Number(process.env.NEXT_PUBLIC_IMPACT_ANALYZER_MAX_HOPS);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return 7;
+})();
 const CR_SCENARIO_TIMEOUT_MS = 15000;
 const KEY_FINDINGS_TIMEOUT_MS = 12000;
+const MAX_GRAPH_NODES_FOR_IMPACT = (() => {
+  const configured = Number(process.env.NEXT_PUBLIC_IMPACT_ANALYZER_MAX_GRAPH_NODES);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return 10000;
+})();
+const MAX_GRAPH_EDGES_FOR_IMPACT = (() => {
+  const configured = Number(process.env.NEXT_PUBLIC_IMPACT_ANALYZER_MAX_GRAPH_EDGES);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return 60000;
+})();
+const MAX_BFS_NODE_EXPANSIONS = (() => {
+  const configured = Number(process.env.NEXT_PUBLIC_IMPACT_ANALYZER_MAX_BFS_EXPANSIONS);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return 35000;
+})();
+const MAX_CHANGE_REQUEST_HINTS = (() => {
+  const configured = Number(process.env.NEXT_PUBLIC_IMPACT_ANALYZER_MAX_HINTS);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return 25;
+})();
+const MAX_SEED_MATCHES = (() => {
+  const configured = Number(process.env.NEXT_PUBLIC_IMPACT_ANALYZER_MAX_SEEDS);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return 30;
+})();
 
 const PRIORITY_ORDER: Record<ImpactPriority, number> = {
   Mandatory: 0,
@@ -140,6 +168,55 @@ type HiddenTestCaseMetadata = {
   testSteps?: string[];
 };
 
+type ProjectGraphSnapshotResponse = {
+  success?: boolean;
+  data?: {
+    enabled: boolean;
+    found: boolean;
+    fingerprint?: string;
+    updatedAt?: string;
+    source?: string;
+    schemaVersion?: string;
+    graph: KnowledgeGraph | null;
+  };
+};
+
+async function fetchPersistedKnowledgeGraph(projectId: string): Promise<KnowledgeGraph | null> {
+  const baseApiUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
+  const url = `${baseApiUrl.replace(/\/$/, "")}/projects/${encodeURIComponent(projectId)}/knowledge-graph`;
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      headers: {
+        accept: "application/json",
+        "cache-control": "no-cache",
+        pragma: "no-cache",
+      },
+    });
+
+    if (response.status === 304) {
+      return null;
+    }
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const envelope = (await response.json()) as ProjectGraphSnapshotResponse;
+    const snapshot = envelope?.data;
+    if (!snapshot?.enabled || !snapshot.found || !snapshot.graph) {
+      return null;
+    }
+
+    return snapshot.graph;
+  } catch {
+    return null;
+  }
+}
+
 function normalizeToken(value: string): string {
   return value
     .toLowerCase()
@@ -259,7 +336,7 @@ function extractBusinessCapabilityHints(changeRequest: string): string[] {
     deduped.set(compact, hint);
   }
 
-  return Array.from(deduped.values()).slice(0, 10);
+  return Array.from(deduped.values()).slice(0, MAX_CHANGE_REQUEST_HINTS);
 }
 
 function slugTail(value: string): string {
@@ -464,12 +541,17 @@ function bfsPathsToTests(
   const queue: Array<{ nodeId: string; steps: PathStep[] }> = [{ nodeId: seedNodeId, steps: [{ nodeId: seedNodeId }] }];
   const visited = new Map<string, number>([[seedNodeId, 0]]);
   const found = new Map<string, { testNodeId: string; steps: PathStep[]; hops: number }>();
+  let expansions = 0;
 
   while (queue.length > 0) {
+    if (expansions >= MAX_BFS_NODE_EXPANSIONS) {
+      break;
+    }
     const current = queue.shift();
     if (!current) continue;
     const currentNode = nodeById.get(current.nodeId);
     if (!currentNode) continue;
+    expansions += 1;
 
     const hops = current.steps.length - 1;
     if (currentNode.type === "test_case" && hops > 0) {
@@ -702,28 +784,28 @@ function collectPathArtifacts(pathNodes: TraceNodeRef[]): {
   linkedDefectIds: string[];
   linkedSystemOperationIds: string[];
 } {
-  const idsByType: Record<string, string[]> = {
-    user_story: [],
-    business_capability: [],
-    business_rule: [],
-    acceptance_criteria: [],
-    bug: [],
-    system_operation: [],
+  const idsByType: Record<string, Set<string>> = {
+    user_story: new Set(),
+    business_capability: new Set(),
+    business_rule: new Set(),
+    acceptance_criteria: new Set(),
+    bug: new Set(),
+    system_operation: new Set(),
   };
 
   for (const node of pathNodes) {
     if (node.type in idsByType) {
-      idsByType[node.type].push(node.label);
+      idsByType[node.type].add(node.label);
     }
   }
 
   return {
-    linkedUserStoryIds: uniqueStrings(idsByType.user_story),
-    linkedBusinessCapabilities: uniqueStrings(idsByType.business_capability),
-    linkedBusinessRules: uniqueStrings(idsByType.business_rule),
-    linkedAcceptanceCriteriaIds: uniqueStrings(idsByType.acceptance_criteria),
-    linkedDefectIds: uniqueStrings(idsByType.bug),
-    linkedSystemOperationIds: uniqueStrings(idsByType.system_operation),
+    linkedUserStoryIds: Array.from(idsByType.user_story),
+    linkedBusinessCapabilities: Array.from(idsByType.business_capability),
+    linkedBusinessRules: Array.from(idsByType.business_rule),
+    linkedAcceptanceCriteriaIds: Array.from(idsByType.acceptance_criteria),
+    linkedDefectIds: Array.from(idsByType.bug),
+    linkedSystemOperationIds: Array.from(idsByType.system_operation),
   };
 }
 
@@ -907,9 +989,11 @@ function computePriorityFromGraphSignals(params: {
   // Thresholds are calibrated to the updated formula.
   // 0.80 is achievable for direct (hops=1) connections with user stories,
   // capabilities, or defects — which is exactly the Mandatory intent.
+  // Reduced High (0.62 vs 0.65) and Medium (0.45 vs 0.48) to restore visibility
+  // for defect-linked paths that have slight hop/confidence penalties but high impact signal.
   if (score >= 0.80) return { priority: "Mandatory", score, factors, excludedFromPrimaryRegression: false };
-  if (score >= 0.65) return { priority: "High", score, factors, excludedFromPrimaryRegression: false };
-  if (score >= 0.48) return { priority: "Medium", score, factors, excludedFromPrimaryRegression: false };
+  if (score >= 0.62) return { priority: "High", score, factors, excludedFromPrimaryRegression: false };
+  if (score >= 0.45) return { priority: "Medium", score, factors, excludedFromPrimaryRegression: false };
   return { priority: "Low", score, factors, excludedFromPrimaryRegression, exclusionReason };
 }
 
@@ -1495,8 +1579,18 @@ async function computeGraphCandidatesForProject(
   projectId: string,
   changeRequest: string,
 ): Promise<GraphImpactCandidate[]> {
-  const graph = await getKnowledgeGraph(projectId);
+  const graph = await fetchPersistedKnowledgeGraph(projectId);
   if (!graph || graph.nodes.length === 0 || graph.edges.length === 0) return [];
+  if (graph.nodes.length > MAX_GRAPH_NODES_FOR_IMPACT || graph.edges.length > MAX_GRAPH_EDGES_FOR_IMPACT) {
+    console.warn("[Impact Analyzer] Skipping graph enrichment due to large graph size", {
+      projectId,
+      nodeCount: graph.nodes.length,
+      edgeCount: graph.edges.length,
+      maxNodes: MAX_GRAPH_NODES_FOR_IMPACT,
+      maxEdges: MAX_GRAPH_EDGES_FOR_IMPACT,
+    });
+    return [];
+  }
 
   const seedMatches = collectExplicitSeedMatches(graph, changeRequest);
   if (seedMatches.length === 0) return [];
@@ -1504,7 +1598,7 @@ async function computeGraphCandidatesForProject(
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
   const candidates = new Map<string, GraphImpactCandidate>();
 
-  for (const seed of seedMatches.slice(0, 12)) {
+  for (const seed of seedMatches.slice(0, MAX_SEED_MATCHES)) {
     const seedNode = nodeById.get(seed.nodeId);
     if (!seedNode) continue;
 
@@ -1567,7 +1661,31 @@ async function computeGraphCandidatesForProject(
       };
 
       const existing = candidates.get(testCaseId);
-      candidates.set(testCaseId, existing ? betterCandidate(existing, candidate) : candidate);
+      if (existing) {
+        // Merge artifacts from all competing paths via Set union; pick best by priority then hops
+        const merged = betterCandidate(existing, candidate);
+        merged.linkedDefectIds = Array.from(
+          new Set([...existing.linkedDefectIds, ...candidate.linkedDefectIds])
+        );
+        merged.linkedUserStoryIds = Array.from(
+          new Set([...existing.linkedUserStoryIds, ...candidate.linkedUserStoryIds])
+        );
+        merged.linkedBusinessRules = Array.from(
+          new Set([...existing.linkedBusinessRules, ...candidate.linkedBusinessRules])
+        );
+        merged.linkedBusinessCapabilities = Array.from(
+          new Set([...existing.linkedBusinessCapabilities, ...candidate.linkedBusinessCapabilities])
+        );
+        merged.linkedAcceptanceCriteriaIds = Array.from(
+          new Set([...existing.linkedAcceptanceCriteriaIds, ...candidate.linkedAcceptanceCriteriaIds])
+        );
+        merged.linkedSystemOperationIds = Array.from(
+          new Set([...existing.linkedSystemOperationIds, ...candidate.linkedSystemOperationIds])
+        );
+        candidates.set(testCaseId, merged);
+      } else {
+        candidates.set(testCaseId, candidate);
+      }
     }
   }
 
@@ -1589,16 +1707,42 @@ function resolveProjectIds(kbProjectIds?: string[]): string[] {
 function isIdOnlyTitle(title: string | null | undefined, testCaseId: string): boolean {
   if (!title?.trim()) return true;
   const t = title.trim();
-  // The title is just the ID itself (possibly with punctuation noise), meaning the graph
-  // node label carried no human-readable content beyond the canonical identifier.
+  // Direct match: "TC-001" vs "TC-001"
   if (t.toLowerCase() === testCaseId.toLowerCase()) return true;
+  
+  // Tolerance match: "tc-001" vs "TC-001" or "TC001" vs "TC-001" (strip punctuation but be strict about length)
+  // Only treat as ID-only if BOTH are short (~2-20 chars) and alphanumeric match
+  // This prevents "Scenario 001" from matching testCaseId "Scenario001"
   const stripped = t.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
   const idStripped = testCaseId.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
-  return stripped === idStripped;
+  
+  // Only consider it "ID-only" if both are short (testCaseId format) and match
+  // If title is significantly longer, it's likely human-readable content
+  if (stripped === idStripped && t.length <= 30 && t.replace(/\s+/g, "").length >= 2) {
+    return true;
+  }
+  
+  return false;
 }
 
 function normalizeTestCaseLookupKey(value: string | null | undefined): string {
   return (value ?? "").replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+}
+
+/**
+ * Extract numeric part from test case ID for tolerance matching.
+ * e.g. "TC-001" and "TC-1" both extract "1" (with padding info).
+ * This allows matching even when leading zeros differ.
+ */
+function extractTestCaseNumericParts(testCaseId: string): { prefix: string; numericPart: number } | null {
+  // Match both uppercase and lowercase prefixes with optional dash/underscore separator
+  // Examples: "TC-001", "tc-1", "TC_001", "test-1"
+  const match = testCaseId.match(/^([A-Za-z]+[-_]?)(\d+)$/);
+  if (!match) return null;
+  return {
+    prefix: match[1].toUpperCase(),
+    numericPart: parseInt(match[2], 10),
+  };
 }
 
 function findBaseTestCase(
@@ -1606,11 +1750,29 @@ function findBaseTestCase(
   baseByNormalizedId: Map<string, ImpactedTestCase>,
   testCaseId: string,
 ): ImpactedTestCase | undefined {
+  // Exact match first
   const exact = baseById.get(testCaseId);
   if (exact) return exact;
+
+  // Normalized alphanumeric match
   const normalized = normalizeTestCaseLookupKey(testCaseId);
   if (!normalized) return undefined;
-  return baseByNormalizedId.get(normalized);
+  const byNormalized = baseByNormalizedId.get(normalized);
+  if (byNormalized) return byNormalized;
+
+  // Tolerance match for leading-zero discrepancies (TC-001 ≈ TC-1)
+  const queryParts = extractTestCaseNumericParts(testCaseId);
+  if (!queryParts) return undefined;
+
+  const baseEntries = Array.from(baseById.entries());
+  for (const [, baseCase] of baseEntries) {
+    const baseParts = extractTestCaseNumericParts(baseCase.test_case_id);
+    if (baseParts && baseParts.prefix === queryParts.prefix && baseParts.numericPart === queryParts.numericPart) {
+      return baseCase;
+    }
+  }
+
+  return undefined;
 }
 
 export async function enrichAnalysisWithGraphImpact(
@@ -1647,6 +1809,10 @@ export async function enrichAnalysisWithGraphImpact(
   for (const candidate of projectCandidates.flat()) {
     const existing = byTestCaseId.get(candidate.testCaseId);
     byTestCaseId.set(candidate.testCaseId, existing ? betterCandidate(existing, candidate) : candidate);
+  }
+
+  if (byTestCaseId.size === 0) {
+    return baseResult;
   }
 
   const impactedTestCases = sortImpactedTests(
