@@ -147,14 +147,23 @@ while IFS='|' read -r kind name cwd src_root; do
   esac
 done < <(node -e "
   const path = require('path');
+  const fs = require('fs');
   const config = require('$APP_DIR/ecosystem.config.js');
+  // Resolve symlinks before computing the source root. On the prod VM, APP_DIR
+  // (/opt/zenseai) is a symlink to the real checkout (/data/zenseai/...), but
+  // ecosystem.config.js reports each app.cwd via the symlink-resolved real path.
+  // Without realpath on both sides, path.relative() returns '../..' for every
+  // agent, so changed_in() never matches and agent code changes are silently
+  // skipped on auto-detect deploys.
+  const real = (p) => { try { return fs.realpathSync(p); } catch (e) { return p; } };
+  const base = real('$APP_DIR');
   // Core services have their own build pipelines further down — skip them.
   const CORE = new Set(['backend', 'frontend', 'other-agents']);
   for (const app of config.apps) {
     if (CORE.has(app.name)) continue;
     const isPython = app.interpreter === 'none' || (app.script || '').endsWith('uvicorn');
     const kind = isPython ? 'python' : 'node';
-    const rel = path.relative('$APP_DIR', app.cwd);
+    const rel = path.relative(base, real(app.cwd));
     const srcRoot = rel.split('/').slice(0, 2).join('/');
     console.log([kind, app.name, app.cwd, srcRoot].join('|'));
   }
