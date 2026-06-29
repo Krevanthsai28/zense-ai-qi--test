@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { getProjectAsync } from "@/modules/project/services/project.service";
+import { apiClient } from "@/lib/apiClient";
 
 interface PipelineContextLike {
   projectId: string;
@@ -53,11 +54,10 @@ export function useTemplateKBLock(
         const requiredConnectorName = agentConfig.requiredKBConnector as string;
         setRequiredKBConnectorName(requiredConnectorName);
 
-        const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
-
         try {
-          const r = await fetch(`${API_BASE_URL}/kb/proxy/connectors/global`, { credentials: "include" });
-          const connectors: Array<{ id: string; name: string; enabled: boolean }> = r.ok ? await r.json() : [];
+          const connectors = await apiClient.request<Array<{ id: string; name: string; enabled: boolean }>>(
+            "/kb/proxy/connectors/global",
+          );
           const match = connectors.find(
             c => c.name.toLowerCase().includes(requiredConnectorName.toLowerCase()) && c.enabled
           );

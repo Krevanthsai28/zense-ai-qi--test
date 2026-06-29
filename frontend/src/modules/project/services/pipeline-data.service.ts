@@ -365,7 +365,11 @@ export function getPipelineData(projectId: string): PipelineData | null {
 export function getAgentOutput(projectId: string, agentId: string): AgentOutput | null {
   const d = getPipelineData(projectId);
   if (!d) return null;
-  return d.outputs[agentId] || null;
+  const output = d.outputs[agentId] || null;
+  if (agentId === "deepspeci" && output && !output.data) {
+    console.warn('[getAgentOutput] DeepSpeci output has no data field!');
+  }
+  return output;
 }
 
 export function getAgentRunHistory(projectId: string, agentId: string): AgentOutput[] {
@@ -401,6 +405,10 @@ export function saveAgentOutput(
   pipelineRunId?: string,
 ): string {
   if (typeof window === "undefined") return "";
+
+  if (agentId === "deepspeci") {
+    console.log('[saveAgentOutput] Saving DeepSpeci with KB:', { kb_project_ids: (data as any)?.kb_project_ids, kb_enabled: (data as any)?.kb_enabled });
+  }
 
   const runId = generateRunId();
 
@@ -851,17 +859,35 @@ function filterUpstreamHandoff(previousAgentId: string, output: AgentOutput): Ag
       ? data.test_cases.filter((tc) => tc.approval_status === "approved")
       : data.test_cases; // No reviews yet — pass all (backward compat)
     if (filtered.length === data.test_cases.length) return output;
+    // Preserve all fields from original data, only replace test_cases
     return { ...output, data: { ...data, test_cases: filtered } };
   }
   if (previousAgentId === "deepspeci") {
-    const data = output.data as { user_stories?: Array<{ approval_status?: string }> } | undefined;
+    const data = output.data as { user_stories?: Array<{ approval_status?: string }>; kb_project_ids?: string[]; kb_enabled?: boolean; kb_connector_ids?: string[] } | undefined;
+    console.log('[filterUpstreamHandoff] DeepSpeci data received:', { 
+      hasData: !!data,
+      kb_project_ids: data?.kb_project_ids,
+      kb_enabled: data?.kb_enabled,
+      kb_connector_ids: data?.kb_connector_ids,
+      user_stories_count: data?.user_stories?.length
+    });
     if (!data || !Array.isArray(data.user_stories)) return output;
     const workflowActive = data.user_stories.some((s) => !!s.approval_status);
     const filtered = workflowActive
       ? data.user_stories.filter((s) => s.approval_status === "approved")
       : data.user_stories;
-    if (filtered.length === data.user_stories.length) return output;
-    return { ...output, data: { ...data, user_stories: filtered } };
+    if (filtered.length === data.user_stories.length) {
+      console.log('[filterUpstreamHandoff] No filtering needed, returning original output with KB config');
+      return output;
+    }
+    // Preserve all fields from original data, only replace user_stories
+    // This ensures KB config (kb_project_ids, kb_enabled, kb_connector_ids) is passed through
+    const filtered_output = { ...output, data: { ...data, user_stories: filtered } };
+    console.log('[filterUpstreamHandoff] Filtering applied, returning with KB config:', {
+      kb_project_ids: filtered_output.data.kb_project_ids,
+      kb_enabled: filtered_output.data.kb_enabled,
+    });
+    return filtered_output;
   }
   return output;
 }

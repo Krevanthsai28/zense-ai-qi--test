@@ -3,23 +3,65 @@ import type {
   GenerationConfig,
   JiraCreateResult,
   JiraIssue,
+  JiraPushResultEntry,
+  JiraPushRow,
   JiraPushPayload,
   JiraStatus,
+  JiraProjectDTO,
+  JiraIssueListResponse,
+  NormalizedRequirement,
+  BulkNormalizeResponse,
   KBProject,
+  UserStory,
   SSEEvent,
 } from "../types";
-import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { streamAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { apiClient } from "@/lib/apiClient";
 import {
   listKBProjects,
   createKBProject as createKBProjectBackend,
   bulkSaveKBItems as bulkSaveKBItemsBackend,
 } from "@/lib/kbClient";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_DEEPSPECI_URL ?? "http://localhost:8000";
+import { apiGet, apiPost } from "@/lib/apiClient";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
+
+function resolveApiAssetUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) return url;
+  const base = API_BASE_URL.replace(/\/$/, "");
+  const cleanPath = url.startsWith("/") ? url : `/${url}`;
+  return `${base}${cleanPath}`;
+}
+
+function normalizeRequirementAssetUrls(requirement: NormalizedRequirement): NormalizedRequirement {
+  const resolveAttachment = <T extends { url: string; thumbnailUrl?: string }>(attachment: T): T => ({
+    ...attachment,
+    url: resolveApiAssetUrl(attachment.url),
+    ...(attachment.thumbnailUrl ? { thumbnailUrl: resolveApiAssetUrl(attachment.thumbnailUrl) } : {}),
+  });
+
+  const metadata = requirement.metadata as Record<string, unknown>;
+  const descriptionAttachments = Array.isArray(metadata.descriptionAttachments)
+    ? metadata.descriptionAttachments.map((attachment) => resolveAttachment(attachment as {
+        url: string;
+        thumbnailUrl?: string;
+      }))
+    : [];
+
+  return {
+    ...requirement,
+    attachments: requirement.attachments.map(resolveAttachment),
+    comments: requirement.comments.map((comment) => ({
+      ...comment,
+      attachments: comment.attachments.map(resolveAttachment),
+    })),
+    metadata: {
+      ...metadata,
+      descriptionAttachments,
+    },
+  };
+}
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -59,11 +101,14 @@ export function streamAnalysis(
       max_refinement_attempts: config?.max_refinement_attempts ?? 2,
       kb_enabled: config?.kb_enabled ?? false,
       kb_project_ids: config?.kb_project_ids ?? [],
-      kb_connector_ids: config?.kb_connector_ids ?? [],
-      required_kb_connector: config?.required_kb_connector ?? null,
     };
     if (config?.llm_model) requestBody.llm_model = config.llm_model;
     if (config?.sector_hint) requestBody.sector_hint = config.sector_hint;
+    if (config?.kb_connector_ids?.length) requestBody.kb_connector_ids = config.kb_connector_ids;
+    if (config?.required_kb_connector) requestBody.required_kb_connector = config.required_kb_connector;
+    if (config?.jira_source_issues?.length) requestBody.jira_source_issues = config.jira_source_issues;
+    if (config?.jira_source_types?.length) requestBody.jira_source_types = config.jira_source_types;
+    if (config?.jira_source_meta && Object.keys(config.jira_source_meta).length) requestBody.jira_source_meta = config.jira_source_meta;
 
     try {
       await streamAgent({
@@ -107,45 +152,52 @@ export function streamAnalysis(
 // ─── Cancel ──────────────────────────────────────────────────────────────────
 
 export async function cancelAnalysis(taskId: string): Promise<void> {
-  await fetch(`${API_BASE_URL}/agents/deepspeci/cancel?task_id=${encodeURIComponent(taskId)}`, {
+  await apiClient.request("/agents/deepspeci/cancel", {
     method: "POST",
+    query: { task_id: taskId },
   });
 }
 
 // ─── Health / Models ─────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string; ollama: string }> {
-  const res = await fetch(`${API_BASE_URL}/agents/deepspeci/health`);
-  return res.json();
+  return apiClient.request<{ status: string; ollama: string }>("/agents/deepspeci/health");
 }
 
-// ─── Jira ─────────────────────────────────────────────────────────────────────
+// ─── Jira (proxied through the backend — never call the agent directly) ───────
 
 export async function getJiraStatus(): Promise<JiraStatus> {
-  const res = await fetch(`${BASE_URL}/jira/status`);
-  return res.json();
+  return agentProxy<JiraStatus>("deepspeci", "jira/status");
 }
 
 export async function fetchJiraIssue(issueKey: string): Promise<JiraIssue> {
-  const res = await fetch(`${BASE_URL}/jira/fetch`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ issue_key: issueKey }),
-  });
-  if (!res.ok) throw new Error(`Jira fetch failed: ${res.status}`);
-  return res.json();
+  // Validate issue key format before making the request
+  const trimmed = issueKey.trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(trimmed)) {
+    throw new Error(`Invalid issue key format: "${issueKey}". Expected format like PROJ-123`);
+  }
+  try {
+    const data = await apiGet<{ title: string; description: string; acceptanceCriteria: string[]; rawText: string }>(
+      `/integrations/sources/jira/issues/${encodeURIComponent(trimmed)}`,
+    );
+    return {
+      summary: data.title,
+      description: data.rawText || data.description,
+      key: trimmed,
+    } as JiraIssue;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to fetch Jira issue";
+    throw new Error(message);
+  }
 }
 
 export async function pushToJira(
   payload: JiraPushPayload,
 ): Promise<JiraCreateResult> {
-  const res = await fetch(`${BASE_URL}/jira/push`, {
+  return agentProxy<JiraCreateResult>("deepspeci", "jira/push", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: payload,
   });
-  if (!res.ok) throw new Error(`Jira push failed: ${res.status}`);
-  return res.json();
 }
 
 // ─── Knowledge Base (routed through common backend via kbClient) ─────────────
@@ -238,4 +290,160 @@ export async function bulkSaveToKB(
     items_skipped: result.items_skipped ?? 0,
     errors: result.errors ?? [],
   };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Jira Import (via Common Backend — centralized integration)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Fetch Jira projects for the current tenant's configured Jira integration.
+ */
+export async function listJiraProjects(query?: string): Promise<JiraProjectDTO[]> {
+  const params: Record<string, string> = {};
+  if (query) params.query = query;
+  return apiGet<JiraProjectDTO[]>("/integrations/sources/jira/projects", params);
+}
+
+/**
+ * Fetch issues for a Jira project.
+ */
+export async function listJiraIssues(
+  projectKey: string,
+  options?: { type?: string; types?: string[]; status?: string; statuses?: string[]; jql?: string; page?: number; pageSize?: number; nextPageToken?: string },
+): Promise<JiraIssueListResponse> {
+  const params: Record<string, string | number> = {};
+  if (options?.type) params.type = options.type;
+  if (options?.types?.length) params.types = options.types.join(",");
+  if (options?.status) params.status = options.status;
+  if (options?.statuses?.length) params.statuses = options.statuses.join(",");
+  if (options?.jql) params.jql = options.jql;
+  if (options?.page) params.page = options.page;
+  if (options?.pageSize) params.pageSize = options.pageSize;
+  if (options?.nextPageToken) params.nextPageToken = options.nextPageToken;
+  return apiGet<JiraIssueListResponse>(
+    `/integrations/sources/jira/projects/${encodeURIComponent(projectKey)}/issues`,
+    params,
+  );
+}
+
+/**
+ * Fetch full details for a single Jira issue (description, AC, attachments, linked issues, comments).
+ */
+export async function getJiraIssueDetail(issueKey: string): Promise<NormalizedRequirement> {
+  const detail = await apiGet<NormalizedRequirement>(
+    `/integrations/sources/jira/issues/${encodeURIComponent(issueKey)}`,
+  );
+  return normalizeRequirementAssetUrls(detail);
+}
+
+/**
+ * Get Jira configuration (base URL, etc.) for the current tenant.
+ */
+export async function getJiraConfig(): Promise<{ baseUrl: string; email: string } | null> {
+  try {
+    const response = await apiGet<{
+      config: {
+        baseUrl: string | null;
+        email: string | null;
+        isEnabled: boolean;
+      } | null;
+    }>("/integrations/sources/jira");
+    
+    if (!response.config || !response.config.isEnabled || !response.config.baseUrl) {
+      return null;
+    }
+    
+    return {
+      baseUrl: response.config.baseUrl,
+      email: response.config.email || "",
+    };
+  } catch (err) {
+    console.warn("[getJiraConfig] Failed to fetch Jira config:", err);
+    return null;
+  }
+}
+
+/**
+ * Push refined user stories to Jira as new issues.
+ */
+export async function pushStoriesToJira(
+  rows: JiraPushRow[],
+  createRelatedLinks: boolean = false,
+  epicName?: string,
+  existingEpicKey?: string,
+): Promise<{
+  results: JiraPushResultEntry[];
+  summary: { total: number; created: number; failed: number };
+  epicKey?: string;
+}> {
+  console.log("[pushStoriesToJira] Starting push for", rows.length, "rows");
+
+  if (rows.length === 0) {
+    throw new Error("Please select at least one story before pushing to Jira.");
+  }
+
+  const issues = rows.map((row) => ({
+    projectKey: row.projectKey,
+    summary: row.title,
+    description: formatStoryDescription({
+      story_id: row.storyId,
+      title: row.title,
+      description: row.description,
+      acceptance_criteria: row.acceptanceCriteria,
+    } as UserStory),
+    issueType: "Story",
+    labels: ["deepspeci", "refined"],
+    mode: row.mode,
+    sourceIssueKey: row.sourceIssueKey,
+  }));
+  
+  console.log("[pushStoriesToJira] Prepared issues:", issues);
+
+  try {
+    const response = await apiPost<{
+      results: JiraPushResultEntry[];
+      summary: { total: number; created: number; failed: number };
+      epicKey?: string;
+    }>("/integrations/sources/jira/issues/bulk-create", {
+      issues,
+      createLinks: createRelatedLinks,
+      ...(existingEpicKey ? { existingEpicKey } : epicName ? { epicSummary: epicName } : {}),
+    });
+    
+    console.log("[pushStoriesToJira] Response:", response);
+    return response;
+  } catch (error) {
+    console.error("[pushStoriesToJira] API Error:", error);
+    throw error;
+  }
+}
+
+/**
+ * Format a story into a Jira-friendly description with acceptance criteria.
+ */
+function formatStoryDescription(story: UserStory): string {
+  const parts: string[] = [];
+  parts.push(story.description);
+  
+  if (story.acceptance_criteria && story.acceptance_criteria.length > 0) {
+    parts.push("\n\nAcceptance Criteria:");
+    story.acceptance_criteria.forEach((ac, index) => {
+      parts.push(`${index + 1}. ${ac}`);
+    });
+  }
+  
+  return parts.join("\n");
+}
+
+/**
+ * Bulk-fetch and normalize Jira issues into requirement format.
+ * Returns normalized requirements + formatted text ready for DeepSpeci input.
+ */
+export async function bulkImportJiraIssues(
+  issueKeys: string[],
+): Promise<BulkNormalizeResponse> {
+  return apiPost<BulkNormalizeResponse>("/integrations/sources/jira/issues/bulk", {
+    issueKeys,
+  });
 }

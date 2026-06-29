@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/apiClient";
+import { fetchWithRefresh } from "@/lib/agentClient";
 import {
   autoConfigureSecurityTool,
   isSecurityToolConfigured,
@@ -148,17 +149,9 @@ export function ToolDetectionPanel({ requiredTools, onConfigured }: ToolDetectio
         const baseUrl =
           process.env["NEXT_PUBLIC_API_BASE_URL"] ?? "http://localhost:3001/api";
 
-        const es = new EventSource(`${baseUrl}/tools/install/${toolId}`, {
-          // EventSource doesn't support custom headers; use withCredentials
-          withCredentials: false,
-        });
-
-        // NOTE: For auth we POST first (SSE over POST not natively supported),
-        // fall back to a fetch-based streaming approach.
-        es.close();
-
-        // Fetch-based SSE (POST supports auth headers)
-        const resp = await fetch(`${baseUrl}/tools/install/${toolId}`, {
+        // SSE over POST through the Common Backend (carries the auth cookie;
+        // retries once after a silent token refresh on 401).
+        const resp = await fetchWithRefresh(`${baseUrl}/tools/install/${toolId}`, {
           method: "POST",
           credentials: "include",
           headers: {

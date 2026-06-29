@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { apiClient } from "@/lib/apiClient";
 // LLM/embedding integration is no longer built in the browser — the backend's
 // /api/kb/items/bulk endpoint resolves it server-side from encrypted tenant
 // config, so the request body sent here never carries raw API keys.
@@ -165,8 +166,6 @@ export function SharedSaveToKBPanel({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
 
-  const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
-
   const connectorTypeLabels: Record<string, string> = {
     jira: "Jira",
     confluence: "Confluence",
@@ -195,11 +194,9 @@ export function SharedSaveToKBPanel({
 
   const fetchConnectorsForProject = async (projectId: string): Promise<KBConnector[]> => {
     try {
-      const response = await fetch(`${API_BASE_URL}/kb/proxy/connectors/${encodeURIComponent(projectId)}`, {
-        credentials: "include",
-      });
-      if (!response.ok) return [];
-      const data = (await response.json()) as KBConnector[];
+      const data = await apiClient.request<KBConnector[]>(
+        `/kb/proxy/connectors/${encodeURIComponent(projectId)}`,
+      );
       return Array.isArray(data) ? data : [];
     } catch {
       return [];
@@ -216,12 +213,14 @@ export function SharedSaveToKBPanel({
     setLoadingProjects(true);
     try {
       let kbs = await fetchProjects();
-      // Filter by sector domains — use explicit filterDomains, or fall back to active sector's kbDomains
-      const effectiveFilterDomains = filterDomains ?? sectorConfig?.kbDomains;
-      if (effectiveFilterDomains && effectiveFilterDomains.length > 0) {
+      // Filter by domains ONLY if explicitly provided (filterDomains prop).
+      // Do NOT auto-filter by sectorConfig.kbDomains — sector filtering is too restrictive
+      // and excludes valid KBs with custom domains (e.g., "theaa", "global", etc).
+      // Sector filtering should only apply to KB creation, not KB selection.
+      if (filterDomains && filterDomains.length > 0) {
         kbs = kbs.filter(kb => {
           const d = (kb.domain || 'other').toLowerCase();
-          return effectiveFilterDomains.some(fd => fd.toLowerCase() === d);
+          return filterDomains.some(fd => fd.toLowerCase() === d);
         });
       }
       setProjects(kbs);
@@ -243,7 +242,7 @@ export function SharedSaveToKBPanel({
     } finally {
       setLoadingProjects(false);
     }
-  }, [fetchProjects, selectedTargetId, filterDomains, sectorConfig?.kbDomains]);
+  }, [fetchProjects, selectedTargetId, filterDomains]);
 
   useEffect(() => {
     loadProjects();

@@ -26,6 +26,36 @@ _pending_http_auth: dict[str, tuple[str, str]] = {}
 # runs now that each run has its own isolated workspace.
 _executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="playwright")
 
+# Known LambdaTest / cloud-device failure signatures → an actionable hint.
+# Scanned against the playwright.log tail; first match wins. Kept deliberately
+# small — the full tail is always logged regardless of whether a hint matches.
+_CLOUD_FAILURE_SIGNATURES: list[tuple[tuple[str, ...], str]] = [
+    (("unable to get local issuer certificate", "self-signed certificate", "self signed certificate",
+      "unable to verify the first certificate", "depth_zero_self_signed_cert", "err_tls_cert_altname"),
+     "TLS certificate verification failed connecting to LambdaTest — usually a corporate TLS-inspecting proxy. "
+     "Point NODE_EXTRA_CA_CERTS at your corporate root CA, or set SSL_VERIFY=false on the visual-detector backend for a dev bypass."),
+    (("invalid username or access key", "authentication failed", "unauthorized", " 401 "),
+     "LambdaTest rejected the credentials. Re-check the TestMu AI username + access key on the Integrations page."),
+    (("concurrency", "parallel limit", "queue is full", "no minutes", "not entitled", "quota exceeded"),
+     "LambdaTest account limit reached (real-device minutes / concurrency). Verify the plan for that account."),
+    (("enotfound", "etimedout", "econnrefused", "getaddrinfo", "socket hang up", "proxy", "tunnel"),
+     "Could not reach cdp.lambdatest.com. Check network / proxy / firewall on this machine."),
+    (("cannot find module", "module not found", "is not a function", "_android"),
+     "The Playwright driver is missing in the runner. Run `npm install` in agents/visual-detector/playwright-runner."),
+]
+
+
+def _cloud_failure_hint(log_tail: str) -> str:
+    """Best-effort human-readable cause for a failed cloud-device run."""
+    low = log_tail.lower()
+    for needles, hint in _CLOUD_FAILURE_SIGNATURES:
+        if any(n in low for n in needles):
+            return hint
+    return (
+        "The cloud device session never started and no screenshot was captured. "
+        "See the playwright.log tail in the backend log for the exact error."
+    )
+
 
 def _ephemeral_marker(run_id: str):
     """Path to the sentinel file that marks a run's on-disk artifacts as ephemeral."""
@@ -272,6 +302,40 @@ async def execute_run(
             workspace_dir,
             playwright_env,
         )
+
+        # ── Step 3b: Cloud-device infra-failure guard ────────────────────
+        # In cloud-device mode a non-zero exit with NO captured device
+        # screenshot means the LambdaTest session never ran (bad credentials,
+        # network/firewall, or no available device) — not a legitimate visual
+        # mismatch. Fail loudly here instead of letting Step 5 run AI analysis
+        # on the Figma baseline alone, which would emit a misleading "result".
+        # (Local mode is intentionally excluded: there a non-zero exit means a
+        #  real visual diff was found and an actual screenshot does exist.)
+        if run.input.mobileMode == "cloud-device" and result.exit_code != 0:
+            from app.services import comparison_service
+            actual_shot = comparison_service.find_screenshots(run_id).get("actual")
+            if not actual_shot:
+                log_tail = playwright_service.read_log_tail(result.log_path)
+                logger.error(
+                    "Run %s: CLOUD DEVICE RUN FAILED — Playwright exited %d with no "
+                    "device screenshot; LambdaTest session never started.\n"
+                    "─────── playwright.log (tail) ───────\n%s\n"
+                    "─────────────────────────────────────",
+                    run_id, result.exit_code, log_tail,
+                )
+                hint = _cloud_failure_hint(log_tail)
+                await _progress("failed", hint, 100)
+                await run_repository.set_failed(
+                    run_id, f"Cloud device run failed (LambdaTest). {hint}"
+                )
+                return {
+                    "run_id": run_id,
+                    "status": "failed",
+                    "error": "CLOUD_DEVICE_RUN_FAILED",
+                    "message": hint,
+                    "exitCode": result.exit_code,
+                    "logTail": log_tail,
+                }
 
         # ── Step 4: Parse results + collect artifacts ────────────────────
         await _progress("parsing", "Parsing test results...", 70)

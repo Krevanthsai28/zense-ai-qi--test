@@ -89,25 +89,17 @@ const DEFAULT_INPUT: VisualDetectorInput = {
 };
 
 const SAMPLE_DESKTOP = {
-  label: "MK Outlet Page",
-  figmaUrl:
-    "https://www.figma.com/design/ZKO4sFq7ftdOMDp7KBEP6A/SS26?node-id=14075-22711&t=g9rhDx50MnKoUBc3-0",
-  targetUrl:
-    "https://storefront:MK2022@stg.michaelkors.com/outlet/?__siteDate=202605110531&__sourceCode=&__customerGroup=%22mobile%22&source=googleshopping",
-};
-
-const SAMPLE_MOBILE = {
-  label: "MK Outlet Page (Mobile)",
-  figmaUrl:
-    "https://www.figma.com/design/ZKO4sFq7ftdOMDp7KBEP6A/SS26?node-id=14075-22712&t=g9rhDx50MnKoUBc3-0",
-  targetUrl:
-    "https://storefront:MK2022@stg.michaelkors.com/outlet/?__siteDate=202605110531&__sourceCode=&__customerGroup=%22mobile%22&source=googleshopping",
-};
-
-const SAMPLE_RUN_2 = {
   label: "MK Nolita Bag",
   figmaUrl:
     "https://www.figma.com/design/jqQ4W0q1YcWZ1YjbtYqY9C/Desktop-updates?node-id=3173-11975&t=7cf1CDqfzbqxYrfE-0",
+  targetUrl:
+    "https://www.michaelkors.global/in/en/nolita-medium-signature-logo-print-denim-convertible-shoulder-bag/30S6GY5L2C.html?dwvar_30S6GY5L2C_color=3765",
+};
+
+const SAMPLE_MOBILE = {
+  label: "MK Nolita Bag (Mobile)",
+  figmaUrl:
+    "https://www.figma.com/design/jqQ4W0q1YcWZ1YjbtYqY9C/Desktop-updates?node-id=3173-12509&t=WYd5dxzDzos0VHnG-0",
   targetUrl:
     "https://www.michaelkors.global/in/en/nolita-medium-signature-logo-print-denim-convertible-shoulder-bag/30S6GY5L2C.html?dwvar_30S6GY5L2C_color=3765",
 };
@@ -840,17 +832,9 @@ export function VisualDetectorWorkspace() {
       setHttpAuthUser("");
       setHttpAuthPass("");
     }
-    // Pre-fill Run 2
-    const { fileKey: fk2, nodeId: ni2 } = parseFigmaUrl(SAMPLE_RUN_2.figmaUrl);
-    extraRunCounter.current = 1;
-    setExtraRuns([{
-      id: 1,
-      label: SAMPLE_RUN_2.label,
-      figmaUrl: SAMPLE_RUN_2.figmaUrl,
-      figmaFileKey: fk2 ?? "",
-      figmaNodeId: ni2 ?? "",
-      targetUrl: SAMPLE_RUN_2.targetUrl,
-    }]);
+    // Single sample run — clear any extra runs.
+    extraRunCounter.current = 0;
+    setExtraRuns([]);
   }, [form.deviceProfile]);
 
   const handleReset = useCallback(() => {

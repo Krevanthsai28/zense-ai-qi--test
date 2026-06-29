@@ -1,15 +1,6 @@
 import type { DefectFile, DefectFileType, AnalysisConfig, AnalysisResult, SSEEvent, TestCaseDetail } from "../types";
-import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_DEFECT_INTELLIGENCE_URL ?? "http://localhost:8011";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
-
-function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  return { ...extra };
-}
+import { streamAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { apiClient } from "@/lib/apiClient";
 
 // ─── File helpers ─────────────────────────────────────────────────────────────
 
@@ -111,18 +102,16 @@ export function streamAnalyze(
 // ─── Cancel ──────────────────────────────────────────────────────────────────
 
 export async function cancelAnalysis(taskId: string): Promise<void> {
-  await fetch(
-    `${API_BASE_URL}/agents/defect-intelligence/cancel?task_id=${encodeURIComponent(taskId)}`,
-    { method: "POST", credentials: "include" },
-  );
+  await apiClient.request("/agents/defect-intelligence/cancel", {
+    method: "POST",
+    query: { task_id: taskId },
+  });
 }
 
 // ─── Health ───────────────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE_URL}/agents/defect-intelligence/health`, { credentials: "include" });
-  if (!res.ok) throw new Error("Defect Intelligence service unreachable");
-  return res.json();
+  return apiClient.request<{ status: string }>("/agents/defect-intelligence/health");
 }
 
 // ─── Knowledge Base ──────────────────────────────────────────────────────────
@@ -200,13 +189,11 @@ export async function submitKBFeedback(params: {
   is_positive: boolean;
 }): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE_URL}/kb/proxy/feedback/`, {
+    await apiClient.request("/kb/proxy/feedback/", {
       method: "POST",
-      credentials: "include",
-      headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ ...params, agent_source: "defect_intelligence" }),
+      body: { ...params, agent_source: "defect_intelligence" },
     });
-    return res.ok;
+    return true;
   } catch {
     return false;
   }
@@ -420,27 +407,20 @@ export async function pushDefectToJira(
   cluster: Parameters<typeof buildDefectTicket>[0],
   projectKey?: string,
 ): Promise<{ success: boolean; key?: string; url?: string; error?: string }> {
-  // Try to use the DeepSpeci Jira proxy (port 8000) since it has the Jira integration
-  const DEEPSPECI_URL = process.env.NEXT_PUBLIC_DEEPSPECI_URL ?? "http://localhost:8000";
+  // Use DeepSpeci's Jira proxy (it owns the Jira integration), routed through
+  // the backend agent passthrough — never call the agent (:8000) directly.
   const ticket = buildDefectTicket(cluster);
   try {
-    const res = await fetch(`${DEEPSPECI_URL}/jira/push`, {
+    const data = await agentProxy<{ key?: string; url?: string }>("deepspeci", "jira/push", {
       method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: {
         mode: "CREATE",
         project_key: projectKey || "",
         summary: ticket.summary,
         description: ticket.description,
         issue_type: "Bug",
-      }),
+      },
     });
-    if (!res.ok) {
-      const err = await res.text();
-      return { success: false, error: `Jira push failed: ${err}` };
-    }
-    const data = await res.json();
     return { success: true, key: data.key, url: data.url };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Jira connection failed" };

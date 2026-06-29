@@ -17,6 +17,31 @@ from tenacity import retry, retry_if_not_exception_type, stop_after_attempt, wai
 from core.config import settings
 
 
+# ── Storage dimension ───────────────────────────────────────────────
+# Every embedding is normalized to this many dimensions before it is stored or
+# used as a query vector. It MUST match the pgvector column definition
+# `KnowledgeItem.embedding = Vector(3072)` in db/models.py.
+#
+# Providers/models emit different native dimensions (Google gemini-embedding =
+# 3072, Azure text-embedding-3-large = 3072, text-embedding-3-small = 1536,
+# Ollama nomic = 768). text-embedding-3-small in particular CANNOT be asked for
+# 3072 (its max is 1536), so we normalize at the storage boundary instead: pad
+# shorter vectors with zeros, truncate longer ones. Zero-padding is lossless for
+# cosine / L2 similarity provided the query vector is padded identically — and
+# it is, because queries also flow through `EmbeddingService.embed_query`.
+STORAGE_EMBEDDING_DIM = 3072
+
+
+def fit_embedding_dim(vector: List[float], dim: int = STORAGE_EMBEDDING_DIM) -> List[float]:
+    """Pad (with zeros) or truncate an embedding to exactly ``dim`` dimensions."""
+    n = len(vector)
+    if n == dim:
+        return list(vector)
+    if n < dim:
+        return list(vector) + [0.0] * (dim - n)
+    return list(vector[:dim])
+
+
 # ── gRPC SSL certificate fix for google.generativeai ───────────────
 # gRPC uses compiled-in BoringSSL which doesn't trust macOS system certs.
 # Setting GRPC_DEFAULT_SSL_ROOTS_FILE_PATH to certifi's bundle makes gRPC
@@ -576,14 +601,15 @@ class EmbeddingService:
         return 1536  # Default
     
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
-        """Generate embeddings for multiple texts."""
+        """Generate embeddings for multiple texts, normalized to the storage dimension."""
         provider = self._get_active_provider()
-        return await provider.embed_texts(texts)
-    
+        vectors = await provider.embed_texts(texts)
+        return [fit_embedding_dim(v) for v in vectors]
+
     async def embed_query(self, text: str) -> List[float]:
-        """Generate embedding for a single query."""
+        """Generate embedding for a single query, normalized to the storage dimension."""
         provider = self._get_active_provider()
-        return await provider.embed_query(text)
+        return fit_embedding_dim(await provider.embed_query(text))
     
     @staticmethod
     def content_hash(text: str) -> str:

@@ -1,0 +1,3 @@
+-- AlterEnum: Add DESIGN_TOOL and CLOUD_DEVICE values to SourceCategory
+ALTER TYPE "SourceCategory" ADD VALUE IF NOT EXISTS 'DESIGN_TOOL';
+ALTER TYPE "SourceCategory" ADD VALUE IF NOT EXISTS 'CLOUD_DEVICE';

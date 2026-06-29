@@ -18,6 +18,7 @@ import {
   ScrollText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fetchWithRefresh } from "@/lib/agentClient";
 
 interface ExecutionTotals {
   total?: number;
@@ -50,7 +51,9 @@ interface PipelineInputPanelProps {
 }
 
 async function fetchAsFile(url: string, fileName: string, mime: string): Promise<File> {
-  const res = await fetch(url);
+  // Artifacts are served by the backend agent proxy (auth-protected), so the
+  // session cookie must be sent and a 401 should silently refresh + retry.
+  const res = await fetchWithRefresh(url, { credentials: "include" });
   if (!res.ok) throw new Error(`Failed to fetch ${fileName} (${res.status})`);
   const blob = await res.blob();
   return new File([blob], fileName, { type: mime });
@@ -64,7 +67,7 @@ async function fetchAsFile(url: string, fileName: string, mime: string): Promise
  * test with stable columns the table-column counter recognizes.
  */
 async function buildSummaryCsv(summaryUrl: string, executionId: string): Promise<File> {
-  const res = await fetch(summaryUrl);
+  const res = await fetchWithRefresh(summaryUrl, { credentials: "include" });
   if (!res.ok) throw new Error(`Failed to fetch summary.json (${res.status})`);
   const summary = (await res.json()) as {
     tests?: Array<{
@@ -174,7 +177,7 @@ export function PipelineInputPanel({
     }
     setPreview({ title: a.title, mime: a.mime, content: null, error: null });
     try {
-      const res = await fetch(a.url);
+      const res = await fetchWithRefresh(a.url, { credentials: "include" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       let text = await res.text();
       // Pretty-print JSON for readability.

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, Dict, Any
 from graph.workflow import build_workflow
 import json
 import time
@@ -32,11 +32,21 @@ class ProcessRequest(BaseModel):
     eval_llm_api_key: Optional[str] = None
     eval_llm_provider: Optional[str] = None
     eval_llm_endpoint: Optional[str] = None
+    # Embedding integration (injected by backend from tenant config)
+    embedding_integration: Optional[Dict[str, Any]] = None
     # Sector hint for domain detection (e.g. "bfsi", "mcs", "hls", "tmt")
     sector_hint: Optional[str] = None
     # Knowledge Base integration - supports multiple KB selection
     kb_project_ids: Optional[list[str]] = ["global"]  # List of KB projects to query
     kb_enabled: bool = True  # Enable/disable KB context retrieval
+    # Jira source issue tracking (for linking back when pushing to Jira)
+    jira_source_issues: Optional[list[str]] = None  # List of source Jira issue keys
+    jira_source_types: Optional[list[str]] = None   # Parallel list of issue types ("Epic", "Story", ...)
+    jira_source_meta: Optional[Dict[str, Any]] = None  # Issue details keyed by Jira key
+    # Lite mode: skip quality gates, NLP preprocess, ambiguity/conflict/testability,
+    # critique+refine loop, golden checklist, and LLM judge. Used by Payments Rail
+    # (and any caller that only needs user_stories[]) to cut ~45s from pipeline time.
+    skip_quality_gates: bool = False
 
 class JiraFetchRequest(BaseModel):
     issue_key: str
@@ -443,12 +453,17 @@ def _run_pipeline_with_progress(
     openai_api_key: str = None,
     kb_project_ids: list = None,
     kb_enabled: bool = True,
+    embedding_integration: dict = None,
     eval_llm_model: str = None,
     eval_llm_provider: str = None,
     eval_llm_api_key: str = None,
     eval_llm_endpoint: str = None,
     eval_llm_temperature: float = 0.1,
     sector_hint: str = None,
+    jira_source_issues: list = None,
+    jira_source_types: list = None,
+    jira_source_meta: dict = None,
+    skip_quality_gates: bool = False,
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
     from graph.nodes import set_progress_callback, set_cancel_event
@@ -515,7 +530,7 @@ def _run_pipeline_with_progress(
     set_progress_callback(_on_progress)
     set_cancel_event(cancel_event)
 
-    print(f"[DeepSpeci] Worker initial_state kb_project_ids={(kb_project_ids or ['global'])!r} kb_enabled={kb_enabled} (raw_arg={kb_project_ids!r})")
+    print(f"[DeepSpeci] Worker initial_state kb_project_ids={(kb_project_ids or ['global'])!r} kb_enabled={kb_enabled} embedding_integration={'✓' if embedding_integration else '✗ MISSING'} (raw_arg={kb_project_ids!r})")
 
     initial_state = {
         "raw_input": text,
@@ -566,8 +581,12 @@ def _run_pipeline_with_progress(
         # Knowledge Base settings - array of project IDs
         "kb_project_ids": kb_project_ids or ["global"],
         "kb_enabled": kb_enabled,
+        # Embedding integration (from tenant config, injected by backend)
+        "embedding_integration": embedding_integration,
         # Sector hint for domain detection
         "sector_hint": sector_hint or "",
+        # Lite mode: skip quality gates / refinement loop
+        "skip_quality_gates": skip_quality_gates,
     }
 
     t0 = time.time()
@@ -587,6 +606,13 @@ def _run_pipeline_with_progress(
         result = _format_api_response(final_state)
         result["total_time_seconds"] = round(elapsed, 1)
         result["stage_timings"] = stage_timings
+        # Add Jira source issues for linking back when pushing to Jira
+        if jira_source_issues:
+            result["jira_source_issues"] = jira_source_issues
+        if jira_source_types:
+            result["jira_source_types"] = jira_source_types
+        if jira_source_meta:
+            result["jira_source_meta"] = jira_source_meta
         # Add LLM metadata
         from llm.model_adapter import get_active_model, get_active_provider, get_eval_model, get_actual_model_used
         _main_model = get_actual_model_used() or get_active_model() or llm_model or "unknown"
@@ -620,6 +646,8 @@ def process_document_stream(req: ProcessRequest):
     
     print(f"[DeepSpeci] Received config - gate_compliance_threshold: {req.gate_compliance_threshold}, max_refinement_attempts: {req.max_refinement_attempts}, llm_model: {req.llm_model}, llm_provider: {req.llm_provider}")
     print(f"[DeepSpeci] Received kb_project_ids={req.kb_project_ids!r} kb_enabled={req.kb_enabled} sector_hint={req.sector_hint!r}")
+    print(f"[DeepSpeci] Received embedding_integration: {type(req.embedding_integration).__name__} = {'✓ present' if req.embedding_integration else '✗ MISSING'}")
+    print(f"[DeepSpeci] Received embedding_integration: {type(req.embedding_integration).__name__} = {req.embedding_integration is not None}")
 
     # ── Resolve provider config: frontend values → .env fallback ──
     import os
@@ -660,11 +688,16 @@ def process_document_stream(req: ProcessRequest):
                 "llm_temperature": req.llm_temperature,
                 "kb_project_ids": req.kb_project_ids,
                 "kb_enabled": req.kb_enabled,
+                "embedding_integration": req.embedding_integration,
                 "eval_llm_model": req.eval_llm_model if req.eval_llm_model else None,
                 "eval_llm_provider": req.eval_llm_provider if req.eval_llm_provider else None,
                 "eval_llm_api_key": req.eval_llm_api_key if req.eval_llm_api_key else None,
                 "eval_llm_endpoint": req.eval_llm_endpoint if req.eval_llm_endpoint else None,
                 "sector_hint": req.sector_hint,
+                "jira_source_issues": req.jira_source_issues,
+                "jira_source_types": req.jira_source_types,
+                "jira_source_meta": req.jira_source_meta,
+                "skip_quality_gates": req.skip_quality_gates,
                 **azure_kwargs,
                 **google_kwargs,
                 **openai_kwargs,

@@ -214,7 +214,7 @@ export const externalSources: ExternalSource[] = [
   {
     id: "figma",
     name: "Figma",
-    description: "Design collaboration platform — required for Visual Detector agent",
+    description: "Design collaboration platform — required for Visual Xi agent",
     logo: "https://cdn.worldvectorlogo.com/logos/figma-icon.svg",
     category: "Design Tools",
   },
@@ -222,9 +222,9 @@ export const externalSources: ExternalSource[] = [
   // Cloud Devices
   {
     id: "lambdatest",
-    name: "LambdaTest",
-    description: "Cloud cross-browser and real device testing for mobile visual testing",
-    logo: "https://techbagfrontend.s3-ap-south-1.amazonaws.com/logos/wTuCVuR7naSPAXxd45mC5S.png",
+    name: "TestMu AI",
+    description: "Cloud-hosted real-device test platform (formerly LambdaTest) — used by Visual Xi for mobile cloud-device runs",
+    logo: "/integrations/cloud-testing/lambdatest.png",
     category: "Cloud Devices",
   },
 
@@ -233,14 +233,14 @@ export const externalSources: ExternalSource[] = [
     id: "owasp-zap",
     name: "OWASP ZAP",
     description: "Open-source web application security scanner for active/passive scanning",
-    logo: "https://www.zaproxy.org/img/zap-logo.png",
+    logo: "/integrations/security-tools/owasp-zap.png",
     category: "Security Tools",
   },
   {
     id: "burp-suite",
     name: "Burp Suite Enterprise",
     description: "Automated web vulnerability scanner from PortSwigger",
-    logo: "https://portswigger.net/content/images/logos/portswigger-logo.svg",
+    logo: "/integrations/security-tools/burp-suite.png",
     category: "Security Tools",
   },
   {

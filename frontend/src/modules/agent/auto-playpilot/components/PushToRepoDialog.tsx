@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { listRepoBranches } from "../services/auto-playpilot.service";
+import { agentProxy } from "@/lib/agentClient";
 
 type Provider = "github" | "azuredevops" | "gitlab" | "bitbucket";
 
@@ -30,7 +31,6 @@ interface PushToRepoDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   configId: string;
-  baseUrl: string;
   defaultCommitMessage?: string;
   /** Pre-fill values captured from the "Existing Framework" connect step. */
   prefillProvider?: Provider;
@@ -57,7 +57,6 @@ export function PushToRepoDialog({
   open,
   onOpenChange,
   configId,
-  baseUrl,
   defaultCommitMessage,
   prefillProvider,
   prefillUrl,
@@ -143,24 +142,29 @@ export function PushToRepoDialog({
     }
     setSubmitting(true);
     try {
-      const res = await fetch(`${baseUrl}/api/push-to-repo/${configId}`, {
+      const data = await agentProxy<{
+        success: boolean;
+        error?: string;
+        mode?: string;
+        pullRequestUrl?: string;
+        branch?: string;
+        message?: string;
+      }>("auto-playpilot", `api/push-to-repo/${configId}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: {
           provider,
           url: url.trim(),
           branch: branch.trim() || "main",
           token,
           initEmpty,
           commitMessage: commitMessage.trim() || undefined,
-        }),
+        },
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || `Push failed (${res.status})`);
+      if (!data.success) {
+        throw new Error(data.error || "Push failed");
       }
       setSuccess({
-        mode: data.mode,
+        mode: data.mode ?? "",
         pullRequestUrl: data.pullRequestUrl,
         branch: data.branch,
         message: data.message,

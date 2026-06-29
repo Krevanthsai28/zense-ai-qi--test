@@ -37,10 +37,12 @@ def _assert_read_only(method: str, url: str) -> None:
 class KnowledgeBaseClient:
     """Client for querying the ZenseAI Knowledge Base service."""
 
-    def __init__(self, base_url: str = None, timeout: float = 30.0, llm_config: dict = None):
+    def __init__(self, base_url: str = None, timeout: float = 30.0, embedding_integration: dict = None, llm_config: dict = None):
         self.base_url = base_url or KB_BASE_URL
         self.timeout = timeout
         self._client = None
+        # Prefer embedding_integration (from backend) over llm_config (legacy frontend-built)
+        self._embedding_integration = embedding_integration
         self._llm_config = llm_config or {}
 
     # Keys that are known .env placeholders — never pass these to KB
@@ -50,12 +52,20 @@ class KnowledgeBaseClient:
     })
 
     def _build_integration(self) -> Optional[dict]:
-        """Build KB embedding integration block from the request's llm_config.
+        """Return KB embedding integration block.
 
-        This passes the FE-configured API key to the KB agent so it uses the
-        same provider/key for embeddings instead of falling back to agents/.env.
-        Only passes through when a real (non-placeholder) key is present.
+        Priority:
+        1. Pre-built embedding_integration from backend (preferred)
+        2. Build from llm_config if available (legacy/fallback)
+        
+        The backend-injected version is preferred because raw API keys
+        never leave the server in that approach.
         """
+        # If embedding_integration was pre-built by the backend, use it directly
+        if self._embedding_integration:
+            return self._embedding_integration
+        
+        # Fall back to building from llm_config (legacy)
         cfg = self._llm_config
         provider = cfg.get("provider", "")
         api_key = cfg.get("api_key", "").strip()
@@ -281,7 +291,7 @@ def retrieve_knowledge_context(
     project_ids: List[str] = None,
     query: Optional[str] = None,
     enabled: bool = True,
-    llm_config: Optional[dict] = None,
+    embedding_integration: Optional[dict] = None,
 ) -> str:
     """
     Retrieve knowledge context for CaseGeni test case generation.
@@ -292,6 +302,7 @@ def retrieve_knowledge_context(
         project_ids: List of Knowledge Base projects to query (default: ["global"])
         query: Optional specific search query
         enabled: Whether to enable KB retrieval (default: True)
+        embedding_integration: Embedding provider config from backend (Azure or Google)
 
     Returns:
         Context string from Knowledge Base
@@ -318,11 +329,11 @@ def retrieve_knowledge_context(
     if not test_types:
         test_types = ["functional"]
     
-    # Build a per-request client that carries the FE-configured LLM key so the
-    # KB agent uses the same embedding provider/key for vector search instead of
-    # falling back to its own agents/.env placeholder.
-    if llm_config:
-        client = KnowledgeBaseClient(llm_config=llm_config)
+    # Build a per-request client that carries the backend-injected embedding
+    # integration so the KB agent uses the same embedding provider/key for 
+    # vector search instead of falling back to its own agents/.env placeholder.
+    if embedding_integration:
+        client = KnowledgeBaseClient(embedding_integration=embedding_integration)
     else:
         client = get_knowledge_client()
     

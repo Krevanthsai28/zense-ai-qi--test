@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Loader2,
   CheckCircle2,
+  Package,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -239,6 +240,13 @@ export function ProjectsTable() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => router.push("/projects/demo-builder")}
+          >
+            <Package className="w-4 h-4 mr-2" />
+            Demo Pack
+          </Button>
           <Button variant="outline" onClick={() => setShowTemplateModal(true)}>
             <Sparkles className="w-4 h-4 mr-2" />
             QI Workflow Templates

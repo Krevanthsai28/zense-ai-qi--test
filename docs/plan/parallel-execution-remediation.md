@@ -1,8 +1,10 @@
 # Parallel-Execution Remediation Plan
 
-**Status:** Draft — 2026-06-11
+**Status:** Draft — 2026-06-11 · Amended 2026-06-19 (added **Part II** — execution lifecycle, SSE resume & background processing, §10)
 **Owner:** Lokesh T
 **Companion file:** [`docs/parallel_execution_safety_report.xlsx`](../parallel_execution_safety_report.xlsx) (the audit that produced this plan)
+
+> **Scope note.** §1–§9 (**Part I**) make each agent safe to run *concurrently* (internal-state isolation). §10 (**Part II**) covers the orchestration layer above the agents — surviving a dropped SSE connection, running pipeline executions in the background, and notifying the user on completion — plus the auth/token-refresh work already shipped. Read Part II before implementing parallel + background pipeline execution.
 
 ---
 
@@ -404,3 +406,86 @@ These 5 agents need no changes. Documented here so you don't accidentally "fix" 
 | `pdf-validator` | Uploads read into in-memory bytes (no temp file); per-request `httpx.AsyncClient`; per-request async generator; no module-level mutable state. |
 
 The pattern these share: **per-request UUID, per-request clients, no module-mutable state, no fixed-path writes.** That's the target every other agent should converge to.
+
+---
+
+# Part II — Execution lifecycle, SSE resilience & background processing
+
+> **Added 2026-06-19.** Part I (§1–§9) makes each agent safe to run *concurrently*. Part II covers the layer above: how a **pipeline** execution survives a dropped connection, runs in the background, and notifies the user — plus the auth/token-refresh work already shipped to keep long streams alive. **Nothing here is implemented yet except where marked [DONE].** This is the reference to attach when building parallel + background pipeline execution.
+
+## 10. Two execution modes — and why they get different treatment
+
+Every agent can be invoked two ways, with different durability guarantees, so they get different resilience treatment.
+
+| Mode | Stream endpoint | Persistence | On disconnect (target behavior) |
+|---|---|---|---|
+| **Standalone** (one-off) | `POST /api/agents/:code/stream` (also `/execute`, `/execute-multipart`, `/api/executions`) | **None.** Output lives only in the browser tab. Navigate away or reload → it's gone. | **No resume.** Show **"Something went wrong."** in the UI and offer a **Rerun** button. Deliberately simple. |
+| **Pipeline-under-project** | `POST /api/pipeline-runs/:runId/agents/:agentCode/stream` | **Per-agent output persisted** as an `AgentOutput` row under the pipeline run. | **True resume** + background continuation (rest of Part II). |
+
+**Decision (owner: Lokesh T):** true resume and background workers are **pipeline-mode only**. Standalone stays connection-bound. Rationale: standalone runs are ephemeral by design — no DB record, so there is nothing durable to resume *to*; adding resume there is complexity for no payoff. Pipeline runs already persist each edge agent's output, so they're worth making fully recoverable.
+
+> Routing today: standalone streams hit `executionController.streamAgent`; pipeline streams hit `pipelineRunController.streamAgent`. Both are thin wrappers over `relaySSE()` (§10.1) — the difference is that the pipeline path persists an `AgentOutput`, the standalone path does not.
+
+## 10.1 Current SSE architecture — why resume is not free (as of 2026-06-19)
+
+Findings from `backend/src/integrations/ai/upstream-sse.client.ts` and the auth middleware:
+
+- **Pass-through relay.** `relaySSE()` fetches the upstream agent's SSE and forwards raw bytes to the Express response (`:109–132`). It is a pipe, not a store.
+- **Client disconnect KILLS the run.** `res.on("close") → controller.abort()` (`:54–58`) aborts the upstream fetch the instant the browser connection drops. There is no detached run still producing events to rejoin.
+- **Nothing is buffered for replay.** Only the *final* event is tracked (`finalEventName` / `rawFinalData`, `:128–129`) for persistence as the `AgentOutput`. Every intermediate event is forwarded and discarded.
+- **No event IDs.** Upstream events carry no `id:`; `parseEventBlock` reads only `event:` and `data:` (relay `:198–212`; the frontend `agentClient.parseEventBlock` likewise ignores `id:`). SSE resume needs IDs.
+- **No `Last-Event-ID` / replay** support anywhere in the backend (grep-confirmed).
+- **20-minute upstream timeout** (`DEFAULT_TIMEOUT_MS`, `:6`) — cloud device runs can take 15+ min.
+- **Auth is a one-time check at connection time.** `requireAuth` runs as middleware *before* the handler; once `flushHeaders()` fires, the token is never re-checked. **An in-flight stream is therefore immune to access-token expiry** — only the *initial* connection can 401.
+
+**Implication:** with today's architecture a dropped connection ends the run with no way back, in *both* modes. Real resume is an architectural change, not a frontend retry — which is exactly why it's scoped to pipeline mode where a durable substrate can exist.
+
+## 10.2 Auth / token refresh — already shipped [DONE]
+
+Implemented in this workstream (frontend working tree). Documented here so it is **not re-done**, and so its invariants are respected by the parallel-execution work.
+
+- **`frontend/src/lib/apiClient.ts`** — on `401`, `rawRequest()` calls `refreshSession()` once and replays the request (guarded by an internal `allowRefresh` flag so it can't loop). `refreshSession()` is **exported**; a single module-level `refreshInFlight` promise dedupes concurrent refreshes.
+- **`frontend/src/lib/agentClient.ts`** — `fetchWithRefresh()` wraps the initial `fetch` of `streamAgent`, `streamUrl`, and `executeAgentMultipart` with the same 401-refresh-retry. It reuses the **same** exported `refreshSession` singleton (not its own copy).
+- **Backend** already exposes `POST /api/auth/refresh` (cookie-based, `auth.controller.ts`) which **rotates** the refresh token (`auth.service.ts:123`).
+- **`backend/.env.example`** — added `BYPASS_AUTH=false` (documented dev-only escape hatch) and a note that the short `JWT_ACCESS_TTL` (15m) is silently renewed against the 30d refresh token. (Dev `.env` historically used 30d/90d + `BYPASS_AUTH=true`, which is why long-lived local sessions masked the missing refresh on fresh installs.)
+
+**Invariant the parallel work MUST preserve:** the refresh token rotates on every call, so there must be **exactly one in-flight refresh shared across all transports.** When parallel executions land, many concurrent streams may 401 at once — they must all await the single `refreshInFlight` promise. Do **not** add a second refresh path (per-worker, per-stream, etc.); two concurrent refreshes make the second fail with a now-stale token and log the user out.
+
+## 10.3 The unifying insight — decouple the run from the connection
+
+The three asks — **true resume, background workers, completion notifications** — are **one architectural change**: move a pipeline execution off the client's SSE connection into a **server-side worker that writes a durable, ordered event log per execution.** Once that store exists, all three fall out of it:
+
+- **Resume** = client re-subscribes and replays events with `seq > lastSeen`, then tails live.
+- **Background** = client need not stay connected at all; the worker runs regardless.
+- **Notification** = the worker writes a terminal event; a notification channel the frontend subscribes to surfaces it.
+
+So the build order is: **(1) event store + decoupled worker → (2) resume + notifications as thin consumers of it.** Don't build resume as a special case; build the store, and resume becomes a query against it.
+
+## 10.4 Target design — true SSE resume (pipeline mode only)
+
+1. **Stop aborting upstream on client `close` for pipeline runs.** Let the worker run to completion regardless of the browser connection (also required for background mode). Standalone keeps today's abort-on-close behavior.
+2. **Persist every event.** New table (or extend the `AgentOutput` model), e.g. `agent_execution_event(pipeline_run_id, agent_code, seq BIGINT, event_name, data JSONB, created_at)`, with a **monotonic `seq` per execution**. Scope by `tenant_id` / `user_id` per §2.
+3. **Emit `id: <seq>`** on each SSE event, and **update both `parseEventBlock`s** (backend relay + frontend `agentClient`) to read `id:` — they currently ignore it.
+4. **Reconnect endpoint** honors the standard `Last-Event-ID` header: replay stored events with `seq > Last-Event-ID`, then attach to the live tail (or, if the run already finished, replay to completion from the store).
+5. **Frontend**: on a stream drop that is *not* a clean end, reconnect with exponential backoff, sending `Last-Event-ID = lastSeq`. Dedup defensively by `seq`. Cap retries; after N failures show an error + Rerun.
+6. **Standalone**: unchanged — surface "Something went wrong." + Rerun (§10).
+
+## 10.5 Target design — background workers + notifications
+
+- **Trigger**: `POST` enqueues a job and returns `202` with a `jobId` immediately; the run executes in a worker.
+- **Parallel**: multiple pipeline-agent executions run concurrently — but only **after** the agents involved are parallel-safe (§4). Apply per-agent concurrency caps (e.g. the Playwright limits in §4.1 / §4.8).
+- **Navigate away**: the frontend holds no connection; progress is read from the event store on demand.
+- **Notification on completion**: the worker writes a terminal event; the frontend learns of it via a notification channel (dedicated SSE channel, WebSocket, or polling — see §10.7). Show a toast/badge.
+- **Click notification / open pipeline page**: load the persisted `AgentOutput` + replay the event log → render the real output (same replay path as resume).
+
+## 10.6 Ordering & dependencies (critical)
+
+- **Agent parallel-safety first.** Enabling parallel/background execution **before** the §4 fixes ships the exact corruption/key-leak bugs Part I exists to fix. Gate background/parallel orchestration behind the safety waves for every agent that can appear in a pipeline (minimum: the DeepSpeci → CaseGeni → Auto-PlayPilot → Defect-Intelligence chain).
+- **Auth/tenant prereqs (§2) are mandatory.** A background worker has no live browser cookie, so it **cannot** rely on the refresh-token cycle of §10.2. The worker must carry `tenantId` / `userId` from the **persisted job record** and inject upstream creds server-side (already the model). Upside: a server-side worker is **not bound to browser token expiry at all** — so §10.2's refresh matters for foreground/interactive streams, not background runs.
+
+## 10.7 Open questions (extends §8)
+
+4. **Event store**: new `agent_execution_event` table vs extend `AgentOutput` with an events column? Retention / cleanup policy (logs can be large for chatty agents)?
+5. **Queue / worker tech**: Redis + BullMQ vs Postgres-backed queue (`LISTEN/NOTIFY`) vs in-process task pool. Single VM today (§1); §8.3 already flags possibly needing Redis for the cross-worker cancel registry — one Redis could serve both.
+6. **Notification transport**: dedicated SSE channel vs WebSocket vs short-poll.
+7. **Abandonment window**: how long is a disconnected pipeline run resumable before it's considered abandoned / garbage-collected?

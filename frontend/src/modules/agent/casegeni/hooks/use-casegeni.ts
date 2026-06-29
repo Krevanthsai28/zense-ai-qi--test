@@ -21,7 +21,7 @@ export interface UseCaseGeniReturn {
   error: string | null;
   config: GenerateConfig;
   setConfig: Dispatch<SetStateAction<GenerateConfig>>;
-  generate: (text: string) => void;
+  generate: (text: string, sourceIssueKeys?: string[]) => void;
   cancel: () => void;
   reset: () => void;
   setResult: (result: CaseGeniResult | null) => void;
@@ -37,7 +37,7 @@ export function useCaseGeni(): UseCaseGeniReturn {
   const taskIdRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  const generate = useCallback((text: string) => {
+  const generate = useCallback((text: string, sourceIssueKeys?: string[]) => {
     abortControllerRef.current?.abort();
     taskIdRef.current = null;
 
@@ -46,7 +46,7 @@ export function useCaseGeni(): UseCaseGeniReturn {
     setResult(null);
     setError(null);
 
-    abortControllerRef.current = streamGenerate(text, config, {
+    abortControllerRef.current = streamGenerate(text, config, sourceIssueKeys, {
       onStarted(taskId) {
         taskIdRef.current = taskId;
       },

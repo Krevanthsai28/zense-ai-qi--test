@@ -2,7 +2,13 @@
  * Backend API client — typed `fetch` wrapper with httpOnly cookie auth.
  *
  * Auth tokens are stored in httpOnly cookies set by the backend on login.
- * All requests use `credentials: "include"` so cookies flow automatically.
+ * All requests use `credentials: "include"` to send cookies automatically.
+ *
+ * Token refresh: when a request returns 401 (the short-lived access token has
+ * expired), the client makes a one-time `POST /api/auth/refresh` call and
+ * replays the original request. Concurrent 401s share a single in-flight
+ * refresh so the endpoint is hit once. If refresh fails, the 401 propagates and
+ * the caller (e.g. AuthProvider via `fetchMe`) treats the user as logged out.
  *
  * Reads:
  *   NEXT_PUBLIC_API_BASE_URL  (default: http://localhost:3001/api)
@@ -66,7 +72,51 @@ function buildUrl(path: string, query?: RequestOptions["query"]): string {
   return qs.length > 0 ? `${url}?${qs}` : url;
 }
 
-async function rawRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+const REFRESH_PATH = "/auth/refresh";
+
+/**
+ * A single in-flight refresh shared across all callers, so a burst of
+ * simultaneous 401s triggers exactly one `POST /api/auth/refresh`.
+ */
+let refreshInFlight: Promise<boolean> | null = null;
+
+/**
+ * Paths that must never trigger refresh-and-retry: the refresh endpoint itself
+ * (would recurse) and login (a 401 there means bad credentials, not expiry).
+ */
+function skipsRefresh(path: string): boolean {
+  const p = path.startsWith("/") ? path : `/${path}`;
+  return p.startsWith("/auth/refresh") || p.startsWith("/auth/login");
+}
+
+/**
+ * Attempt a one-time silent token refresh. Resolves true if the session was
+ * renewed. Exported so other transports (e.g. `agentClient` SSE/multipart,
+ * which build their own `fetch`) reuse the SAME in-flight refresh — the backend
+ * rotates the refresh token on every call, so two concurrent refreshes would
+ * make the second fail with a stale token. One shared singleton prevents that.
+ */
+export function refreshSession(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = fetch(buildUrl(REFRESH_PATH), {
+      method: "POST",
+      headers: { accept: "application/json" },
+      credentials: "include",
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
+
+async function rawRequest<T>(
+  path: string,
+  opts: RequestOptions = {},
+  allowRefresh = true,
+): Promise<T> {
   const headers: Record<string, string> = {
     accept: "application/json",
     ...(opts.body !== undefined && { "content-type": "application/json" }),
@@ -82,6 +132,15 @@ async function rawRequest<T>(path: string, opts: RequestOptions = {}): Promise<T
   if (opts.signal) init.signal = opts.signal;
 
   const response = await fetch(buildUrl(path, opts.query), init);
+
+  // Access token expired → silently refresh once, then replay the request.
+  // `allowRefresh` is cleared on the replay so a still-401 response can't loop.
+  if (response.status === 401 && allowRefresh && !skipsRefresh(path)) {
+    const renewed = await refreshSession();
+    if (renewed) {
+      return rawRequest<T>(path, opts, false);
+    }
+  }
 
   // 204 — no body
   if (response.status === 204) {

@@ -220,6 +220,7 @@ function buildClaudeRequest(
     url: `${base}/anthropic/v1/messages`,
     headers: {
       "content-type": "application/json",
+      "anthropic-version": "2023-06-01",
       authorization: `Bearer ${args.apiKey}`,
     },
     body,

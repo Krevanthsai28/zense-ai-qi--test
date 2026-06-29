@@ -263,19 +263,19 @@ done <<< "$DISCOVERED"
 # the OS-level cache (~/.cache/ms-playwright on Mac/Linux).  All generated
 # test projects use the same @playwright/test version as autopilot-ui, so
 # they will find the binary already cached — no download at run time.
-echo ""
-echo "▶ Installing Playwright browser binaries (chromium)..."
-cd "$AGENTS/auto-playpilot/autopilot-ui"
-npx playwright install chromium
-echo "  ✓ Playwright browsers installed (auto-playpilot + generated projects cache)"
-cd "$AGENTS/Accessibility"
-npx playwright install chromium 2>&1 | tail -1
-echo "  ✓ Playwright browsers installed (accessibility)"
-cd "$AGENTS/visual-detector/playwright-runner"
-npm install --silent 2>&1 | tail -3
-npx playwright install chromium 2>&1 | tail -1
-echo "  ✓ Playwright browsers installed (visual-detector)"
-cd "$ROOT"
+# echo ""
+# echo "▶ Installing Playwright browser binaries (chromium)..."
+# cd "$AGENTS/auto-playpilot/autopilot-ui"
+# npx playwright install chromium
+# echo "  ✓ Playwright browsers installed (auto-playpilot + generated projects cache)"
+# cd "$AGENTS/Accessibility"
+# npx playwright install chromium 2>&1 | tail -1
+# echo "  ✓ Playwright browsers installed (accessibility)"
+# cd "$AGENTS/visual-detector/playwright-runner"
+# npm install --silent 2>&1 | tail -3
+# npx playwright install chromium 2>&1 | tail -1
+# echo "  ✓ Playwright browsers installed (visual-detector)"
+# cd "$ROOT"
 
 # ── Environment file setup ───────────────────────────────────────────────────
 echo ""
@@ -484,7 +484,7 @@ run_prisma_setup() {
   cd "$BACKEND_DIR"
   echo ""
   echo "▶ [backend] Generating Prisma client..."
-  if ! npm run prisma:generate --silent 2>&1 | tail -3 | sed 's/^/    /'; then
+  if ! ( set -o pipefail; npm run prisma:generate --silent 2>&1 | tail -3 | sed 's/^/    /' ); then
     echo "  ✗ [backend] prisma:generate failed"
     cd "$ROOT"
     return 1
@@ -498,13 +498,13 @@ run_prisma_setup() {
 
   echo "▶ [backend] Applying Prisma migrations..."
   if [ "$has_migrations" = "1" ]; then
-    if ! npx prisma migrate deploy 2>&1 | tail -10 | sed 's/^/    /'; then
+    if ! ( set -o pipefail; npx prisma migrate deploy 2>&1 | tail -10 | sed 's/^/    /' ); then
       echo "  ✗ [backend] prisma migrate deploy failed"
       cd "$ROOT"
       return 1
     fi
   else
-    if ! npx prisma migrate dev --name init --skip-seed 2>&1 | tail -10 | sed 's/^/    /'; then
+    if ! ( set -o pipefail; npx prisma migrate dev --name init --skip-seed 2>&1 | tail -10 | sed 's/^/    /' ); then
       echo "  ✗ [backend] prisma migrate dev failed"
       cd "$ROOT"
       return 1
@@ -512,7 +512,7 @@ run_prisma_setup() {
   fi
 
   echo "▶ [backend] Seeding agents master + bootstrap admin..."
-  if npm run prisma:seed --silent 2>&1 | tail -10 | sed 's/^/    /'; then
+  if ( set -o pipefail; npm run prisma:seed --silent 2>&1 | tail -10 | sed 's/^/    /' ); then
     echo "  ✓ [backend] Database migrated & seeded"
   else
     echo "  ⚠ [backend] prisma:seed reported issues — re-run after fixing"

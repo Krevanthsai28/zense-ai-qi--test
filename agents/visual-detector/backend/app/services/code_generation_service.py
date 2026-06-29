@@ -264,7 +264,7 @@ async def _analyse_figma_elements(provider, api_key: str, text_nodes: list[dict]
 def _render_page_object_template(analysis: dict) -> str:
     button_texts: list[str] = analysis.get("buttonTexts") or []
     heading_texts: list[str] = analysis.get("headingTexts") or []
-    price_pattern: str | None = analysis.get("pricePattern") or None
+    price_pattern: Optional[str] = analysis.get("pricePattern") or None
     bounds: dict = analysis.get("contentBounds") or {}
     min_x: int = int(bounds.get("minX") or 0)
     min_y: int = int(bounds.get("minY") or 0)

@@ -33,8 +33,12 @@ const ALLOWED_UPLOAD_MIME = new Set([
   "text/markdown",
   "text/csv",
   "application/json",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",   // XLSX
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document", // DOCX
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation", // PPTX
+  "application/vnd.ms-powerpoint", // PPT (legacy)
+  "application/vnd.ms-excel",      // XLS (legacy)
+  "application/msword",            // DOC (legacy)
   "image/png",
   "image/jpeg",
   "image/gif",
@@ -56,6 +60,8 @@ const router = Router();
 router.get("/projects", kbController.listProjects);
 router.post("/projects", validate(createProjectSchema), kbController.createProject);
 router.post("/items/bulk", json({ limit: "10mb" }), validate(bulkSaveSchema), kbController.bulkSave);
+router.post("/generate-sample-stories", json(), kbController.generateSampleStories);
+router.post("/enrich-with-web-context", json(), kbController.enrichWithWebContext);
 
 // ── Generic JSON proxy ──
 // `*` here captures the whole upstream path. Express 5 surfaces it on

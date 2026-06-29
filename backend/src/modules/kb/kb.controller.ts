@@ -3,6 +3,16 @@ import { kbService } from "./kb.service.js";
 import type { KBCreateProjectInput, KBBulkSaveInput } from "./kb.types.js";
 import { BadRequestError } from "../../core/errors/index.js";
 
+interface GenerateSampleStoriesBody {
+  kbProjectId: string;
+  projectName: string;
+  sectorLabel: string;
+  jiraProjectKey: string;
+  storyTypes?: string[];
+  appUrl?: string;
+  testFocus?: "ui-automation" | "accessibility" | "standard";
+}
+
 export const kbController = {
   async listProjects(_req: Request, res: Response, next: NextFunction) {
     try {
@@ -29,6 +39,50 @@ export const kbController = {
         req.body as KBBulkSaveInput,
       );
       res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async generateSampleStories(req: Request, res: Response, next: NextFunction) {
+    try {
+      const body = req.body as GenerateSampleStoriesBody;
+      if (!body.kbProjectId || !body.projectName || !body.jiraProjectKey) {
+        throw new BadRequestError("kbProjectId, projectName and jiraProjectKey are required");
+      }
+      const stories = await kbService.generateSampleStories(req.user!.tenantId, {
+        kbProjectId: body.kbProjectId,
+        projectName: body.projectName,
+        sectorLabel: body.sectorLabel ?? body.projectName,
+        jiraProjectKey: body.jiraProjectKey,
+        ...(body.storyTypes !== undefined && { storyTypes: body.storyTypes }),
+        ...(body.appUrl !== undefined && { appUrl: body.appUrl }),
+        ...(body.testFocus !== undefined && { testFocus: body.testFocus }),
+      });
+      res.json({ success: true, data: { stories } });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async enrichWithWebContext(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { kbProjectId, projectName, appDescription, sectorLabel } = req.body as {
+        kbProjectId: string;
+        projectName: string;
+        appDescription?: string;
+        sectorLabel?: string;
+      };
+      if (!kbProjectId || !projectName) {
+        throw new BadRequestError("kbProjectId and projectName are required");
+      }
+      const result = await kbService.enrichWithWebContext(req.user!.tenantId, {
+        kbProjectId,
+        projectName,
+        ...(appDescription ? { appDescription } : {}),
+        sectorLabel: sectorLabel ?? "General",
+      });
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }
@@ -74,16 +128,23 @@ export const kbController = {
       }
       const path = `/${sub}`;
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+      const body = req.body as Record<string, unknown>;
+      // Extract the two non-secret selection fields sent by the browser so
+      // the service layer can resolve and inject the actual credentials.
+      const docLlmProvider = typeof body.document_llm_provider === "string" ? body.document_llm_provider : undefined;
+      const docLlmModel = typeof body.document_llm_model === "string" ? body.document_llm_model : undefined;
       const data = await kbService.forwardMultipart(
         req.user!.tenantId,
         path,
-        req.body as Record<string, unknown>,
+        body,
         files.map((f) => ({
           fieldname: f.fieldname,
           originalname: f.originalname,
           mimetype: f.mimetype,
           buffer: f.buffer,
         })),
+        docLlmProvider,
+        docLlmModel,
       );
       res.status(200).json(data);
     } catch (err) {
