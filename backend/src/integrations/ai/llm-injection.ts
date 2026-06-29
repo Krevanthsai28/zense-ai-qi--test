@@ -38,7 +38,7 @@ export async function buildEmbeddingIntegration(
   if (llm.providerCode === "azure-foundry") {
     // Use the configured embedding model, or fall back to Azure's standard model
     const embeddingModel = llm.embeddingModel ?? "text-embedding-3-large-demo";
-    const result = {
+    const result: EmbeddingIntegration = {
       embedding_provider: "azure",
       azure_api_key: llm.apiKey,
       azure_endpoint: llm.embeddingEndpoint ?? llm.endpoint ?? "",

@@ -55,9 +55,9 @@ export const kbController = {
         projectName: body.projectName,
         sectorLabel: body.sectorLabel ?? body.projectName,
         jiraProjectKey: body.jiraProjectKey,
-        storyTypes: body.storyTypes,
-        appUrl: body.appUrl,
-        testFocus: body.testFocus,
+        ...(body.storyTypes !== undefined && { storyTypes: body.storyTypes }),
+        ...(body.appUrl !== undefined && { appUrl: body.appUrl }),
+        ...(body.testFocus !== undefined && { testFocus: body.testFocus }),
       });
       res.json({ success: true, data: { stories } });
     } catch (err) {
