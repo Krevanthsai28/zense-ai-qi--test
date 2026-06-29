@@ -17,6 +17,11 @@ APP_DIR="/opt/zenseai"
 BRANCH="main"
 DEPLOY_LOG="$APP_DIR/.last-deploy.log"
 LAST_COMMIT_FILE="$APP_DIR/.last-deployed-commit"
+# Per-service deploy markers. Each file records the commit a service was last
+# successfully (re)started at. Unlike the single global marker above (rewritten
+# every run), these advance ONLY after a healthy restart — so a service that is
+# ever missed keeps its stale marker and gets re-queued next run. Self-healing.
+STATE_DIR="$APP_DIR/.deploy-state"
 
 # Ensure PM2 uses the correct daemon. The long-running PM2 God Daemon on this
 # VM was started with PM2_HOME=/data/pm2 (see `ps -ef | grep "PM2.*God Daemon"`).
@@ -36,6 +41,10 @@ log()  { echo -e "${GREEN}[DEPLOY]${NC} $*"; }
 warn() { echo -e "${YELLOW}[WARN]${NC} $*"; }
 err()  { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 step() { echo -e "\n${BLUE}━━━ $* ━━━${NC}"; }
+
+# Membership test (used to avoid double-queuing a service). Safe under set -u
+# even when the array is empty.
+in_array() { local needle="$1"; shift; local e; for e in "$@"; do [[ "$e" == "$needle" ]] && return 0; done; return 1; }
 
 # Bootstrap an agent's .env on first deploy. install.sh already does this at
 # initial VM provisioning, but agents added to ecosystem.config.js after that
@@ -243,6 +252,65 @@ for agent in "${ALL_NODE_AGENTS[@]}"; do
   fi
 done
 
+# ─── Self-heal: re-queue any service running stale code ─────────────────────
+# Defense in depth. The diff detection above keys off a single global marker
+# (.last-deployed-commit) that is rewritten every run — so if a service is ever
+# missed (bad diff base, a detection bug, a half-finished/interrupted deploy),
+# it stays stale forever and no error is raised. To make deploys self-correcting
+# we also track, per service, the commit it was last successfully restarted at,
+# and re-queue any whose source tree changed since. A miss in one run is fixed
+# by the next. Only runs in auto-detect mode; --all/--service are explicit.
+
+# Repo-relative source root for any service (core services + discovered agents).
+service_src_root() {
+  case "$1" in
+    backend)      echo "backend" ;;
+    frontend)     echo "frontend" ;;
+    other-agents) echo "agents/other-agents" ;;
+    *)            echo "${AGENT_SRC_ROOT[$1]:-}" ;;
+  esac
+}
+
+# Per-service baseline: its own marker if present, else the global last-deploy
+# marker (so the first run after this upgrade matches today's behaviour).
+service_baseline() {
+  if [[ -f "$STATE_DIR/$1.commit" ]]; then cat "$STATE_DIR/$1.commit"; else echo "$COMPARE_FROM"; fi
+}
+
+# True (0) if the service's source changed between its baseline and HEAD.
+service_is_stale() {
+  local src base
+  src=$(service_src_root "$1")
+  [[ -z "$src" ]] && return 1
+  base=$(service_baseline "$1")
+  [[ -z "$base" ]] && return 0   # no baseline → treat as stale (safe default)
+  # git diff --quiet exits non-zero when there ARE changes (or base is invalid);
+  # used as an if-condition so set -e doesn't abort on the non-zero exit.
+  if git diff --quiet "$base" "$AFTER_COMMIT" -- "$src" 2>/dev/null; then return 1; else return 0; fi
+}
+
+if [[ "$FORCE_ALL" == false && ${#SPECIFIC_SERVICES[@]} -eq 0 ]]; then
+  if [[ "$REBUILD_BACKEND" == false ]] && service_is_stale backend; then
+    warn "Self-heal: backend source changed since its last successful deploy — queueing"; REBUILD_BACKEND=true
+  fi
+  if [[ "$REBUILD_FRONTEND" == false ]] && service_is_stale frontend; then
+    warn "Self-heal: frontend source changed since its last successful deploy — queueing"; REBUILD_FRONTEND=true
+  fi
+  if [[ "$REBUILD_OTHER_AGENTS" == false ]] && service_is_stale other-agents; then
+    warn "Self-heal: other-agents source changed since its last successful deploy — queueing"; REBUILD_OTHER_AGENTS=true
+  fi
+  for agent in "${ALL_PYTHON_AGENTS[@]}"; do
+    if ! in_array "$agent" "${PYTHON_AGENTS_CHANGED[@]:-}" && service_is_stale "$agent"; then
+      warn "Self-heal: $agent source changed since its last successful deploy — queueing"; PYTHON_AGENTS_CHANGED+=("$agent")
+    fi
+  done
+  for agent in "${ALL_NODE_AGENTS[@]}"; do
+    if ! in_array "$agent" "${NODE_AGENTS_CHANGED[@]:-}" && service_is_stale "$agent"; then
+      warn "Self-heal: $agent source changed since its last successful deploy — queueing"; NODE_AGENTS_CHANGED+=("$agent")
+    fi
+  done
+fi
+
 # ─── Summary of what will be deployed ───────────────────────────────────────
 step "Deployment Plan"
 [[ "$REBUILD_BACKEND" == true ]] && log "  • Backend: rebuild + migrate + restart"
@@ -416,6 +484,7 @@ if [[ ${#RESTART_SERVICES[@]} -gt 0 ]]; then
 
   # Quick health check
   step "Health Check"
+  mkdir -p "$STATE_DIR"
   for svc in "${UNIQUE_SERVICES[@]}"; do
     status=$(pm2 jlist 2>/dev/null | python3 -c "
 import sys, json
@@ -433,9 +502,12 @@ except:
 
     if [[ "$status" == "online" ]]; then
       log "  ✓ $svc — online"
+      # Advance this service's marker only now that it's confirmed healthy, so a
+      # failed/missed restart leaves a stale marker that re-triggers next run.
+      echo "$AFTER_COMMIT" > "$STATE_DIR/$svc.commit"
     else
       err "  ✗ $svc — $status"
-      ((ERRORS++))
+      ((ERRORS++)) || true
     fi
   done
 fi
