@@ -1140,6 +1140,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     () => {
       const seen = new Set<string>();
       return [...(effectiveGraph?.nodes ?? [])]
+        .filter((node) => isImpactEligibleType(node.type))
         .map((node) => ({
           id: node.id,
           label: node.label || node.id,
@@ -1340,13 +1341,14 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
   useEffect(() => {
     if (!effectiveGraph) return;
-    if (pathStartNodeId !== 'none' && !effectiveGraph.nodes.some((node) => node.id === pathStartNodeId)) {
+    const validPathNodeIds = new Set(pathNodeOptions.map((node) => node.id));
+    if (pathStartNodeId !== 'none' && !validPathNodeIds.has(pathStartNodeId)) {
       setPathStartNodeId('none');
     }
-    if (pathEndNodeId !== 'none' && !effectiveGraph.nodes.some((node) => node.id === pathEndNodeId)) {
+    if (pathEndNodeId !== 'none' && !validPathNodeIds.has(pathEndNodeId)) {
       setPathEndNodeId('none');
     }
-  }, [effectiveGraph, pathStartNodeId, pathEndNodeId]);
+  }, [effectiveGraph, pathNodeOptions, pathStartNodeId, pathEndNodeId]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1821,7 +1823,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
           <p className="text-[11px] text-blue-800 leading-relaxed">
              <strong>Layout:</strong> Node colors represent artifact types shown in the legend; edges represent extracted relationships.
              <strong className="ml-2">Interaction:</strong> Click a node to highlight first-hop relations and view a ranked relation table below.
-             <strong className="ml-2">Focus:</strong> Click legend items to focus a node type, and use Path controls to highlight the shortest path between any two nodes.
+             <strong className="ml-2">Focus:</strong> Click legend items to focus a node type, and use Impact Path controls to highlight the shortest path between business capabilities or business rules.
           </p>
         </div>
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-3">
@@ -1863,13 +1865,13 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             </div>
           </div>
           <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2">
-            <p className="text-xs font-medium mb-1.5">Two-Node Path (Shortest Path)</p>
+            <p className="text-xs font-medium mb-1.5">Impact Path (Business Capabilities / Business Rules)</p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-end">
               <div className="space-y-1">
-                <p className="text-[11px] text-muted-foreground">Start Node</p>
+                <p className="text-[11px] text-muted-foreground">Start Business Capability / Rule</p>
                 <Select value={pathStartNodeId} onValueChange={setPathStartNodeId}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Select start node" />
+                    <SelectValue placeholder="Select start business capability or rule" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
@@ -1882,10 +1884,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                 </Select>
               </div>
               <div className="space-y-1">
-                <p className="text-[11px] text-muted-foreground">End Node</p>
+                <p className="text-[11px] text-muted-foreground">End Business Capability / Rule</p>
                 <Select value={pathEndNodeId} onValueChange={setPathEndNodeId}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Select end node" />
+                    <SelectValue placeholder="Select end business capability or rule" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
@@ -1901,8 +1903,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             {pathStartNodeId !== 'none' && pathEndNodeId !== 'none' && (
               <p className="text-[11px] mt-2 text-muted-foreground">
                 {activePathResult
-                  ? `Shortest path highlighted across ${activePathResult.hops} hop${activePathResult.hops === 1 ? '' : 's'}.`
-                  : 'No connection found between the selected nodes in the current graph/filter.'}
+                  ? `Impact path highlighted across ${activePathResult.hops} hop${activePathResult.hops === 1 ? '' : 's'}.`
+                  : 'No business capability/business rule connection found in the current graph/filter.'}
               </p>
             )}
           </div>
