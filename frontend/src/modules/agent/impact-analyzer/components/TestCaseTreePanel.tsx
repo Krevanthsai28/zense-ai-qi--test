@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Download, FileJson, FileSpreadsheet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +19,7 @@ import type { ImpactedTestCase, GeneratedTestCase } from "../types";
 interface TestCaseTreePanelProps {
   existingTestCases: ImpactedTestCase[];
   generatedTestCases: GeneratedTestCase[];
+  onSelectionChange?: (selection: { existing: ImpactedTestCase[]; generated: GeneratedTestCase[] }) => void;
 }
 
 interface TreeNode {
@@ -43,6 +44,7 @@ const PRIORITY_ORDER = ["Mandatory", "High", "Medium", "Low", "Exclusions"] as c
 export function TestCaseTreePanel({
   existingTestCases,
   generatedTestCases,
+  onSelectionChange,
 }: TestCaseTreePanelProps) {
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(
     new Set([
@@ -64,6 +66,7 @@ export function TestCaseTreePanel({
   );
   const [selectedNodeKeys, setSelectedNodeKeys] = useState<Set<string>>(new Set());
   const [expandedDetails, setExpandedDetails] = useState<Set<string>>(new Set());
+  const lastSelectionSignatureRef = useRef<string>("");
 
   const toggleNode = (id: string) => {
     const newExpanded = new Set(expandedNodes);
@@ -97,6 +100,25 @@ export function TestCaseTreePanel({
     data: tc,
     priority: tc.priority,
   }));
+
+  useEffect(() => {
+    if (!onSelectionChange) return;
+    const existingSelected = existingNodes
+      .filter((node) => selectedNodeKeys.has(node.nodeKey))
+      .map((node) => node.data as ImpactedTestCase);
+    const generatedSelected = generatedNodes
+      .filter((node) => selectedNodeKeys.has(node.nodeKey))
+      .map((node) => node.data as GeneratedTestCase);
+
+    const signature = JSON.stringify({
+      existing: existingSelected.map((tc) => tc.test_case_id).sort(),
+      generated: generatedSelected.map((tc) => tc.test_case_id).sort(),
+    });
+    if (signature === lastSelectionSignatureRef.current) return;
+    lastSelectionSignatureRef.current = signature;
+
+    onSelectionChange({ existing: existingSelected, generated: generatedSelected });
+  }, [selectedNodeKeys, existingNodes, generatedNodes, onSelectionChange]);
 
   const toPriorityGroups = (prefix: "existing" | "generated", nodes: TreeNode[]): PriorityGroup[] => {
     const byPriority = new Map<string, TreeNode[]>();

@@ -3,7 +3,7 @@
  * Handles all API calls to the Impact Analyzer backend service.
  */
 
-import { streamAgent, executeAgent } from "@/lib/agentClient";
+import { streamAgent, executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 import { listKBProjects } from "@/lib/kbClient";
 import { enrichAnalysisWithGraphImpact } from "./graph-impact.service";
 import type {
@@ -91,6 +91,7 @@ export async function runAnalysis(
     kbProjectIds?: string[];
   },
 ): Promise<AnalysisResult> {
+  const runId = getCurrentPipelineRunId();
   const input: ImpactAnalyzerRequest = {
     change_request: changeRequest,
     llm_model: options?.model,
@@ -99,7 +100,7 @@ export async function runAnalysis(
     kb_enabled: (options?.kbProjectIds?.length ?? 0) > 0,
   };
 
-  const result = await executeAgent({ agentCode: AGENT_CODE, input });
+  const result = await executeAgent({ agentCode: AGENT_CODE, input, runId: runId ?? undefined });
   return enrichAnalysisSafely(
     changeRequest,
     input.kb_project_ids,
@@ -121,6 +122,7 @@ export async function streamAnalysis(
     signal?: AbortSignal;
   },
 ): Promise<AnalysisResult | null> {
+  const runId = getCurrentPipelineRunId();
   const input: ImpactAnalyzerRequest = {
     change_request: changeRequest,
     llm_model: options?.model,
@@ -134,6 +136,7 @@ export async function streamAnalysis(
   await streamAgent<unknown>({
     agentCode: AGENT_CODE,
     input,
+    runId: runId ?? undefined,
     signal: options?.signal,
     onEvent: (rawEvent) => {
       const payload = rawEvent.data as StreamEvent;
@@ -303,6 +306,7 @@ export async function generateFromBDDScenarios(
     llmProvider?: string;
   },
 ): Promise<GeneratedTestCase[]> {
+  const runId = getCurrentPipelineRunId();
   const scenarioUnits = bddGaps
     .flatMap((gap) => (gap.bdd_scenarios ?? []).map((scenario, scenarioIndex) => ({
       gap,
@@ -368,6 +372,7 @@ export async function generateFromBDDScenarios(
       await streamAgent<Record<string, unknown>>({
         agentCode: "casegeni",
         input: requestBody,
+        runId: runId ?? undefined,
         onEvent: (ev: AgentStreamEvent) => {
           const payload = ev.data as Record<string, unknown> | null;
           if (!payload || typeof payload !== "object") return;

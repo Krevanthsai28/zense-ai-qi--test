@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, GitBranchPlus, ListChecks, Sparkles, Download, FileJson, FileSpreadsheet, Save } from "lucide-react";
+import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, GitBranchPlus, ListChecks, Sparkles, Download, FileJson, FileSpreadsheet, CheckCircle2, ArrowRight, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -26,6 +27,7 @@ import type { SelectedConnectorInfo } from "@/components/knowledge";
 import { fetchKBProjects, exportAnalysisAsCSV, exportAnalysisAsJSON, generateFromBDDScenarios } from "../services/impact-analyzer.service";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
+import { getAgentDisplayName, getNextAgentInPipeline, resolveAgentRoute } from "@/modules/project/utils/agent-routes";
 
 const TAB_CONFIG = {
   impacted: {
@@ -47,17 +49,21 @@ const TAB_CONFIG = {
 } as const;
 
 export function ImpactAnalyzerWorkspace() {
+  const router = useRouter();
   const { status, progress, result, error, analyze, cancel, reset, setResult } = useImpactAnalyzer();
-  const { context: pipelineContext, hydrated, backUrl, getOwnOutput, getRunHistory, saveOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, getOwnOutput, getRunHistory, saveOutput, updateOutput, validateOutput, completePipeline } = usePipelineContext();
   const [activeTab, setActiveTab] = useState("impacted");
   const [previousResultsVisible, setPreviousResultsVisible] = useState(false);
   const [savedResults, setSavedResults] = useState<AnalysisResult | null>(null);
   const [runHistory, setRunHistory] = useState<AgentOutput[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [isGeneratingBDD, setIsGeneratingBDD] = useState(false);
+  const [forcePipelineRunMode, setForcePipelineRunMode] = useState(false);
+  const [selectedTreeCases, setSelectedTreeCases] = useState<{ existing: any[]; generated: any[] }>({ existing: [], generated: [] });
   
   // Refs to track pipeline state
   const hasLoadedViewResults = useRef(false);
+  const hasLoadedInitialOutput = useRef(false);
   const hasSavedResult = useRef(false);
   const isViewingPreviousResults = useRef(false);
   const runStartTime = useRef<number>(0);
@@ -69,17 +75,18 @@ export function ImpactAnalyzerWorkspace() {
   });
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
+  const isViewResultsMode = Boolean(pipelineContext?.viewResults) && !forcePipelineRunMode;
 
   // Load previous results from pipeline when viewResults is true — wait for hydration
   useEffect(() => {
-    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && isViewResultsMode && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       isViewingPreviousResults.current = true;
       const history = getRunHistory("impact-analyzer");
       setRunHistory(history);
 
       // If a specific run was requested, find and load it; otherwise load latest
-      const targetRunId = pipelineContext.selectedRunId;
+      const targetRunId = pipelineContext?.selectedRunId;
       const target = targetRunId
         ? history.find(r => r.runId === targetRunId) ?? null
         : getOwnOutput("impact-analyzer");
@@ -89,7 +96,22 @@ export function ImpactAnalyzerWorkspace() {
         setSelectedRunId(target.runId || null);
       }
     }
-  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId]);
+  }, [hydrated, isViewResultsMode, pipelineContext?.selectedRunId]);
+
+  // Load latest saved pipeline output on regular open (non-view mode) so users
+  // can continue without re-running the analysis.
+  useEffect(() => {
+    if (!hydrated || !pipelineContext || isViewResultsMode || hasLoadedInitialOutput.current) {
+      return;
+    }
+    hasLoadedInitialOutput.current = true;
+
+    const latest = getOwnOutput("impact-analyzer");
+    if (!latest?.data) return;
+
+    setSavedResults(latest.data as AnalysisResult);
+    setSelectedRunId(latest.runId || null);
+  }, [hydrated, pipelineContext, isViewResultsMode, getOwnOutput]);
 
   // Auto-save result when analysis completes (if running from pipeline)
   // Only save if we're running a new analysis, not viewing previous results
@@ -144,6 +166,10 @@ export function ImpactAnalyzerWorkspace() {
   const isAnalyzing = status === "running";
   const isComplete = status === "complete";
   const hasError = status === "error";
+  const nextAgentId = pipelineContext
+    ? getNextAgentInPipeline(pipelineContext.pipelineAgentIds, "impact-analyzer")
+    : null;
+  const nextAgentName = nextAgentId ? getAgentDisplayName(nextAgentId) : null;
 
   console.log('[ImpactAnalyzerWorkspace] Render state:', {
     status,
@@ -154,16 +180,81 @@ export function ImpactAnalyzerWorkspace() {
   });
 
   const handleAnalyze = (changeRequest: string) => {
+    setForcePipelineRunMode(true);
     setPreviousResultsVisible(false);
     setActiveTab("impacted");
     analyze(changeRequest, config);
   };
 
   const handleReset = () => {
+    setForcePipelineRunMode(true);
     reset();
     setPreviousResultsVisible(false);
     setSavedResults(null);
     sessionStorage.removeItem("impact_analyzer_result");
+    if (pipelineContext) {
+      sessionStorage.setItem("pipelineContext", JSON.stringify({
+        ...pipelineContext,
+        viewResults: false,
+        selectedRunId: undefined,
+        previousRunId: undefined,
+      }));
+    }
+  };
+
+  const persistCurrentResult = (payload: AnalysisResult & { test_cases?: unknown[] }) => {
+    setSavedResults(payload);
+    sessionStorage.setItem("impact_analyzer_result", JSON.stringify(payload));
+    if (selectedRunId) {
+      updateOutput("impact-analyzer", payload, selectedRunId);
+    }
+  };
+
+  const buildForwardTestCases = (analysis: AnalysisResult): Array<Record<string, unknown>> => {
+    const toFromGenerated = (tc: any, idx: number) => ({
+      tc_id: tc.test_case_id || `IA-GEN-${idx + 1}`,
+      test_case_name: tc.test_case_title || `Generated test ${idx + 1}`,
+      description: tc.description || tc.expected_result || "Generated from Impact Analyzer",
+      test_type: tc.scenario_type || "Functional",
+      layer: tc.layer || "UI",
+      preconditions: Array.isArray(tc.preconditions) ? tc.preconditions : [],
+      test_steps: (Array.isArray(tc.acceptance_criteria) ? tc.acceptance_criteria : [])
+        .map((step: string, stepIndex: number) => ({
+          step_number: stepIndex + 1,
+          action: step,
+          expected_result: tc.expected_result || step,
+        })),
+    });
+
+    const toFromImpacted = (tc: any, idx: number) => {
+      const steps = Array.isArray(tc.test_steps) && tc.test_steps.length > 0
+        ? tc.test_steps
+        : [tc.expected_result || tc.impact_reason || "Validate impacted behavior"]; 
+      return {
+        tc_id: tc.test_case_id || `IA-IMP-${idx + 1}`,
+        test_case_name: tc.test_case_title || `Impacted test ${idx + 1}`,
+        description: tc.test_case_summary || tc.test_case_scenario || tc.test_case_description || tc.impact_reason || "Impacted test case from Impact Analyzer",
+        test_type: tc.coverage_type || "Functional",
+        layer: "UI",
+        preconditions: Array.isArray(tc.preconditions) ? tc.preconditions : [],
+        test_steps: steps.map((step: string, stepIndex: number) => ({
+          step_number: stepIndex + 1,
+          action: step,
+          expected_result: tc.expected_result || step,
+        })),
+      };
+    };
+
+    const selectedGenerated = selectedTreeCases.generated.map(toFromGenerated);
+    const selectedImpacted = selectedTreeCases.existing.map(toFromImpacted);
+    if (selectedGenerated.length + selectedImpacted.length > 0) {
+      return [...selectedGenerated, ...selectedImpacted];
+    }
+
+    const generatedFallback = (analysis.generated_test_cases || []).map(toFromGenerated);
+    if (generatedFallback.length > 0) return generatedFallback;
+
+    return (analysis.impacted_test_cases || []).map(toFromImpacted);
   };
 
   const handleGenerateFromBDD = async (selectedOrEditedGaps?: CoverageGap[]) => {
@@ -193,8 +284,7 @@ export function ImpactAnalyzerWorkspace() {
           generated_test_cases: newCases,
         };
         setResult(mergedResult);
-        setSavedResults(mergedResult);
-        sessionStorage.setItem("impact_analyzer_result", JSON.stringify(mergedResult));
+        persistCurrentResult(mergedResult);
         setActiveTab("generate");
       }
     } catch (err) {
@@ -315,9 +405,27 @@ export function ImpactAnalyzerWorkspace() {
   }
 
   // Show results with tabs
-  if (isComplete && displayResult) {
+  if (displayResult && status !== "running" && status !== "error") {
     return (
       <div className="space-y-6">
+        {pipelineContext && (
+          <div className="flex items-center gap-3 p-3 rounded-lg bg-primary/5 border border-primary/20">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => router.push(backUrl)}
+              className="gap-2 text-primary hover:text-primary/80 hover:bg-primary/10"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              Back to Project
+            </Button>
+            <div className="h-4 w-px bg-border" />
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span>{pipelineContext.projectName}</span>
+            </div>
+          </div>
+        )}
+
         {/* Header */}
         <div className="flex items-start justify-between">
           <div className="space-y-2">
@@ -464,8 +572,7 @@ export function ImpactAnalyzerWorkspace() {
                       generated_test_cases: updated,
                     };
                     setResult(mergedResult);
-                    setSavedResults(mergedResult);
-                    sessionStorage.setItem("impact_analyzer_result", JSON.stringify(mergedResult));
+                    persistCurrentResult(mergedResult);
                   }}
                 />
               ) : (
@@ -495,6 +602,7 @@ export function ImpactAnalyzerWorkspace() {
                 <TestCaseTreePanel
                   existingTestCases={displayResult.impacted_test_cases || []}
                   generatedTestCases={displayResult.generated_test_cases || []}
+                  onSelectionChange={(selection) => setSelectedTreeCases({ existing: selection.existing, generated: selection.generated })}
                 />
               ) : (
                 <Card className="p-6 text-center text-muted-foreground">
@@ -504,6 +612,85 @@ export function ImpactAnalyzerWorkspace() {
             </div>
           </TabsContent>
         </Tabs>
+
+        {pipelineContext && !isViewResultsMode && (
+          <div className="rounded-xl border border-primary/20 bg-primary/5 p-5">
+            <div className="flex items-center justify-between gap-4">
+              {nextAgentId && nextAgentName ? (
+                <>
+                  <div>
+                    <h3 className="font-medium text-primary">Ready for {nextAgentName}?</h3>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      Validate these impact analysis results and continue to {nextAgentName}.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        persistCurrentResult(displayResult);
+                        validateOutput("impact-analyzer", selectedRunId ?? undefined);
+                        router.push(backUrl);
+                      }}
+                      className="gap-2"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Save & Return to Project
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        const forwarded = {
+                          ...displayResult,
+                          test_cases: buildForwardTestCases(displayResult),
+                        };
+                        persistCurrentResult(forwarded);
+                        validateOutput("impact-analyzer", selectedRunId ?? undefined);
+                        sessionStorage.setItem("pipelineContext", JSON.stringify({
+                          projectId: pipelineContext.projectId,
+                          projectName: pipelineContext.projectName,
+                          pipelineId: pipelineContext.pipelineId,
+                          pipelineName: pipelineContext.pipelineName,
+                          humanInLoop: pipelineContext.humanInLoop,
+                          pipelineRunId: pipelineContext.pipelineRunId,
+                          previousRunId: selectedRunId ?? undefined,
+                          pipelineAgentIds: pipelineContext.pipelineAgentIds,
+                        }));
+                        router.push(resolveAgentRoute(nextAgentId));
+                      }}
+                      className="gap-2"
+                    >
+                      <Send className="w-4 h-4" />
+                      Validate & Continue to {nextAgentName}
+                      <ArrowRight className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <h3 className="font-medium text-primary">Pipeline Complete!</h3>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      Mark this impact analysis as validated and return to your project.
+                    </p>
+                  </div>
+                  <Button
+                    onClick={() => {
+                      persistCurrentResult(displayResult);
+                      validateOutput("impact-analyzer", selectedRunId ?? undefined);
+                      completePipeline();
+                      router.push(backUrl);
+                    }}
+                    className="gap-2 shrink-0"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Mark as Done
+                    <ArrowRight className="w-4 h-4" />
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
