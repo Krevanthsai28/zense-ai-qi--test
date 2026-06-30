@@ -11,6 +11,7 @@ interface CytoscapeGraphCanvasProps {
   highlightedNodes: Set<string>;
   highlightedEdges: Set<string>;
   expandedSpacing: boolean;
+  useCircularNodes: boolean;
   onSelectNode: (nodeId: string) => void;
   className?: string;
 }
@@ -41,12 +42,41 @@ function nodeColor(type: string): string {
   return NODE_COLORS[type] ?? NODE_COLORS.default;
 }
 
+function truncateNodeLabel(label: string, zoom: number, useCircularNodes: boolean): string {
+  const normalized = label.replace(/\s+/g, ' ').trim();
+  if (!normalized) return '';
+
+  const maxChars = useCircularNodes
+    ? zoom >= 1.8
+      ? 26
+      : zoom >= 1.35
+        ? 20
+        : zoom >= 1
+          ? 16
+          : zoom >= 0.75
+            ? 12
+            : 9
+    : zoom >= 1.8
+      ? 48
+      : zoom >= 1.35
+        ? 36
+        : zoom >= 1
+          ? 28
+          : zoom >= 0.75
+            ? 22
+            : 16;
+
+  if (normalized.length <= maxChars) return normalized;
+  return `${normalized.slice(0, Math.max(3, maxChars - 1)).trimEnd()}…`;
+}
+
 export function CytoscapeGraphCanvas({
   graph,
   selectedNodeId,
   highlightedNodes,
   highlightedEdges,
   expandedSpacing,
+  useCircularNodes,
   onSelectNode,
   className,
 }: CytoscapeGraphCanvasProps) {
@@ -105,6 +135,7 @@ export function CytoscapeGraphCanvas({
         data: {
           id: node.id,
           label: node.label || node.id,
+          fullLabel: node.label || node.id,
           type: node.type,
           color: nodeColor(node.type),
           opacity,
@@ -135,6 +166,29 @@ export function CytoscapeGraphCanvas({
 
     return [...nodes, ...edges];
   }, [graph, highlightedEdges, highlightedNodes, selectedNodeId]);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+
+    const updateLabels = () => {
+      const zoom = cy.zoom();
+      cy.nodes().forEach((node) => {
+        const fullLabel = String(node.data('fullLabel') ?? node.id());
+        const nextLabel = truncateNodeLabel(fullLabel, zoom, useCircularNodes);
+        if (node.data('label') !== nextLabel) {
+          node.data('label', nextLabel);
+        }
+      });
+    };
+
+    updateLabels();
+    cy.on('zoom', updateLabels);
+
+    return () => {
+      cy.off('zoom', updateLabels);
+    };
+  }, [elements, useCircularNodes]);
 
   // Suppress Cytoscape console warnings about invalid endpoints (overlapping nodes)
   useEffect(() => {
@@ -194,17 +248,17 @@ export function CytoscapeGraphCanvas({
         {
           selector: 'node',
           style: {
-            shape: 'roundrectangle',
+            shape: useCircularNodes ? 'ellipse' : 'roundrectangle',
             label: 'data(label)',
-            width: 150,
-            height: 56,
+            width: useCircularNodes ? 120 : 150,
+            height: useCircularNodes ? 120 : 56,
             padding: '10px',
             'background-color': 'data(color)',
             color: '#f8fafc',
-            'font-size': 10,
+            'font-size': useCircularNodes ? 9 : 10,
             'font-weight': 600,
             'text-wrap': 'wrap',
-            'text-max-width': '120px',
+            'text-max-width': useCircularNodes ? '88px' : '120px',
             'text-valign': 'center',
             'text-halign': 'center',
             'border-width': 1.5,
@@ -282,7 +336,7 @@ export function CytoscapeGraphCanvas({
         x: Math.min(container.clientWidth - 20, renderedPosition.x + 14) + container.getBoundingClientRect().left,
         y: Math.max(16, renderedPosition.y + 14) + container.getBoundingClientRect().top,
         id: nodeId,
-        label: String(event.target.data('label') ?? nodeId),
+        label: String(event.target.data('fullLabel') ?? event.target.data('label') ?? nodeId),
         type: String(event.target.data('type') ?? 'unknown'),
         relations: insight?.relations ?? [],
       });
@@ -317,7 +371,7 @@ export function CytoscapeGraphCanvas({
       cy.destroy();
       cyRef.current = null;
     };
-  }, [elements, expandedSpacing, nodeInsightById, onSelectNode]);
+  }, [elements, expandedSpacing, nodeInsightById, onSelectNode, useCircularNodes]);
 
   return (
     <>

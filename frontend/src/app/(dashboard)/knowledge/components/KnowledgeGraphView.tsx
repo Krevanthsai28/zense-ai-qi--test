@@ -1080,6 +1080,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const [expandedSpacing, setExpandedSpacing] = useState(false);
   const [expandSelectedPath, setExpandSelectedPath] = useState(false);
   const [isExpandedView, setIsExpandedView] = useState(false);
+  const [useCircularNodes, setUseCircularNodes] = useState(true);
   const [nodeSearchText, setNodeSearchText] = useState('');
   const [graphFilterNodeType, setGraphFilterNodeType] = useState<string>('all');
   const [pathStartNodeId, setPathStartNodeId] = useState<string>('none');
@@ -1094,6 +1095,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     setExpandedSpacing(false);
     setExpandSelectedPath(false);
     setIsExpandedView(false);
+    setUseCircularNodes(true);
     setNodeSearchText('');
     setGraphFilterNodeType('all');
     setPathStartNodeId('none');
@@ -1751,6 +1753,15 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
               type="button"
               variant="outline"
               size="sm"
+              onClick={() => setUseCircularNodes((current) => !current)}
+              title={useCircularNodes ? 'Switch to rectangle nodes' : 'Switch to circle nodes'}
+            >
+              {useCircularNodes ? 'Circle Nodes' : 'Rectangle Nodes'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               onClick={() => setViewMode((current) => (current === 'graph' ? 'list' : 'graph'))}
               title={viewMode === 'graph' ? 'Show mapping list' : 'Show graph'}
             >
@@ -2064,6 +2075,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                       highlightedNodes={combinedHighlightedNodes}
                       highlightedEdges={combinedHighlightedEdges}
                       expandedSpacing={expandedSpacing}
+                      useCircularNodes={useCircularNodes}
                       onSelectNode={handleNodeClick}
                       className="h-full w-full"
                     />
