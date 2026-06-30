@@ -29,7 +29,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db import get_db, Project, KnowledgeItem, AgentSource, ContentType
+from db import get_db, Project, KnowledgeItem, AgentSource, ContentType, DataSource
+from db import ConnectorType as DBConnectorType
+from connectors import AzureSearchConnector, ConnectorConfig, ConnectorType
 from schemas import (
     RetrieveItem, RetrieveFilters,
     AgentSourceEnum, ContentTypeEnum, SearchModeEnum,
@@ -530,6 +532,97 @@ async def _do_id_lookup(
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# Azure AI Search Connector Fetch
+# ═══════════════════════════════════════════════════════════════════════════
+
+async def _do_azure_search_connector_fetch(
+    db: AsyncSession,
+    query: str,
+    project_id: Optional[str],
+    limit: int = 5,
+) -> List[SmartRetrieveSource]:
+    """Search ALL active azure_search connectors attached to the project
+    (and the global project). Azure AI Search connectors are not synced to
+    pgvector — their content must be fetched live."""
+    project_pks: List = []
+
+    if project_id:
+        proj_res = await db.execute(select(Project).where(Project.external_id == project_id))
+        proj = proj_res.scalar_one_or_none()
+        if proj:
+            project_pks.append(proj.id)
+
+    # Always include global project connectors
+    global_res = await db.execute(select(Project).where(Project.external_id == "global"))
+    global_proj = global_res.scalar_one_or_none()
+    if global_proj:
+        project_pks.append(global_proj.id)
+
+    if not project_pks:
+        return []
+
+    ds_result = await db.execute(
+        select(DataSource).where(
+            DataSource.connector_type == DBConnectorType.AZURE_SEARCH,
+            DataSource.is_active.is_(True),
+            DataSource.project_id.in_(project_pks),
+        )
+    )
+    connectors_rows = ds_result.scalars().all()
+
+    if not connectors_rows:
+        return []
+
+    sources: List[SmartRetrieveSource] = []
+    for ds in connectors_rows:
+        config_dict = ds.connection_config or {}
+        # Credentials are stored nested under the 'credentials' key
+        credentials = config_dict.get("credentials") or config_dict
+        try:
+            conn_cfg = ConnectorConfig(
+                connector_type=ConnectorType.AZURE_SEARCH,
+                project_id=str(ds.project_id or ""),
+                credentials=credentials,
+                filters=config_dict.get("filters") or {},
+            )
+            connector = AzureSearchConnector(conn_cfg)
+            await connector.connect()
+            if not connector.is_connected:
+                logger.warning(f"Azure Search connector '{ds.name}' ({ds.id}) failed to connect — skipping")
+                continue
+
+            items = await connector.search_by_query(query, limit=limit)
+            await connector.disconnect()
+
+            for item in items:
+                sources.append(SmartRetrieveSource(
+                    id=f"gw:{item.external_id}",
+                    title=item.title,
+                    content=item.content,
+                    content_type=item.content_type,
+                    agent_source="manual",
+                    external_id=item.external_id,
+                    external_url=item.external_url,
+                    # Azure Search returns BM25/semantic scores, not 0-1 cosine.
+                    # Use a fixed high score so Guidewire results rank alongside
+                    # local vector results after de-duplication.
+                    similarity_score=0.75,
+                    relevance_score=0.75,
+                    metadata={
+                        **item.metadata,
+                        "connector_source": "azure_search",
+                        "connector_name": ds.name,
+                        "connector_id": str(ds.id),
+                    },
+                ))
+
+        except Exception as exc:
+            logger.warning(f"Azure Search connector fetch failed for '{ds.name}': {exc}")
+
+    return sources
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # Strategy
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -708,6 +801,17 @@ async def _run_pipeline(
     # Merge ID-based exact matches (highest priority)
     if id_sources:
         sources = _dedup_sources(id_sources, sources)
+
+    # ── 4b. Azure AI Search Connector Fetch ──
+    # Azure AI Search connectors are not in pgvector. Fetch live from any
+    # connectors attached to this project (or global) and merge.
+    az_sources = await _do_azure_search_connector_fetch(
+        db, search_query, req.project_id, limit=strat["limit"]
+    )
+    if az_sources:
+        stages.append("azure_search_connector")
+        sources = _dedup_sources(sources, az_sources)
+
     total_retrieved = len(sources)
 
     # ── 5. Re-Rank ──
