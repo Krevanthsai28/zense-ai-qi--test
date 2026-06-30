@@ -321,7 +321,14 @@ export function CytoscapeGraphCanvas({
 
     cy.on('tap', 'node', (event) => {
       const nodeId = event.target.id();
+      setTooltip(null);
       if (nodeId) onSelectNode(nodeId);
+    });
+
+    cy.on('tap', (event) => {
+      if (event.target === cy) {
+        setTooltip(null);
+      }
     });
 
     cy.on('mouseover', 'node', (event) => {
