@@ -27,6 +27,7 @@ import type {
   AgentSource,
   SearchMode,
   KnowledgeGraph,
+  GraphNode,
   KnowledgeItem,
 } from './types';
 import { apiGet, apiPost, apiPut } from '@/lib/apiClient';
@@ -1759,9 +1760,9 @@ const graphBuildCache = new Map<string, KnowledgeGraph>();
 // Bump this string whenever the LLM extraction prompt changes significantly.
 // This automatically invalidates all cached extraction results from older prompt versions.
 const EXTRACTION_PROMPT_VERSION = 'v19';
-// v20: fixed metadata stripping in backend graphNodeSchema — snapshots now include
-// metadata.hidden with test case title/summary/scenario/description.
-const GRAPH_BUILD_VERSION = 'v20';
+// v21: display test case IDs on graph nodes while preserving hidden test case
+// title/summary/scenario/description metadata for downstream agents.
+const GRAPH_BUILD_VERSION = 'v21';
 
 function buildBusinessRuleFallbackByStory(graph: KnowledgeGraph): Map<string, string[]> {
   const nodeTypeById = new Map<string, EnterpriseNodeKind>();
@@ -3599,6 +3600,7 @@ function buildHiddenNodeMetadata(
   item: KnowledgeItem,
   nodeType: 'test_case' | 'bug',
   overrides?: {
+    testCaseId?: string;
     title?: string;
     summary?: string;
     scenario?: string;
@@ -3642,12 +3644,93 @@ function buildHiddenNodeMetadata(
   if (scenario) hidden.scenario = scenario;
   if (description) hidden.description = description;
 
+  const testCaseId =
+    nodeType === 'test_case'
+      ? overrides?.testCaseId
+        ?? asString(metadata.testCaseId as unknown)
+        ?? asString(metadata.test_case_id as unknown)
+        ?? undefined
+      : undefined;
+
   return {
     sourceItemId: item.id,
     sourceContentType: item.contentType,
     nodeType,
+    ...(testCaseId ? { testCaseId } : {}),
     hidden,
   };
+}
+
+function collapseWhitespace(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function normalizeTestCaseIdForDisplay(value: string | null | undefined): string | undefined {
+  const raw = asString(value);
+  if (!raw) return undefined;
+  const canonicalId = Array.from(extractCanonicalEntityIds(raw, 'test_case'))[0] ?? null;
+  return canonicalId ?? collapseWhitespace(raw).toUpperCase();
+}
+
+function resolveTestCaseNodeIdentity(input: {
+  testCaseId?: string;
+  label?: string;
+  fallbackLabel?: string;
+}): {
+  nodeId: string;
+  displayLabel: string;
+  testCaseId?: string;
+  title?: string;
+} {
+  const title = asString(input.label) ?? asString(input.fallbackLabel) ?? undefined;
+  const displayId =
+    normalizeTestCaseIdForDisplay(input.testCaseId)
+    ?? normalizeTestCaseIdForDisplay(title)
+    ?? undefined;
+  const displayLabel = displayId ?? title ?? 'Test Case';
+
+  return {
+    nodeId: `${nodeTypeToPrefix('test_case')}:${slugify(displayId ?? title ?? displayLabel)}`,
+    displayLabel,
+    ...(displayId ? { testCaseId: displayId } : {}),
+    ...(title ? { title } : {}),
+  };
+}
+
+function getGraphNodeMetadataRecord(node: Pick<GraphNode, 'metadata'>): Record<string, unknown> {
+  return node.metadata && typeof node.metadata === 'object'
+    ? (node.metadata as Record<string, unknown>)
+    : {};
+}
+
+function getGraphNodeHiddenMetadataRecord(node: Pick<GraphNode, 'metadata'>): Record<string, unknown> {
+  const metadata = getGraphNodeMetadataRecord(node);
+  return metadata.hidden && typeof metadata.hidden === 'object'
+    ? (metadata.hidden as Record<string, unknown>)
+    : {};
+}
+
+function getGraphNodeSearchTexts(node: GraphNode): string[] {
+  const metadata = getGraphNodeMetadataRecord(node);
+  const hidden = getGraphNodeHiddenMetadataRecord(node);
+  const candidates = [
+    node.label,
+    node.id,
+    asString(metadata.testCaseId),
+    asString(metadata.defectId),
+    asString(hidden.title),
+    asString(hidden.summary),
+    asString(hidden.scenario),
+  ].filter((value): value is string => Boolean(value));
+
+  const unique = new Map<string, string>();
+  for (const candidate of candidates) {
+    const compact = normalizeCompact(candidate);
+    if (!compact || unique.has(compact)) continue;
+    unique.set(compact, candidate);
+  }
+
+  return Array.from(unique.values());
 }
 
 function pushTestCaseNode(
@@ -3656,6 +3739,8 @@ function pushTestCaseNode(
   input: {
     id: string;
     label: string;
+    testCaseId?: string;
+    title?: string;
     score: number;
     evidence: string[];
     scenario?: string;
@@ -3671,7 +3756,8 @@ function pushTestCaseNode(
     score: input.score,
     evidence: input.evidence,
     metadata: buildHiddenNodeMetadata(item, 'test_case', {
-      title: input.label,
+      testCaseId: input.testCaseId,
+      title: input.title ?? input.label,
       summary: input.summary,
       scenario: input.scenario,
       description: input.description,
@@ -4436,12 +4522,15 @@ function findExistingNodeIdsByType(
     const compactCandidate = normalizeCompact(normalizedCandidate);
     const candidateRefs = canonicalRefs(candidate, type);
     for (const node of targetNodes) {
-      const normalizedNode = normalizeMatchToken(node.label);
-      if (!normalizedNode) continue;
+      const nodeSearchTexts = getGraphNodeSearchTexts(node);
+      const normalizedNodeTexts = nodeSearchTexts
+        .map((value) => normalizeMatchToken(value))
+        .filter((value): value is string => Boolean(value));
+      if (normalizedNodeTexts.length === 0) continue;
 
       if (candidateRefs.size > 0) {
         const nodeRefs = new Set<string>([
-          ...Array.from(canonicalRefs(node.label, type)),
+          ...nodeSearchTexts.flatMap((value) => Array.from(canonicalRefs(value, type))),
           ...Array.from(canonicalRefs(node.id, type)),
         ]);
         const hasRefMatch = Array.from(candidateRefs).some((ref) => nodeRefs.has(ref));
@@ -4452,19 +4541,22 @@ function findExistingNodeIdsByType(
       }
 
       if (type === 'business_capability') {
-        if (areBusinessCapabilityLabelsEquivalent(normalizedCandidate, normalizedNode)) {
+        if (normalizedNodeTexts.some((normalizedNode) => areBusinessCapabilityLabelsEquivalent(normalizedCandidate, normalizedNode))) {
           matched.add(node.id);
         }
         continue;
       }
 
-      const compactNode = normalizeCompact(normalizedNode);
-      if (!compactNode || !compactCandidate) continue;
-      if (
-        compactNode === compactCandidate ||
-        compactNode.includes(compactCandidate) ||
-        compactCandidate.includes(compactNode)
-      ) {
+      const hasCompactMatch = normalizedNodeTexts.some((normalizedNode) => {
+        const compactNode = normalizeCompact(normalizedNode);
+        if (!compactNode || !compactCandidate) return false;
+        return (
+          compactNode === compactCandidate ||
+          compactNode.includes(compactCandidate) ||
+          compactCandidate.includes(compactNode)
+        );
+      });
+      if (hasCompactMatch) {
         matched.add(node.id);
       }
     }
@@ -4477,6 +4569,7 @@ type RelationResolverCandidate = {
   nodeId: string;
   label: string;
   compactLabel: string;
+  compactAliases: Set<string>;
   tokens: Set<string>;
   canonicalIds: Set<string>;
 };
@@ -4553,10 +4646,18 @@ function buildRelationResolverCandidates(
   const prefix = positionalPrefix[type];
 
   return typeNodes.map((node, idx) => {
+    const aliasTexts = getGraphNodeSearchTexts(node);
     const compactLabel = normalizeCompact(node.label);
-    const tokens = new Set(normalizeToken(node.label).split(/\s+/).filter(Boolean));
+    const compactAliases = new Set(
+      aliasTexts
+        .map((value) => normalizeCompact(value))
+        .filter(Boolean),
+    );
+    const tokens = new Set(
+      aliasTexts.flatMap((value) => normalizeToken(value).split(/\s+/).filter(Boolean)),
+    );
     const canonicalIds = new Set<string>([
-      ...Array.from(extractCanonicalEntityIds(node.label, type)),
+      ...aliasTexts.flatMap((value) => Array.from(extractCanonicalEntityIds(value, type))),
       ...Array.from(extractCanonicalEntityIds(node.id, type)),
     ]);
     // Register a positional ID (US-1, BR-1, …) for node kinds that are globally
@@ -4569,6 +4670,7 @@ function buildRelationResolverCandidates(
       nodeId: node.id,
       label: node.label,
       compactLabel,
+      compactAliases,
       tokens,
       canonicalIds,
     };
@@ -4642,7 +4744,9 @@ function resolveReferenceToNodeId(
     }
   }
 
-  const exactLabelMatches = candidates.filter((candidate) => candidate.compactLabel === compactRef);
+  const exactLabelMatches = candidates.filter(
+    (candidate) => candidate.compactLabel === compactRef || candidate.compactAliases.has(compactRef),
+  );
   if (exactLabelMatches.length === 1) {
     const exactLabelMatch = exactLabelMatches[0];
     getAliasMap(projectId, type).set(compactRef, exactLabelMatch.nodeId);
@@ -4683,8 +4787,7 @@ function resolveReferenceToNodeId(
 
   const fuzzyLabelMatches = candidates.filter(
     (candidate) =>
-      candidate.compactLabel.includes(compactRef) ||
-      compactRef.includes(candidate.compactLabel),
+      Array.from(candidate.compactAliases).some((alias) => alias.includes(compactRef) || compactRef.includes(alias)),
   );
   if (fuzzyLabelMatches.length === 1) {
     const fuzzyLabelMatch = fuzzyLabelMatches[0];
@@ -5017,11 +5120,18 @@ function appendStructuredTestCaseDeterministicLinks(
     const canonicalTcId = row.refs.tcIds
       .flatMap((ref) => Array.from(extractCanonicalEntityIds(ref, 'test_case')))
       .find(Boolean);
-    const tcNodeId = `${nodeTypeToPrefix('test_case')}:${slugify(canonicalTcId ?? row.title)}`;
+    const tcIdentity = resolveTestCaseNodeIdentity({
+      testCaseId: canonicalTcId ?? undefined,
+      label: row.title,
+      fallbackLabel: row.title,
+    });
+    const tcNodeId = tcIdentity.nodeId;
 
     pushTestCaseNode(graph, item, {
       id: tcNodeId,
-      label: row.title,
+      label: tcIdentity.displayLabel,
+      testCaseId: tcIdentity.testCaseId,
+      title: tcIdentity.title,
       score: 0.92,
       evidence: ['test-case-mapping-structured'],
       summary: row.summary,
@@ -6624,11 +6734,17 @@ function appendTestCaseMappingOnlyDeterministic(
 
   const testCaseNodeIds: string[] = [];
   for (const tcName of resolvedTestCases) {
-    const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
+    const tcIdentity = resolveTestCaseNodeIdentity({
+      label: tcName,
+      fallbackLabel: fallbackTestCase,
+    });
+    const tcId = tcIdentity.nodeId;
     testCaseNodeIds.push(tcId);
     pushTestCaseNode(graph, item, {
       id: tcId,
-      label: tcName,
+      label: tcIdentity.displayLabel,
+      testCaseId: tcIdentity.testCaseId,
+      title: tcIdentity.title,
       score: 0.86,
       evidence: ['test-case-mapping-only'],
     });
@@ -6732,11 +6848,17 @@ async function appendTestCaseMappingOnly(
   }
 
   for (const row of llm.testCases) {
-    const tcName = row.testCaseLabel;
-    const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
+    const tcIdentity = resolveTestCaseNodeIdentity({
+      testCaseId: row.testCaseId,
+      label: row.testCaseLabel,
+      fallbackLabel: row.testCaseLabel,
+    });
+    const tcId = tcIdentity.nodeId;
     pushTestCaseNode(graph, item, {
       id: tcId,
-      label: tcName,
+      label: tcIdentity.displayLabel,
+      testCaseId: tcIdentity.testCaseId,
+      title: tcIdentity.title,
       score: 0.9,
       evidence: ['test-case-mapping-llm'],
     });
@@ -6873,10 +6995,16 @@ async function appendTestCaseMappingOnly(
 
     const businessRuleIds = findExistingNodeIdsByType(graph, 'business_rule', businessRuleNames);
     for (const tcName of resolvedTestCases) {
-      const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
+      const tcIdentity = resolveTestCaseNodeIdentity({
+        label: tcName,
+        fallbackLabel: fallbackTestCase,
+      });
+      const tcId = tcIdentity.nodeId;
       pushTestCaseNode(graph, item, {
         id: tcId,
-        label: tcName,
+        label: tcIdentity.displayLabel,
+        testCaseId: tcIdentity.testCaseId,
+        title: tcIdentity.title,
         score: 0.86,
         evidence: ['test-case-mapping-fallback-br'],
       });
@@ -7380,10 +7508,17 @@ async function appendStructuredDefectLinks(
       if (!tcNodeId) {
         const fallbackTcLabel = canonicalTcId ?? pickMeaningfulLabel(tcRef) ?? null;
         if (fallbackTcLabel) {
-          tcNodeId = `${nodeTypeToPrefix('test_case')}:${slugify(fallbackTcLabel)}`;
+          const tcIdentity = resolveTestCaseNodeIdentity({
+            testCaseId: canonicalTcId ?? undefined,
+            label: fallbackTcLabel,
+            fallbackLabel: fallbackTcLabel,
+          });
+          tcNodeId = tcIdentity.nodeId;
           pushTestCaseNode(graph, item, {
             id: tcNodeId,
-            label: fallbackTcLabel,
+            label: tcIdentity.displayLabel,
+            testCaseId: tcIdentity.testCaseId,
+            title: tcIdentity.title,
             score: 0.84,
             evidence: ['defect-mapping-structured', 'resolver:tc-fallback-node'],
           });

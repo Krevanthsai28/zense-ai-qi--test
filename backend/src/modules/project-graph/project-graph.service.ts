@@ -155,6 +155,8 @@ export const projectGraphService = {
             if (typeof node.score === "number") mappedNode.score = node.score;
             if (typeof node.hops === "number") mappedNode.hops = node.hops;
             if (Array.isArray(node.evidence)) mappedNode.evidence = node.evidence.map(String);
+            const parsedMetadata = parseJson<Record<string, unknown> | undefined>(node.metadataJson, undefined);
+            if (parsedMetadata) mappedNode.metadata = parsedMetadata;
             return mappedNode;
           }),
           edges: edgesResult.records.map((record) => {
@@ -255,6 +257,7 @@ export const projectGraphService = {
       score: node.score ?? null,
       hops: node.hops ?? null,
       evidence: node.evidence ?? [],
+      metadataJson: stringifyJson(node.metadata),
     }));
 
     const edgesByRelation = new Map<string, Array<{
@@ -325,6 +328,7 @@ export const projectGraphService = {
               score: node.score,
               hops: node.hops,
               evidence: node.evidence,
+              metadataJson: node.metadataJson,
               updatedAt: $updatedAt
             })
             `,
