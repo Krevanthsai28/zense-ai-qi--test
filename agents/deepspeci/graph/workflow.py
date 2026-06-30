@@ -277,8 +277,16 @@ def build_workflow():
     # Pipeline 3: User Story — skips embeddings but gets KB context via retrieve_context
     workflow.add_edge("load_existing_stories", "structure_stories")
 
-    # Story structuring → parallel quality analysis (NLP + LLM agents) → ...
-    workflow.add_edge("structure_stories", "parallel_quality")
+    # Story structuring → route: skip quality gates (lite mode) or full pipeline
+    def route_after_structure(state: DeepSpecState):
+        if state.get("skip_quality_gates"):
+            return "lite_pipeline"
+        return "full_pipeline"
+
+    workflow.add_conditional_edges("structure_stories", route_after_structure, {
+        "lite_pipeline": END,   # skip parallel_quality, gates, critique+refine, LLM judge entirely
+        "full_pipeline": "parallel_quality",
+    })
 
     # ── Quality → Pre-Refinement Gates → AC → Critique+Refine → Post-Refinement Gates → Check Threshold ─
     workflow.add_edge("parallel_quality", "pre_refinement_gates")

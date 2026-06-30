@@ -9,6 +9,7 @@ import {
   streamExecution as streamExecutionApi,
   listExecutionHistory as listExecutionHistoryApi,
 } from "../services/auto-playpilot.service";
+import type { AgentSseHandle } from "@/lib/agentClient";
 import type {
   DiscoveredTest,
   ExecutionOptions,
@@ -55,7 +56,7 @@ export function useTestExecution(): UseTestExecutionReturn {
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<ExecutionHistoryItem[]>([]);
 
-  const esRef = useRef<EventSource | null>(null);
+  const esRef = useRef<AgentSseHandle | null>(null);
   const activeConfigRef = useRef<string | null>(null);
 
   // Cleanup any active SSE on unmount
@@ -99,24 +100,25 @@ export function useTestExecution(): UseTestExecutionReturn {
       if (!res.success) throw new Error(res.error || "Failed to start execution");
       setExecutionId(res.executionId);
 
-      // Subscribe to SSE
+      // Subscribe to SSE (refresh-aware; see streamAgentSse).
       try { esRef.current?.close(); } catch { /* noop */ }
-      const es = streamExecutionApi(configId, res.executionId);
-      esRef.current = es;
-
-      es.onmessage = (evt) => {
-        try {
-          const data = JSON.parse(evt.data);
+      esRef.current = streamExecutionApi(configId, res.executionId, {
+        onEvent: (raw) => {
+          const data = raw as {
+            type?: string;
+            total?: number; done?: number; passed?: number; failed?: number; skipped?: number;
+            summary?: ExecutionSummary; status?: string; title?: string;
+          };
           if (data.type === "status") {
-            if (typeof data.total === "number") setProgress((p) => ({ ...p, total: data.total }));
-            if (typeof data.done === "number") setProgress((p) => ({ ...p, done: data.done }));
-            if (typeof data.passed === "number") setProgress((p) => ({ ...p, passed: data.passed }));
-            if (typeof data.failed === "number") setProgress((p) => ({ ...p, failed: data.failed }));
-            if (typeof data.skipped === "number") setProgress((p) => ({ ...p, skipped: data.skipped }));
-            if (data.summary) setSummary(data.summary as ExecutionSummary);
+            if (typeof data.total === "number") setProgress((p) => ({ ...p, total: data.total as number }));
+            if (typeof data.done === "number") setProgress((p) => ({ ...p, done: data.done as number }));
+            if (typeof data.passed === "number") setProgress((p) => ({ ...p, passed: data.passed as number }));
+            if (typeof data.failed === "number") setProgress((p) => ({ ...p, failed: data.failed as number }));
+            if (typeof data.skipped === "number") setProgress((p) => ({ ...p, skipped: data.skipped as number }));
+            if (data.summary) setSummary(data.summary);
             if (data.status && ["complete", "cancelled", "error", "idle"].includes(data.status)) {
               setStatus(data.status as ExecutionStatus);
-              try { es.close(); } catch { /* noop */ }
+              try { esRef.current?.close(); } catch { /* noop */ }
               esRef.current = null;
             }
           } else if (data.type === "test") {
@@ -129,11 +131,11 @@ export function useTestExecution(): UseTestExecutionReturn {
               currentTest: data.title,
             }));
           }
-        } catch { /* malformed event; ignore */ }
-      };
-      es.onerror = () => {
-        // Swallow transient errors; the close event will follow.
-      };
+        },
+        onError: () => {
+          // Swallow transient errors; a terminal status event closes the stream.
+        },
+      });
 
       return res.executionId;
     } catch (e) {

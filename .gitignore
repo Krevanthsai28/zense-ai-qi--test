@@ -63,3 +63,8 @@ agents/secure-xi/internal_logs/
 agents/other-agents/src/data/Output_*/
 agents/other-agents/src/data/sessions/
 agents/other-agents/src/data/pipelines/
+
+# Deploy script runtime state (written on the VM by deploy.sh)
+.last-deployed-commit
+.last-deploy.log
+.deploy-state/

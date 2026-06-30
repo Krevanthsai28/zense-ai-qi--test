@@ -2,7 +2,7 @@
  * DataGeni service — SSE client routed through the Common Backend
  * (`/api/pipeline-runs/:runId/agents/datageni/stream`). Mirrors CaseGeni.
  */
-import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { streamAgent, agentProxy, getCurrentPipelineRunId } from "@/lib/agentClient";
 import { apiClient } from "@/lib/apiClient";
 import type { TestCase } from "@/modules/agent/casegeni/types";
 import type {
@@ -11,12 +11,6 @@ import type {
   DataGeniSSEEvent,
   SchemaSpec,
 } from "../types";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_DATAGENI_URL ?? "http://localhost:8007";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
 const PROVIDER_MAP: Record<string, string> = {
   "azure-foundry": "azure_foundry",
@@ -37,9 +31,7 @@ export interface DataGeniBackendConfig {
 
 export async function fetchDataGeniConfig(): Promise<DataGeniBackendConfig | null> {
   try {
-    const r = await fetch(`${BASE_URL}/config`, { credentials: "include" });
-    if (!r.ok) return null;
-    return (await r.json()) as DataGeniBackendConfig;
+    return await agentProxy<DataGeniBackendConfig>("datageni", "config");
   } catch {
     return null;
   }
@@ -47,8 +39,8 @@ export async function fetchDataGeniConfig(): Promise<DataGeniBackendConfig | nul
 
 export async function checkDataGeniHealth(): Promise<boolean> {
   try {
-    const r = await fetch(`${API_BASE_URL}/agents/datageni/health`, { credentials: "include" });
-    return r.ok;
+    await apiClient.request("/agents/datageni/health");
+    return true;
   } catch {
     return false;
   }
@@ -70,13 +62,12 @@ export interface KBProject {
  */
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    const baseUrl = apiClient.baseUrl().replace(/\/$/, "");
-    const r = await fetch(`${baseUrl}/kb/proxy/projects`, {
-      credentials: "include",
-    });
-    if (!r.ok) return [];
-    const data = await r.json();
-    const raw = (data?.projects ?? data ?? []) as Record<string, unknown>[];
+    const data = await apiClient.request<{ projects?: Record<string, unknown>[] } | Record<string, unknown>[]>(
+      "/kb/proxy/projects",
+    );
+    const raw = ((data as { projects?: Record<string, unknown>[] })?.projects ??
+      data ??
+      []) as Record<string, unknown>[];
     return raw.map((p) => ({
       id: (p.external_id as string) || (p.id as string),
       name: p.name as string,
@@ -208,9 +199,9 @@ export function streamGenerate(args: StreamGenerateArgs, callbacks: StreamCallba
 
 export async function cancelGenerate(taskId: string): Promise<void> {
   try {
-    await fetch(`${API_BASE_URL}/agents/datageni/cancel?task_id=${encodeURIComponent(taskId)}`, {
+    await apiClient.request("/agents/datageni/cancel", {
       method: "POST",
-      credentials: "include",
+      query: { task_id: taskId },
     });
   } catch {
     /* swallow — cancellation is best-effort */

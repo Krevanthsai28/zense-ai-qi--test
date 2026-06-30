@@ -12,6 +12,39 @@ from typing import Optional, List, Dict, Any
 # Default Knowledge Base URL (can be overridden via environment)
 KB_BASE_URL = os.getenv("KB_BASE_URL", "http://localhost:8009")
 
+def get_embedding_integration_config() -> Optional[Dict[str, Any]]:
+    """
+    Load embedding integration config from environment variables.
+    Used as a fallback when backend doesn't inject config (e.g., local development).
+    
+    In production, the backend ALWAYS injects embedding_integration in the state,
+    so this fallback is rarely needed.
+    """
+    # Try to load Azure embedding config from env (e.g., for local testing without backend)
+    azure_endpoint = os.getenv("AZURE_EMBEDDING_ENDPOINT")
+    azure_key = os.getenv("AZURE_EMBEDDING_KEY")
+    
+    if azure_endpoint and azure_key:
+        azure_model = os.getenv("AZURE_EMBEDDING_MODEL", "text-embedding-3-large-demo")
+        return {
+            "embedding_provider": "azure",
+            "azure_endpoint": azure_endpoint,
+            "azure_api_key": azure_key,
+            "azure_model": azure_model,
+        }
+    
+    # Try to load Google Gemini config (fallback to env)
+    google_key = os.getenv("GOOGLE_API_KEY")
+    if google_key and google_key != "enterkeyhere":  # Avoid placeholder key
+        return {
+            "embedding_provider": "google",
+            "google_api_key": google_key,
+        }
+    
+    # No valid config found in environment
+    return None
+
+
 
 class KnowledgeBaseClient:
     """Client for querying the ZenseAI Knowledge Base service."""
@@ -41,8 +74,9 @@ class KnowledgeBaseClient:
         limit: int = 5,
         search_mode: str = "hybrid",
         content_types: Optional[List[str]] = None,
-        min_score: float = 0.3,
+        min_score: float = 0.1,
         data_source_ids: Optional[List[str]] = None,
+        integration: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Search the Knowledge Base for relevant content.
@@ -51,6 +85,10 @@ class KnowledgeBaseClient:
         rerank/intent stage was filtering project-scoped chunks down to
         zero in practice. Hybrid search reliably returns project chunks
         (matches what CaseGeni / payments-rail do).
+        
+        Args:
+            integration: Optional embedding integration config (provider, keys, etc.)
+                        to override KB default. If not provided, KB uses its default.
         """
         try:
             payload = {
@@ -64,6 +102,8 @@ class KnowledgeBaseClient:
                 payload["content_types"] = content_types
             if data_source_ids:
                 payload["filters"]["data_source_ids"] = data_source_ids
+            if integration:
+                payload["integration"] = integration
 
             response = self._get_client().post(
                 f"{self.base_url}/api/search",
@@ -152,6 +192,7 @@ class KnowledgeBaseClient:
         self,
         domain: str,
         limit: int = 5,
+        integration: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Get relevant standards and regulations for a specific domain.
@@ -159,6 +200,7 @@ class KnowledgeBaseClient:
         Args:
             domain: Business domain (e.g., "healthcare", "financial", "ecommerce")
             limit: Maximum number of results
+            integration: Optional embedding integration config (provider, keys, etc.)
 
         Returns:
             List of relevant standards/regulations from Knowledge Base
@@ -177,6 +219,7 @@ class KnowledgeBaseClient:
             project_id="global",
             limit=limit,
             content_types=["standard", "regulation", "best_practice"],
+            integration=integration,
         )
         return result.get("items", [])
 
@@ -184,13 +227,15 @@ class KnowledgeBaseClient:
         self,
         doc_type: str = "brd",
         limit: int = 3,
+        integration: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Get requirement templates based on document type.
-
+        
         Args:
             doc_type: Document type (brd, technical_spec, user_story)
             limit: Maximum number of results
+            integration: Optional embedding integration config (provider, keys, etc.)
 
         Returns:
             List of relevant templates from Knowledge Base
@@ -207,10 +252,11 @@ class KnowledgeBaseClient:
             project_id="global",
             limit=limit,
             content_types=["template", "guideline"],
+            integration=integration,
         )
         return result.get("items", [])
 
-    def get_quality_guidelines(self, limit: int = 5) -> List[Dict[str, Any]]:
+    def get_quality_guidelines(self, limit: int = 5, integration: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         """
         Get quality guidelines for requirement analysis.
 
@@ -222,6 +268,7 @@ class KnowledgeBaseClient:
             project_id="global",
             limit=limit,
             content_types=["best_practice", "guideline", "checklist"],
+            integration=integration,
         )
         return result.get("items", [])
 
@@ -305,6 +352,7 @@ def retrieve_knowledge_context(
     project_ids: list[str] = None,
     query: Optional[str] = None,
     enabled: bool = True,
+    integration: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Convenience function to retrieve knowledge context for DeepSpeci.
@@ -315,6 +363,8 @@ def retrieve_knowledge_context(
         project_ids: List of Knowledge Base projects to query (default: ["global"])
         query: Optional specific search query
         enabled: Whether to enable KB retrieval (default: True)
+        integration: Optional embedding integration config (provider, keys, model, etc.)
+                    to override KB default. If not provided, loads from environment.
 
     Returns:
         Context string from Knowledge Base
@@ -322,6 +372,13 @@ def retrieve_knowledge_context(
     if not enabled:
         print("[Knowledge Base] KB retrieval disabled, skipping.")
         return ""
+    
+    # Log whether backend provided embedding config
+    if integration:
+        provider = integration.get("embedding_provider", "unknown")
+        print(f"[Knowledge Base] Using backend-injected embedding config: provider={provider}", flush=True)
+    else:
+        print("[Knowledge Base] No embedding integration provided - KB will use agents/.env defaults", flush=True)
     
     # Default to global if no projects specified
     if not project_ids:
@@ -349,7 +406,7 @@ def retrieve_knowledge_context(
     # ── Step 1: Get Global Knowledge if "global" is in projects ──
     if "global" in project_ids:
         # Get domain-specific standards from global
-        global_standards = client.get_standards_for_domain(domain, limit=3)
+        global_standards = client.get_standards_for_domain(domain, limit=3, integration=integration)
         if global_standards:
             context_parts.append("=== GLOBAL STANDARDS & REGULATIONS ===")
             for item in global_standards:
@@ -359,7 +416,7 @@ def retrieve_knowledge_context(
                     context_parts.append(content)
         
         # Get quality guidelines from global
-        guidelines = client.get_quality_guidelines(limit=2)
+        guidelines = client.get_quality_guidelines(limit=2, integration=integration)
         if guidelines:
             context_parts.append("\n\n=== QUALITY GUIDELINES (GLOBAL) ===")
             for item in guidelines:
@@ -369,7 +426,7 @@ def retrieve_knowledge_context(
                     context_parts.append(content)
         
         # Get requirement templates from global
-        templates = client.get_requirement_templates(doc_type, limit=2)
+        templates = client.get_requirement_templates(doc_type, limit=2, integration=integration)
         if templates:
             context_parts.append("\n\n=== REQUIREMENT TEMPLATES (GLOBAL) ===")
             for item in templates:
@@ -387,6 +444,8 @@ def retrieve_knowledge_context(
             query=f"{domain} {doc_type} requirements guidelines templates acceptance criteria",
             project_id=project_id,
             limit=5,
+            min_score=0.1,  # Semantic similarity threshold (lower = more results)
+            integration=integration,  # Pass embedding config for correct provider
         )
         if result.get("items"):
             context_parts.append(f"\n\n=== PROJECT KNOWLEDGE ({project_id.upper()}) ===")
@@ -405,6 +464,7 @@ def retrieve_knowledge_context(
             limit=8,
             min_score=0.15,  # Lower threshold for external connector docs
             data_source_ids=connector_ids,
+            integration=integration,  # Pass embedding config for correct provider
         )
         if result.get("items"):
             context_parts.append("\n\n=== CONNECTOR KNOWLEDGE (EXTERNAL DATA SOURCE) ===")
@@ -418,7 +478,7 @@ def retrieve_knowledge_context(
     if query:
         # Search in all selected projects
         for pid in project_ids:
-            specific_results = client.search(query=query, project_id=pid, limit=2)
+            specific_results = client.search(query=query, project_id=pid, limit=2, integration=integration)
             if specific_results.get("items"):
                 context_parts.append(f"\n\n=== SEARCH RESULTS ({pid.upper()}) ===")
                 for item in specific_results["items"]:
@@ -428,7 +488,7 @@ def retrieve_knowledge_context(
                         context_parts.append(content)
         # Also search connectors with specific query
         if connector_ids:
-            specific_results = client.search(query=query, project_id=None, limit=3, min_score=0.15, data_source_ids=connector_ids)
+            specific_results = client.search(query=query, project_id=None, limit=3, min_score=0.15, data_source_ids=connector_ids, integration=integration)
             if specific_results.get("items"):
                 context_parts.append("\n\n=== CONNECTOR SEARCH RESULTS ===")
                 for item in specific_results["items"]:

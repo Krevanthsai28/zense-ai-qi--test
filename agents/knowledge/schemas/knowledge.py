@@ -45,6 +45,11 @@ class ContentTypeEnum(str, Enum):
     STANDARD = "standard"
     TEMPLATE = "template"
     DOCUMENTATION = "documentation"
+    # ── Payments domain ──────────────────────────────────────────────
+    PAYMENT_FLOW = "payment_flow"
+    MANDATE_FLOW = "mandate_flow"
+    CLEARING_SETTLEMENT_FLOW = "clearing_settlement_flow"
+    EXCEPTION_FLOW = "exception_flow"
     OTHER = "other"
 
 
@@ -234,7 +239,7 @@ class RetrieveFilters(BaseModel):
     content_type: Optional[List[ContentTypeEnum]] = None
     external_id: Optional[str] = None
     data_source_ids: Optional[List[str]] = None
-    min_score: float = Field(default=0.3, ge=0.0, le=1.0)  # Default 0.3 to filter out weak matches
+    min_score: float = Field(default=0.1, ge=0.0, le=1.0)  # Default 0.1 for semantic similarity (cosine distance normalized: higher = more similar)
 
 
 class RetrieveRequest(BaseModel):

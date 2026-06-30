@@ -51,6 +51,20 @@ def run_playwright(run_id: str, workspace_dir: Path, env: dict[str, str]) -> Pla
     return PlaywrightResult(exit_code=exit_code, log_path=log_path, report_dest=reports_dest)
 
 
+def read_log_tail(log_path: Path, max_lines: int = 40) -> str:
+    """
+    Return the last ``max_lines`` of a run's playwright.log, for surfacing the
+    real failure cause when a run exits non-zero. Best-effort — never raises.
+    """
+    try:
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "(playwright.log not available)"
+    lines = text.splitlines()
+    tail = lines[-max_lines:] if len(lines) > max_lines else lines
+    return "\n".join(tail).strip() or "(playwright.log empty)"
+
+
 # ── Private helpers ───────────────────────────────────────────────────────────
 
 

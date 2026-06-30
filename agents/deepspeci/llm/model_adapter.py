@@ -857,8 +857,9 @@ def _clean_json_string(text: str) -> str:
     
     # Remove trailing commas before } or ]
     text = _re.sub(r',\s*([}\]])', r'\1', text)
-    # Remove single-line JS-style comments
-    text = _re.sub(r'//[^\n]*', '', text)
+    # Remove single-line JS-style comments — use negative lookbehind for ':' so that
+    # URL protocol separators like https:// and http:// are NOT stripped.
+    text = _re.sub(r'(?<!:)//[^\n]*', '', text)
     
     # Convert single quotes to double quotes for JSON compatibility
     # Handle property names with single quotes: {'key': -> {"key":
@@ -1389,10 +1390,22 @@ def parse_refinement_text_fallback(raw_text: str, original_stories: list) -> dic
                 matched_block,
             )
             if ac_patterns:
+                # Strip JSON field markers that bleed in when the raw text is an unparsed
+                # JSON document (text fallback fires because JSON parsing failed).
+                _json_tail_re = _re.compile(
+                    r'"(?:story_id|acceptance_criteria|improvement_notes|invest_compliance|'
+                    r'duplication_report|user_stories|changes)"\s*:',
+                    _re.IGNORECASE,
+                )
                 new_acs = []
                 for j, ac in enumerate(ac_patterns, 1):
                     ac_clean = _re.sub(r'(?i)^AC\d+\s*[:\-]\s*', '', ac.strip())
-                    new_acs.append(f"AC{j}: {ac_clean}")
+                    # Truncate at the first JSON field marker if present
+                    _tail = _json_tail_re.search(ac_clean)
+                    if _tail:
+                        ac_clean = ac_clean[:_tail.start()].rstrip(' ,"\']\\')
+                    if len(ac_clean) > 15:  # skip near-empty fragments
+                        new_acs.append(f"AC{j}: {ac_clean}")
                 if new_acs:
                     story["acceptance_criteria"] = new_acs
 

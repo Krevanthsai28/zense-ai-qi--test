@@ -27,7 +27,7 @@ export const jiraController = {
       const filename = req.query["filename"] as string | undefined;
 
       if (!url) {
-        res.status(400).json({ success: false, error: "url is required" });
+        res.status(400).json({ success: false, message: "url is required" });
         return;
       }
 
@@ -123,11 +123,11 @@ export const jiraController = {
       const { issueKeys } = req.body as { issueKeys: string[] };
 
       if (!Array.isArray(issueKeys) || issueKeys.length === 0) {
-        res.status(400).json({ success: false, error: "issueKeys array is required" });
+        res.status(400).json({ success: false, message: "issueKeys array is required" });
         return;
       }
       if (issueKeys.length > 50) {
-        res.status(400).json({ success: false, error: "Maximum 50 issues per request" });
+        res.status(400).json({ success: false, message: "Maximum 50 issues per request" });
         return;
       }
 
@@ -160,7 +160,7 @@ export const jiraController = {
       };
 
       if (!projectKey || !summary || !description) {
-        res.status(400).json({ success: false, error: "projectKey, summary, and description are required" });
+        res.status(400).json({ success: false, message: "projectKey, summary, and description are required" });
         return;
       }
 
@@ -181,7 +181,7 @@ export const jiraController = {
   async bulkCreateIssues(req: Request, res: Response, next: NextFunction) {
     try {
       const client = await getJiraClient(req.user!.tenantId);
-      const { issues, createLinks } = req.body as {
+      const { issues, createLinks, epicSummary, existingEpicKey } = req.body as {
         issues: Array<{
           projectKey: string;
           summary: string;
@@ -193,14 +193,17 @@ export const jiraController = {
           sourceIssueKey?: string;
         }>;
         createLinks?: boolean;
+        epicSummary?: string;
+        epicDescription?: string;
+        existingEpicKey?: string;  // reuse this Epic instead of creating a new one
       };
 
       if (!Array.isArray(issues) || issues.length === 0) {
-        res.status(400).json({ success: false, error: "issues array is required" });
+        res.status(400).json({ success: false, message: "issues array is required" });
         return;
       }
       if (issues.length > 50) {
-        res.status(400).json({ success: false, error: "Maximum 50 issues per request" });
+        res.status(400).json({ success: false, message: "Maximum 50 issues per request" });
         return;
       }
 
@@ -213,6 +216,35 @@ export const jiraController = {
           console.log(`[bulkCreateIssues] Valid issue types for ${projectKey}:`, validIssueTypes);
         } catch (err) {
           console.warn(`[bulkCreateIssues] Failed to fetch issue types:`, (err as Error).message);
+        }
+      }
+
+      // Use existing Epic or create a new one if epicSummary is provided
+      let epicKey: string | null = existingEpicKey ?? null;
+      if (!epicKey && epicSummary && projectKey) {
+        try {
+          const epicIssueType = validIssueTypes.includes("Epic") ? "Epic" : null;
+          if (epicIssueType) {
+            // Build a description from the story list
+            const storyLines = issues
+              .map((iss, i) => `${i + 1}. ${iss.summary}`)
+              .join("\n");
+            const epicDesc =
+              `Stories in this Epic:\n${storyLines}`;
+            const epic = await client.createIssue({
+              projectKey,
+              summary: epicSummary,
+              description: epicDesc,
+              issueType: "Epic",
+              labels: ["demo-pack", "deepspeci"],
+            });
+            epicKey = epic.key;
+            console.log(`[bulkCreateIssues] Created Epic: ${epicKey}`);
+          } else {
+            console.warn(`[bulkCreateIssues] Epic issue type not available in ${projectKey}, skipping Epic creation`);
+          }
+        } catch (epicErr) {
+          console.warn(`[bulkCreateIssues] Epic creation failed (non-fatal):`, (epicErr as Error).message);
         }
       }
 
@@ -253,7 +285,7 @@ export const jiraController = {
 
             await client.updateIssue(sourceIssueKey, {
               summary: issue.summary,
-              description: `${issue.description}\n\nTraceability:\nUpdated ${sourceIssueKey} by agent.`,
+              description: issue.description,
               ...(issue.labels ? { labels: issue.labels } : {}),
               ...(issue.priority ? { priority: issue.priority } : {}),
             });
@@ -272,10 +304,14 @@ export const jiraController = {
             continue;
           }
 
-          const created = await client.createIssue({ ...issue, issueType });
+          const created = await client.createIssue({
+            ...issue,
+            issueType,
+            ...(epicKey ? { parentKey: epicKey } : {}),
+          });
 
           await client.updateIssue(created.key, {
-            description: `${issue.description}\n\nTraceability:\nGenerated ${created.key} by agent.`,
+            description: issue.description,
             ...(issue.labels ? { labels: issue.labels } : {}),
             ...(issue.priority ? { priority: issue.priority } : {}),
           });
@@ -339,12 +375,75 @@ export const jiraController = {
         success: true,
         data: {
           results,
+          epicKey: epicKey ?? undefined,
           summary: {
             total: issues.length,
             created: successCount,
             failed: failureCount,
           },
         },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async bulkDeleteIssues(req: Request, res: Response, next: NextFunction) {
+    try {
+      const client = await getJiraClient(req.user!.tenantId);
+      const { issueKeys } = req.body as { issueKeys: string[] };
+
+      if (!Array.isArray(issueKeys) || issueKeys.length === 0) {
+        res.status(400).json({ success: false, message: "issueKeys array is required" });
+        return;
+      }
+
+      const sanitized = issueKeys.map((k) => String(k).replace(/[^A-Z0-9-]/gi, ""));
+      const deleted: string[] = [];
+      const failed: { key: string; error: string }[] = [];
+
+      // Find children first (Epic children via parentKey JQL)
+      const inClause = sanitized.map((k) => `"${k}"`).join(", ");
+      let childKeys: string[] = [];
+      try {
+        const childSearch = await client.searchIssues(
+          `parentKey in (${inClause})`,
+          { pageSize: 100 },
+        );
+        childKeys = childSearch.issues.map((i) => i.key);
+        console.log(`[bulkDeleteIssues] Found ${childKeys.length} child issues:`, childKeys);
+      } catch (e) {
+        console.warn("[bulkDeleteIssues] Child search failed (non-fatal):", (e as Error).message);
+      }
+
+      // Delete children before parents
+      for (const key of childKeys) {
+        if (sanitized.includes(key)) continue; // already in the explicit list
+        try {
+          await client.deleteIssue(key);
+          deleted.push(key);
+          console.log(`[bulkDeleteIssues] Deleted child: ${key}`);
+        } catch (e) {
+          failed.push({ key, error: (e as Error).message });
+          console.warn(`[bulkDeleteIssues] Failed to delete child ${key}:`, (e as Error).message);
+        }
+      }
+
+      // Delete the explicitly requested issues
+      for (const key of sanitized) {
+        try {
+          await client.deleteIssue(key);
+          deleted.push(key);
+          console.log(`[bulkDeleteIssues] Deleted: ${key}`);
+        } catch (e) {
+          failed.push({ key, error: (e as Error).message });
+          console.warn(`[bulkDeleteIssues] Failed to delete ${key}:`, (e as Error).message);
+        }
+      }
+
+      res.json({
+        success: true,
+        data: { deleted, failed, summary: { total: deleted.length + failed.length, deleted: deleted.length, failed: failed.length } },
       });
     } catch (err) {
       next(err);

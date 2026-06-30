@@ -53,6 +53,20 @@ function normalizeReport(raw: unknown[]): string[] {
       // {story_id, message}
       } else if (typeof obj.story_id === "string" && typeof obj.message === "string") {
         out.push(`${obj.story_id}: ${obj.message}`);
+      // {story_id, is_duplicate, duplicate_of, notes}  — per-story duplicate report from gate 7
+      } else if (typeof obj.story_id === "string" && "is_duplicate" in obj) {
+        if (!obj.is_duplicate) continue; // not a duplicate — suppress entirely
+        const refs = Array.isArray(obj.duplicate_of)
+          ? (obj.duplicate_of as unknown[]).map(String).join(", ")
+          : typeof obj.duplicate_of === "string" && obj.duplicate_of
+          ? obj.duplicate_of
+          : null;
+        const notesStr = Array.isArray(obj.notes)
+          ? (obj.notes as unknown[]).map(String).join("; ")
+          : typeof obj.notes === "string" ? obj.notes : "";
+        out.push(
+          `${obj.story_id} duplicates${refs ? `: ${refs}` : ""}${notesStr ? ` — ${notesStr}` : ""}`,
+        );
       // {story_id, duplicate_of[]}  — duplicate pair from gate 7
       } else if (typeof obj.story_id === "string" && Array.isArray(obj.duplicate_of)) {
         const dups = (obj.duplicate_of as unknown[]).map(String);

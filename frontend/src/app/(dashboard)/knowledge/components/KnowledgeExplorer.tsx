@@ -6,7 +6,7 @@
  * Search and browse knowledge items with filters.
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -41,8 +41,11 @@ import {
   Trash2,
   ThumbsUp,
   ThumbsDown,
+  ChevronDown,
+  ChevronRight,
+  Layers,
 } from 'lucide-react';
-import { searchContent, listItems, deleteItem, submitFeedback } from '../api';
+import { searchContent, listItems, deleteItem, deleteItemsByFile, submitFeedback } from '../api';
 import type { KnowledgeItem, ContentType, AgentSource, SearchMode } from '../types';
 
 // Quick search suggestions based on project type
@@ -132,6 +135,84 @@ const agentSourceColors: Record<AgentSource, string> = {
   manual: 'bg-indigo-500/20 text-indigo-400',
 };
 
+// ── Grouped file model + helpers ─────────────────────────────────────────────
+
+interface GroupedKnowledgeFile {
+  /** Stable group key */
+  key: string;
+  /** Original filename (from metadata) or item title */
+  fileName: string;
+  /** Total chunks stored for this file (from metadata) */
+  totalChunks: number;
+  /** Chunks present in the current list/search response */
+  loadedChunks: number;
+  contentType: ContentType;
+  agentSource: AgentSource;
+  /** Highest similarity score across loaded chunks */
+  bestScore?: number;
+  items: KnowledgeItem[];
+}
+
+function metaStr(item: KnowledgeItem, key: string): string | undefined {
+  const v = (item.metadata as Record<string, unknown>)?.[key];
+  return typeof v === 'string' ? v : undefined;
+}
+
+function metaNum(item: KnowledgeItem, key: string): number | undefined {
+  const v = (item.metadata as Record<string, unknown>)?.[key];
+  return typeof v === 'number' ? v : undefined;
+}
+
+/**
+ * Group flat chunk list into per-file cards.
+ * Items that carry parentFile + totalChunks > 1 metadata are grouped;
+ * everything else becomes its own individual card.
+ */
+function groupChunks(items: KnowledgeItem[]): GroupedKnowledgeFile[] {
+  const map = new Map<string, GroupedKnowledgeFile>();
+
+  for (const item of items) {
+    const parentFile = metaStr(item, 'parentFile');
+    const totalChunks = metaNum(item, 'totalChunks');
+    const isChunked = !!parentFile && !!totalChunks && totalChunks > 1;
+
+    const fileName = parentFile ?? item.title;
+    const key = isChunked
+      ? `file__${parentFile}__${item.agentSource}__${item.contentType}`
+      : `item__${item.id}`;
+
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        key,
+        fileName,
+        totalChunks: totalChunks ?? 1,
+        loadedChunks: 1,
+        contentType: item.contentType,
+        agentSource: item.agentSource,
+        bestScore: item.similarityScore,
+        items: [item],
+      });
+    } else {
+      existing.loadedChunks += 1;
+      existing.items.push(item);
+      if (item.similarityScore !== undefined) {
+        existing.bestScore = Math.max(existing.bestScore ?? 0, item.similarityScore);
+      }
+    }
+  }
+
+  for (const g of map.values()) {
+    if (g.items.length > 1) {
+      g.items.sort(
+        (a, b) => (metaNum(a, 'chunkIndex') ?? 0) - (metaNum(b, 'chunkIndex') ?? 0),
+      );
+    }
+  }
+
+  return Array.from(map.values());
+}
+
 export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
   const [query, setQuery] = useState('');
   const [searchMode, setSearchMode] = useState<SearchMode>('hybrid');
@@ -198,6 +279,9 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
     setSearched(false);
     setResults([]);
   }, []);
+
+  const groupedRecentItems = useMemo(() => groupChunks(recentItems), [recentItems]);
+  const groupedResults = useMemo(() => groupChunks(results), [results]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -305,7 +389,9 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
       <Card className="lg:col-span-3">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle>
-            {searched ? `Results (${results.length})` : 'Knowledge Items'}
+            {searched
+            ? `Results (${groupedResults.length} file${groupedResults.length !== 1 ? 's' : ''})`
+            : 'Knowledge Items'}
           </CardTitle>
           {searched && (
             <Button 
@@ -362,8 +448,8 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
                 ) : recentItems.length > 0 ? (
                   <ScrollArea className="h-[450px]">
                     <div className="space-y-3">
-                      {recentItems.map((item) => (
-                        <KnowledgeItemCard key={item.id} item={item} projectId={projectId} onDelete={loadRecentItems} />
+                      {groupedRecentItems.map((group) => (
+                        <GroupedKnowledgeFileCard key={group.key} group={group} projectId={projectId} onDelete={loadRecentItems} />
                       ))}
                     </div>
                   </ScrollArea>
@@ -394,8 +480,8 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
           ) : (
             <ScrollArea className="h-[600px]">
               <div className="space-y-4">
-                {results.map((item) => (
-                  <KnowledgeItemCard key={item.id} item={item} projectId={projectId} onDelete={loadRecentItems} searchQuery={query} />
+                {groupedResults.map((group) => (
+                  <GroupedKnowledgeFileCard key={group.key} group={group} projectId={projectId} onDelete={loadRecentItems} searchQuery={query} />
                 ))}
               </div>
             </ScrollArea>
@@ -406,20 +492,55 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
   );
 }
 
-function KnowledgeItemCard({ item, projectId, onDelete, searchQuery }: { item: KnowledgeItem; projectId: string; onDelete?: () => void; searchQuery?: string }) {
+// ── Grouped file card ─────────────────────────────────────────────────────────
+
+function GroupedKnowledgeFileCard({
+  group,
+  projectId,
+  onDelete,
+  searchQuery,
+}: {
+  group: GroupedKnowledgeFile;
+  projectId: string;
+  onDelete?: () => void;
+  searchQuery?: string;
+}) {
   const [expanded, setExpanded] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
 
+  const isChunked = group.totalChunks > 1;
+  const isPartialLoad = group.loadedChunks < group.totalChunks;
+
+  const handleDeleteAll = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const chunkLabel = isChunked ? ` (${group.totalChunks} chunks)` : '';
+    if (!confirm(`Delete "${group.fileName}"${chunkLabel}? This cannot be undone.`)) return;
+    setDeleting(true);
+    try {
+      if (isChunked) {
+        await deleteItemsByFile(projectId, group.fileName);
+      } else {
+        await deleteItem(projectId, group.items[0].id);
+      }
+      onDelete?.();
+    } catch (err) {
+      console.error('Failed to delete items:', err);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // Single-item feedback (only shown for non-chunked items)
   const handleFeedback = async (e: React.MouseEvent, isPositive: boolean) => {
     e.stopPropagation();
     const newFeedback = isPositive ? 'up' : 'down';
-    if (feedback === newFeedback) return; // already submitted same
+    if (feedback === newFeedback) return;
     try {
       await submitFeedback({
-        itemId: item.id,
+        itemId: group.items[0].id,
         projectId,
-        query: searchQuery || item.title,
+        query: searchQuery || group.fileName,
         isPositive,
       });
       setFeedback(newFeedback);
@@ -428,83 +549,91 @@ function KnowledgeItemCard({ item, projectId, onDelete, searchQuery }: { item: K
     }
   };
 
-  const handleDelete = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!confirm(`Delete "${item.title}"? This cannot be undone.`)) return;
-    setDeleting(true);
-    try {
-      await deleteItem(projectId, item.id);
-      onDelete?.();
-    } catch (err) {
-      console.error('Failed to delete item:', err);
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   return (
-    <div
-      className="border rounded-lg p-4 hover:border-violet-500/50 hover:bg-violet-500/5 transition-all cursor-pointer"
-      onClick={() => setExpanded(!expanded)}
-    >
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-start gap-3 flex-1 min-w-0">
-          <div className="mt-1">
-            {contentTypeIcons[item.contentType] || <FileText className="h-4 w-4" />}
+    <div className="border rounded-lg overflow-hidden hover:border-violet-500/50 transition-all">
+      {/* File header row */}
+      <div
+        className="flex items-center justify-between gap-4 p-4 cursor-pointer hover:bg-violet-500/5 transition-all"
+        onClick={() => setExpanded(!expanded)}
+      >
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          {isChunked ? (
+            expanded
+              ? <ChevronDown className="h-4 w-4 shrink-0 text-violet-400" />
+              : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+          ) : (
+            <div className="w-4" />
+          )}
+          <div className="shrink-0">
+            {contentTypeIcons[group.contentType] || <FileText className="h-4 w-4" />}
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="font-medium truncate">{item.title}</h4>
-              {item.similarityScore && (
-                <Badge variant="outline" className="text-xs">
-                  {Math.round(item.similarityScore * 100)}% match
+              <h4 className="font-medium truncate">{group.fileName}</h4>
+              {group.bestScore !== undefined && (
+                <Badge variant="outline" className="text-xs shrink-0">
+                  {Math.round(group.bestScore * 100)}% match
                 </Badge>
               )}
             </div>
-            <div className="flex items-center gap-2 mt-1">
-              <Badge className={agentSourceColors[item.agentSource]}>
-                {item.agentSource}
+            <div className="flex items-center gap-2 mt-1 flex-wrap">
+              <Badge className={agentSourceColors[group.agentSource]}>
+                {group.agentSource}
               </Badge>
-              <Badge variant="secondary">{item.contentType}</Badge>
-              {item.externalId && (
-                <span className="text-xs text-muted-foreground">
-                  {item.externalId}
+              <Badge variant="secondary">{group.contentType}</Badge>
+              {isChunked && (
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Layers className="h-3 w-3" />
+                  {searchQuery && isPartialLoad
+                    ? `${group.loadedChunks} of ${group.totalChunks} chunks matched`
+                    : `${group.totalChunks} chunks`}
                 </span>
               )}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          {item.externalUrl && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={(e) => {
-                e.stopPropagation();
-                window.open(item.externalUrl, '_blank');
-              }}
-            >
-              <ExternalLink className="h-4 w-4" />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-destructive"
-            onClick={handleDelete}
-            disabled={deleting}
-          >
-            {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-          </Button>
-        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground hover:text-destructive shrink-0"
+          onClick={handleDeleteAll}
+          disabled={deleting}
+          title={isChunked ? `Delete all chunks for this file` : 'Delete'}
+        >
+          {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+        </Button>
       </div>
 
-      {expanded && (
-        <div className="mt-4 pt-4 border-t">
+      {/* Expanded chunk list */}
+      {expanded && isChunked && (
+        <div className="border-t divide-y">
+          {group.items.map((item, idx) => (
+            <ChunkRow
+              key={item.id}
+              item={item}
+              projectId={projectId}
+              index={metaNum(item, 'chunkIndex') ?? idx}
+              searchQuery={searchQuery}
+              onDelete={onDelete}
+            />
+          ))}
+          {isPartialLoad && (
+            <p className="px-4 py-2 text-xs text-muted-foreground text-center">
+              Showing {group.loadedChunks} of {group.totalChunks} chunks
+              {searchQuery ? ' (matched)' : ' (loaded)'} ·{' '}
+              {group.totalChunks - group.loadedChunks} not shown
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Single-item expanded content + feedback */}
+      {expanded && !isChunked && (
+        <div className="border-t px-4 py-4 space-y-3">
           <pre className="text-sm text-muted-foreground whitespace-pre-wrap font-sans">
-            {item.content}
+            {group.items[0]?.content}
           </pre>
-          <div className="flex items-center gap-2 mt-3 pt-3 border-t">
+          <div className="flex items-center gap-2 pt-3 border-t">
             <span className="text-xs text-muted-foreground">Was this helpful?</span>
             <Button
               variant={feedback === 'up' ? 'default' : 'outline'}
@@ -533,3 +662,119 @@ function KnowledgeItemCard({ item, projectId, onDelete, searchQuery }: { item: K
     </div>
   );
 }
+
+// ── Individual chunk row (shown inside expanded file card) ────────────────────
+
+function ChunkRow({
+  item,
+  projectId,
+  index,
+  searchQuery,
+  onDelete,
+}: {
+  item: KnowledgeItem;
+  projectId: string;
+  index: number;
+  searchQuery?: string;
+  onDelete?: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
+
+  const handleDelete = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDeleting(true);
+    try {
+      await deleteItem(projectId, item.id);
+      onDelete?.();
+    } catch (err) {
+      console.error('Failed to delete chunk:', err);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleFeedback = async (e: React.MouseEvent, isPositive: boolean) => {
+    e.stopPropagation();
+    if (feedback === (isPositive ? 'up' : 'down')) return;
+    try {
+      await submitFeedback({
+        itemId: item.id,
+        projectId,
+        query: searchQuery || item.title,
+        isPositive,
+      });
+      setFeedback(isPositive ? 'up' : 'down');
+    } catch (err) {
+      console.error('Failed to submit feedback:', err);
+    }
+  };
+
+  return (
+    <div
+      className="px-4 py-3 cursor-pointer hover:bg-muted/50 transition-all"
+      onClick={() => setExpanded(!expanded)}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          {expanded
+            ? <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+            : <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />}
+          <span className="text-xs text-muted-foreground shrink-0">Chunk {index + 1}</span>
+          <span className="text-xs text-foreground/80 truncate flex-1">
+            {item.content.slice(0, 120)}…
+          </span>
+          {item.similarityScore !== undefined && (
+            <Badge variant="outline" className="text-[10px] shrink-0">
+              {Math.round(item.similarityScore * 100)}%
+            </Badge>
+          )}
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-6 w-6 text-muted-foreground/60 hover:text-destructive shrink-0"
+          onClick={handleDelete}
+          disabled={deleting}
+          title="Delete this chunk"
+        >
+          {deleting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+        </Button>
+      </div>
+
+      {expanded && (
+        <div className="mt-3 pt-3 border-t space-y-3 ml-5">
+          <pre className="text-xs text-muted-foreground whitespace-pre-wrap font-sans leading-relaxed">
+            {item.content}
+          </pre>
+          {searchQuery && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">Helpful?</span>
+              <Button
+                variant={feedback === 'up' ? 'default' : 'outline'}
+                size="sm"
+                className={`h-6 gap-1 text-[10px] ${feedback === 'up' ? 'bg-green-600 text-white' : ''}`}
+                onClick={(e) => handleFeedback(e, true)}
+              >
+                <ThumbsUp className="h-2.5 w-2.5" />
+                Yes
+              </Button>
+              <Button
+                variant={feedback === 'down' ? 'default' : 'outline'}
+                size="sm"
+                className={`h-6 gap-1 text-[10px] ${feedback === 'down' ? 'bg-red-600 text-white' : ''}`}
+                onClick={(e) => handleFeedback(e, false)}
+              >
+                <ThumbsDown className="h-2.5 w-2.5" />
+                No
+              </Button>
+              {feedback && <span className="text-[10px] text-muted-foreground">Thanks!</span>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+

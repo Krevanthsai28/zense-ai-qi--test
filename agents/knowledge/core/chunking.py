@@ -8,6 +8,7 @@ from typing import List, Dict, Any, Optional
 import re
 
 from core.config import settings
+from core.payments_extractor import get_payments_flow_extractor
 
 
 class ContentChunker:
@@ -42,7 +43,12 @@ class ContentChunker:
             return [{"content": text.strip(), "metadata": metadata or {}}]
         
         # Choose strategy based on content type
-        if content_type in ("requirement", "user_story", "acceptance_criteria"):
+        if content_type in (
+            "payment_flow", "mandate_flow",
+            "clearing_settlement_flow", "exception_flow",
+        ):
+            return self._chunk_payments(text, metadata)
+        elif content_type in ("requirement", "user_story", "acceptance_criteria"):
             chunks = self._chunk_requirements(text)
         elif content_type in ("test_case", "test_scenario"):
             chunks = self._chunk_test_cases(text)
@@ -63,6 +69,46 @@ class ContentChunker:
         
         return result
     
+    def _chunk_payments(
+        self,
+        text: str,
+        metadata: Dict[str, Any] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Delegate to PaymentsFlowExtractor to produce structured flow chunks.
+
+        Each returned dict has:
+          - "content"  : rich text block ready for embedding
+          - "metadata" : full payments flow metadata (actors, rules, seeds, …)
+        """
+        extractor = get_payments_flow_extractor()
+        doc_id = (metadata or {}).get("parent_file", "")
+        doc_title = (metadata or {}).get("file_name", "")
+        flow_chunks = extractor.extract(text, doc_title=doc_title, doc_id=doc_id)
+
+        result = []
+        for i, fc in enumerate(flow_chunks):
+            chunk_meta = {
+                **(metadata or {}),
+                "chunk_index": i,
+                "total_chunks": len(flow_chunks),
+                **fc.to_metadata(),
+            }
+            result.append({"content": fc.to_content(), "metadata": chunk_meta})
+
+        # Fallback: if extractor returned nothing, use generic recursive chunker
+        if not result:
+            chunks = self._chunk_recursive(text)
+            for i, chunk in enumerate(chunks):
+                chunk_meta = {
+                    **(metadata or {}),
+                    "chunk_index": i,
+                    "total_chunks": len(chunks),
+                }
+                result.append({"content": chunk, "metadata": chunk_meta})
+
+        return result
+
     def _chunk_requirements(self, text: str) -> List[str]:
         """
         Chunk requirements/user stories.

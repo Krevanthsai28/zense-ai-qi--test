@@ -49,6 +49,7 @@ import type {
   AttachmentRef,
   ChatTranscriptMessage,
   GapAnalysis,
+  KBChunk,
   PaymentsRailBackendConfig,
   PaymentsRailResult,
   RailConfidence,
@@ -1107,6 +1108,11 @@ function ArtifactPane({
       {/* Coverage breakdown */}
       <CoverageBars scenarios={result.scenarios} />
 
+      {/* Knowledge Base Context (if used) */}
+      {result.kb_chunks && result.kb_chunks.length > 0 && (
+        <KnowledgeContextSection chunks={result.kb_chunks} />
+      )}
+
       {/* Context chips */}
       <div className="flex flex-wrap items-center gap-1 rounded-xl border bg-card px-3 py-2 text-[11px] shadow-sm">
         <span className="font-medium text-muted-foreground">Detected:</span>
@@ -1637,6 +1643,69 @@ function SourceBasisBadges({ basis }: { basis?: SourceBasis[] }) {
 }
 
 // ─── Context strip above composer ───────────────────────────────────────────
+
+function KnowledgeContextSection({ chunks }: { chunks: KBChunk[] }) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  if (!chunks || chunks.length === 0) return null;
+
+  return (
+    <div className="rounded-xl border bg-card shadow-sm">
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-muted/50"
+      >
+        <div className="flex items-center gap-2">
+          <Brain className="h-4 w-4 text-purple-500" />
+          <span className="text-sm font-medium">Knowledge Base Context Used</span>
+          <span className="rounded-full bg-purple-100 px-2 py-0.5 text-xs text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
+            {chunks.length} chunk{chunks.length === 1 ? "" : "s"}
+          </span>
+        </div>
+        <ChevronRight
+          className={cn("h-4 w-4 text-muted-foreground transition-transform", isOpen && "rotate-90")}
+        />
+      </button>
+
+      {isOpen && (
+        <div className="space-y-2 border-t px-4 py-3">
+          {chunks.map((chunk, idx) => (
+            <div
+              key={idx}
+              className="rounded-lg border bg-muted/30 p-3 text-xs"
+            >
+              <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+                <span className="rounded bg-sky-100 px-1.5 py-0.5 font-mono dark:bg-sky-900/30">
+                  {chunk.project_id}
+                </span>
+                {chunk.source && (
+                  <>
+                    <span>·</span>
+                    <span className="truncate">{chunk.source}</span>
+                  </>
+                )}
+                {typeof chunk.score === "number" && (
+                  <>
+                    <span>·</span>
+                    <span className="font-medium">
+                      {(chunk.score * 100).toFixed(0)}% relevance
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="leading-relaxed text-foreground/90">
+                {chunk.chunk.length > 400
+                  ? chunk.chunk.slice(0, 400) + "…"
+                  : chunk.chunk}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ComposerContextStrip({
   region,

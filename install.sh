@@ -285,19 +285,19 @@ done <<< "$DISCOVERED"
 # the OS-level cache (~/.cache/ms-playwright on Mac/Linux).  All generated
 # test projects use the same @playwright/test version as autopilot-ui, so
 # they will find the binary already cached — no download at run time.
-echo ""
-echo "▶ Installing Playwright browser binaries (chromium)..."
-cd "$AGENTS/auto-playpilot/autopilot-ui"
-npx playwright install chromium
-echo "  ✓ Playwright browsers installed (auto-playpilot + generated projects cache)"
-cd "$AGENTS/Accessibility"
-npx playwright install chromium 2>&1 | tail -1
-echo "  ✓ Playwright browsers installed (accessibility)"
-cd "$AGENTS/visual-detector/playwright-runner"
-npm install --silent 2>&1 | tail -3
-npx playwright install chromium 2>&1 | tail -1
-echo "  ✓ Playwright browsers installed (visual-detector)"
-cd "$ROOT"
+# echo ""
+# echo "▶ Installing Playwright browser binaries (chromium)..."
+# cd "$AGENTS/auto-playpilot/autopilot-ui"
+# npx playwright install chromium
+# echo "  ✓ Playwright browsers installed (auto-playpilot + generated projects cache)"
+# cd "$AGENTS/Accessibility"
+# npx playwright install chromium 2>&1 | tail -1
+# echo "  ✓ Playwright browsers installed (accessibility)"
+# cd "$AGENTS/visual-detector/playwright-runner"
+# npm install --silent 2>&1 | tail -3
+# npx playwright install chromium 2>&1 | tail -1
+# echo "  ✓ Playwright browsers installed (visual-detector)"
+# cd "$ROOT"
 
 # ── Environment file setup ───────────────────────────────────────────────────
 echo ""

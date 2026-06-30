@@ -5,11 +5,12 @@ Initialized during FastAPI lifespan and used by all repository modules.
 """
 import logging
 import asyncpg
+from typing import Optional
 from app.core.settings import settings
 
 logger = logging.getLogger(__name__)
 
-_pool: asyncpg.Pool | None = None
+_pool: Optional[asyncpg.Pool] = None
 
 
 async def init_pool() -> None:

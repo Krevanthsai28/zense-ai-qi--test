@@ -129,9 +129,8 @@ export function JiraImportModal({ open, onOpenChange, onImport, initialProject }
         const data = await listJiraIssues(selectedProject.key, {
           types: selectedTypes.size > 0 ? Array.from(selectedTypes) : ["Story", "Epic"],
           statuses: selectedStatuses.size > 0 ? Array.from(selectedStatuses) : undefined,
-          page,
           pageSize: 10,
-          nextPageToken,
+          pageToken: nextPageToken,
         });
         setIssueData(data);
         setIssuePage(page);

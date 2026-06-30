@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, RefreshCw, CheckCircle2, LayoutDashboard, FileText, Share2, ArrowRight, Send, CheckCircle, Layers, GitMerge, AlertCircle, Wifi, Shield, Clock, Database, ChevronDown, Cloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,8 @@ interface ResultsDashboardProps {
   onRegenerate?: () => void;
   selectedRunId?: string | null;  // Current run being viewed (for historical run support)
   providerId?: string;
+  /** Pre-select this Jira project key in Push-to-Jira modal (Demo Pack target). */
+  jiraTargetProjectKey?: string | null;
 }
 
 const STATUS_CONFIG: Record<QualityStatus, { label: string; bg: string; text: string }> = {
@@ -88,7 +90,7 @@ const TABS: Array<{ id: Tab; label: string; icon: React.ReactNode }> = [
   { id: "export", label: "Export & Integrations", icon: <Share2 className="w-4 h-4" /> },
 ];
 
-export function ResultsDashboard({ result, onResultChange, onRegenerate, selectedRunId, providerId }: ResultsDashboardProps) {
+export function ResultsDashboard({ result, onResultChange, onRegenerate, selectedRunId, providerId, jiraTargetProjectKey }: ResultsDashboardProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
   const [showLLMErrorDetails, setShowLLMErrorDetails] = useState(false);
@@ -97,7 +99,15 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
   // ── Story Approval state ───────────────────────────────────────────────────
   const [showSaveToKB, setShowSaveToKB] = useState(false);
   const [showJiraPushFromStories, setShowJiraPushFromStories] = useState(false);
+  const [jiraBaseUrl, setJiraBaseUrl] = useState<string | undefined>(undefined);
   const { sectorConfig } = useSector();
+
+  // Fetch Jira base URL once on mount so story cards can link directly to Jira issues
+  useEffect(() => {
+    getJiraConfig().then((cfg) => {
+      if (cfg?.baseUrl) setJiraBaseUrl(cfg.baseUrl);
+    }).catch(() => {});
+  }, []);
 
   // Check if at least one story is approved (for pipeline continue gate)
   const hasAtLeastOneApproval = result.user_stories.some(
@@ -124,8 +134,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
   const handlePushToJiraFromStories = useCallback(async ({ rows, createRelatedLinks }: { rows: JiraPushRow[]; createRelatedLinks: boolean }) => {
     const response = await pushStoriesToJira(rows, createRelatedLinks);
     const jiraConfig = await getJiraConfig();
-    const jiraBaseUrl = jiraConfig?.baseUrl ?? "https://your-jira-instance.atlassian.net";
-    void jiraBaseUrl;
+    // jiraBaseUrl is already in component state — nothing to do here
 
     if (onResultChange) {
       const successEvents = response.results
@@ -159,14 +168,19 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
 
       // Update jira_source_issues in-place: replace with pushed key where available
       const updatedSourceIssues = [...(result.jira_source_issues ?? [])];
+      const updatedSourceTypes = [...(result.jira_source_types ?? [])];
       result.user_stories.forEach((s, i) => {
         const newKey = jiraKeyByStoryId.get(s.story_id);
-        if (newKey) updatedSourceIssues[i] = newKey;
+        if (newKey) {
+          updatedSourceIssues[i] = newKey;
+          updatedSourceTypes[i] = "Story"; // manually pushed — always a Story
+        }
       });
 
       onResultChange({
         ...result,
         jira_source_issues: updatedSourceIssues,
+        jira_source_types: updatedSourceTypes,
         traceability: {
           improvements: [...(result.traceability?.improvements ?? []), ...improvementMessages],
           issues: [...(result.traceability?.issues ?? []), ...issueMessages],
@@ -445,6 +459,9 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   onPushToJira={result.jira_source_issues?.length ? () => setShowJiraPushFromStories(true) : undefined}
                   pushToJiraDisabled={!hasAtLeastOneApproval}
                   jiraSourceKeys={result.jira_source_issues}
+                  jiraSourceTypes={result.jira_source_types}
+                  jiraSourceMeta={result.jira_source_meta}
+                  jiraBaseUrl={jiraBaseUrl}
                 />
               </>
             ) : (
@@ -502,6 +519,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
           sourceIssueKeys={result.jira_source_issues ?? []}
           onClose={() => setShowJiraPushFromStories(false)}
           onPush={handlePushToJiraFromStories}
+          defaultProjectKey={jiraTargetProjectKey ?? undefined}
         />
       )}
 

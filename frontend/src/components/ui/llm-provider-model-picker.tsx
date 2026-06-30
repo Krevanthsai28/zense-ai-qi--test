@@ -22,6 +22,9 @@ interface Props {
   onChange: (v: LLMPickerValue) => void;
   /** Tailwind classes to add to the root div */
   className?: string;
+  /** When true, evaluation models are included alongside generation models.
+   *  Use for contexts like KB upload where any capable model may be selected. */
+  includeEvalModels?: boolean;
 }
 
 /**
@@ -32,11 +35,11 @@ interface Props {
  *   1 provider             → read-only "Using: <name>" label, model dropdown, temp slider
  *   2+ providers           → provider dropdown, model dropdown, temp slider
  */
-export function LLMProviderModelPicker({ value, onChange, className = "" }: Props) {
+export function LLMProviderModelPicker({ value, onChange, className = "", includeEvalModels = false }: Props) {
   // Re-read providers when the backend cache refreshes (e.g. after startup hydration).
   const [_tick, setTick] = useState(0);
   useEffect(() => onConnectedLLMsChange(() => setTick((t) => t + 1)), []);
-  const providers = useMemo(() => getConfiguredLLMProviders(), [_tick]);
+  const providers = useMemo(() => getConfiguredLLMProviders({ includeEvalModels }), [_tick, includeEvalModels]);
   const { status: llmStatus, message: llmMessage, recheck } = useLLMStatus(value.providerId, value.model);
 
   // Auto-select the sole option(s) so the user isn't asked to pick from a

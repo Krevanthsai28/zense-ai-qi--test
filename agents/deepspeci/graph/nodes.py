@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import TypedDict, Optional
 import logging
 import time
 from agents.doc_classifier import classify_document, classify_and_detect_domain
@@ -127,7 +127,16 @@ def normalize_story(story) -> dict:
             cleaned = part.strip().strip('"').strip()
             if cleaned:
                 split_acs.append(cleaned)
-    normalized["acceptance_criteria"] = split_acs
+    # Filter out metadata noise that LLMs sometimes emit inside the AC array:
+    # e.g. "Traceability:" (bare section header) or "Generated ZQ-47 by agent."
+    _AC_NOISE = _ac_re.compile(
+        r'^[\w][\w\s]*:\s*$'                   # bare label with nothing after colon
+        r'|^Generated\s+\S+\s+by\s+\w+\.?$',  # "Generated ZQ-47 by agent."
+        _ac_re.IGNORECASE,
+    )
+    normalized["acceptance_criteria"] = [
+        ac for ac in split_acs if not _AC_NOISE.match(ac.strip())
+    ]
 
     return normalized
 
@@ -250,7 +259,14 @@ class DeepSpecState(TypedDict):
     # caused kb_project_ids to silently revert to ['global'] in retrieve_context_node.
     kb_project_ids: list
     kb_enabled: bool
+    # Embedding integration config (from tenant, injected by backend)
+    # Required for Knowledge Base to use correct provider (Azure vs Google)
+    embedding_integration: Optional[dict]
     sector_hint: str
+    # Lite mode: skip quality gates, NLP preprocess, critique+refine, golden
+    # checklist and LLM judge. Used by Payments Rail / callers that only need
+    # user_stories[] to avoid ~45s of unnecessary analysis.
+    skip_quality_gates: bool
 
 
 # ── Core pipeline nodes ──────────────────────────────────────────
@@ -386,6 +402,11 @@ def retrieve_context_node(state: DeepSpecState):
     if isinstance(kb_project_ids, str):
         kb_project_ids = [kb_project_ids]
     
+    # Get embedding integration config if available
+    # (backend passes this so KB uses correct provider for vector search)
+    embedding_integration = state.get("embedding_integration", None)
+    print(f"[retrieve_context] embedding_integration from state: {'✓' if embedding_integration else '✗ MISSING'}", flush=True)
+    
     context_parts = []
     
     # ── Step 1: Query Knowledge Base for standards, templates, and guidelines ──
@@ -399,6 +420,7 @@ def retrieve_context_node(state: DeepSpecState):
                 doc_type=doc_type.lower() if doc_type else "brd",
                 project_ids=kb_project_ids,  # Pass array of project IDs
                 enabled=kb_enabled,
+                integration=embedding_integration,  # Pass embedding config for correct KB provider
             )
             if kb_context:
                 context_parts.append("=== KNOWLEDGE BASE CONTEXT ===\n" + kb_context)
@@ -1416,6 +1438,8 @@ def critique_and_refine_node(state: DeepSpecState):
     conflict_report = state.get("conflict_report", [])
     testability_report = state.get("testability_report", [])
     nlp = state.get("nlp_preprocess", {})
+    # KB context retrieved earlier in the pipeline — used on EVERY refinement attempt
+    rag_context = state.get("rag_context", "") or ""
     
     # Get refinement attempt info for progress display
     ref_config = get_refinement_config()
@@ -1430,6 +1454,10 @@ def critique_and_refine_node(state: DeepSpecState):
     else:
         print(f"-> [FIRST RUN] Using generated stories from original user input")
         print(f"   Input stories: {len(stories)} stories")
+    if rag_context:
+        print(f"   KB context available: {len(rag_context)} chars (attempt {current_attempt})")
+    else:
+        print(f"   KB context: not available (attempt {current_attempt})")
     
     print(f"-> Critiquing, Refining & Validating Stories (attempt {current_attempt}/{max_attempts})...")
     _emit_progress(f"Refining stories (attempt {current_attempt}/{max_attempts}) | Gate Compliance Threshold: {threshold}%", 85)
@@ -1715,14 +1743,15 @@ def critique_and_refine_node(state: DeepSpecState):
     # CHUNKED REFINEMENT: Process stories in chunks to avoid token truncation
     # ══════════════════════════════════════════════════════════════════════════
     
-    def _refine_story_chunk(chunk_stories: list, chunk_num: int = 1, total_chunks: int = 1) -> dict:
+    def _refine_story_chunk(chunk_stories: list, chunk_num: int = 1, total_chunks: int = 1, kb_context: str = "") -> dict:
         """Refine a chunk of stories and return the result dict."""
         chunk_count = len(chunk_stories)
         chunk_json = json.dumps(chunk_stories, indent=1)
         
         chunk_prompt = (
             f"You are an expert Agile Product Owner in the '{domain}' domain.\n\n"
-            f"TASK: Refine the {chunk_count} user stories below"
+            + (f"KNOWLEDGE BASE CONTEXT (use this to align stories with established standards and domain knowledge):\n{kb_context}\n\n" if kb_context else "")
+            + f"TASK: Refine the {chunk_count} user stories below"
             + (f" (chunk {chunk_num}/{total_chunks}).\n\n" if total_chunks > 1 else ".\n\n")
             + (f"{gate_scores_context}\n\n" if gate_scores_context else "")
             + "SCORING GOALS (improve failing gates WITHOUT degrading passing ones):\n"
@@ -1766,7 +1795,11 @@ def critique_and_refine_node(state: DeepSpecState):
             f"    - Remove or rewrite any AC that lacks a measurable Then clause\n\n"
             f"Return ONLY valid JSON. Do NOT include explanations, text, markdown, or comments.\n"
             f"Ensure proper escaping of quotes and special characters.\n"
-            f"Output must be directly parsable by json.loads().\n\n"
+            f"Output must be directly parsable by json.loads().\n"
+            f"CRITICAL JSON FORMATTING:\n"
+            f"  - Write URLs without surrounding double quotes (bare URL, no \"quotes\" around it)\n"
+            f"  - For UI element names inside AC strings, use single quotes: click the 'Submit' button\n"
+            f"  - Never embed a literal double-quote character inside a JSON string value\n\n"
             f"Output format:\n{json_template}\n\n"
             f"Stories to refine ({chunk_count} total):\n{chunk_json}\n"
         )
@@ -1796,7 +1829,7 @@ def critique_and_refine_node(state: DeepSpecState):
         chunk_num = chunk_idx + 1
         print(f"   [CHUNK {chunk_num}/{total_chunks}] Refining {len(chunk)} stories...")
         
-        chunk_result = _refine_story_chunk(chunk, chunk_num, total_chunks)
+        chunk_result = _refine_story_chunk(chunk, chunk_num, total_chunks, kb_context=rag_context)
         
         if chunk_result:
             # Merge chunk results
@@ -1858,6 +1891,60 @@ def critique_and_refine_node(state: DeepSpecState):
             # Empty list — flag error, do NOT silently fall back
             print(f"   [critique] ERROR: Refined stories list is empty — flagging error")
             refined = [{**s, "_refinement_error": "Empty refinement output"} if isinstance(s, dict) else s for s in stories]
+
+        # ── Sanitize: remove JSON artifacts / non-BDD items from AC lists ──
+        # The LLM occasionally leaks improvement_notes.changes strings or raw
+        # JSON fragments (invest_compliance, duplication_report) into the
+        # acceptance_criteria array. Strip them before downstream processing.
+        import re as _re_ac_san
+        _AC_JSON_FIELD = _re_ac_san.compile(
+            r'"(?:improvement_notes|invest_compliance|duplication_report|user_stories|story_id|changes)"\s*:',
+            _re_ac_san.IGNORECASE,
+        )
+        _BDD_KEYWORDS = _re_ac_san.compile(r'\bgiven\b|\bwhen\b|\bthen\b', _re_ac_san.IGNORECASE)
+        # Build original AC count map so we only apply the BDD filter to items
+        # that were added by the LLM (i.e. beyond the original count)
+        _orig_ac_counts = {
+            s.get("story_id", ""): len(s.get("acceptance_criteria", []))
+            for s in stories
+            if isinstance(s, dict)
+        }
+        if isinstance(refined, list):
+            for _rs in refined:
+                if not isinstance(_rs, dict):
+                    continue
+                _acs = _rs.get("acceptance_criteria", [])
+                if not isinstance(_acs, list):
+                    continue
+                _orig_n = _orig_ac_counts.get(_rs.get("story_id", ""), 0)
+                _clean = []
+                for _i, _ac in enumerate(_acs):
+                    if not isinstance(_ac, str):
+                        continue
+                    _s = _ac.strip()
+                    # Definitely corrupted: starts with JSON closing/opening brackets
+                    if _s.startswith(('}', ']', '{')):
+                        print(f"   [sanitize_acs] {_rs.get('story_id','?')}: stripped JSON bracket: {_s[:40]}")
+                        continue
+                    # Contains outer JSON field markers — may have valid BDD before the marker
+                    _json_match = _AC_JSON_FIELD.search(_s)
+                    if _json_match:
+                        _prefix = _s[:_json_match.start()].rstrip(' ,"\']\\')
+                        if len(_prefix) > 30 and _BDD_KEYWORDS.search(_prefix):
+                            # Valid AC with JSON tail — keep just the AC part
+                            print(f"   [sanitize_acs] {_rs.get('story_id','?')}: truncated JSON tail from AC[{_i}]: {_prefix[:60]}")
+                            _clean.append(_prefix)
+                        else:
+                            print(f"   [sanitize_acs] {_rs.get('story_id','?')}: stripped pure JSON artifact [{_i}]: {_s[:70]}")
+                        continue
+                    # Likely leaked from improvement_notes.changes: item beyond the
+                    # original AC count that contains no BDD keywords at all
+                    if _i >= _orig_n and not _BDD_KEYWORDS.search(_s):
+                        print(f"   [sanitize_acs] {_rs.get('story_id','?')}: stripped non-BDD extra item [{_i}]: {_s[:70]}")
+                        continue
+                    _clean.append(_ac)
+                if len(_clean) < len(_acs):
+                    _rs["acceptance_criteria"] = _clean
 
         # Safeguard: ensure AC numbering is sequential and unique (replace, not merge)
         import re as _re

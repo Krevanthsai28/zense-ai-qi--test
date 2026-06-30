@@ -6,7 +6,7 @@
  * Manage data source connectors (Jira, Confluence, GitHub, etc.)
  */
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -30,7 +30,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import {
@@ -47,7 +46,11 @@ import {
   FileText,
   Database,
   Pencil,
+  X,
   Loader2,
+  Sparkles,
+  Settings2,
+  ChevronDown,
 } from 'lucide-react';
 import { getConnectedSources } from '@/modules/integrations/services/integration.service';
 import {
@@ -64,6 +67,9 @@ import {
   uploadFile,
   crawlUrls,
 } from '../api';
+import { LLMProviderModelPicker, getDefaultLLMPickerValue, type LLMPickerValue } from '@/components/ui/llm-provider-model-picker';
+import { LLMStatusDot } from '@/components/ui/llm-status-dot';
+import { Switch } from '@/components/ui/switch';
 import type { Connector, ConnectorType, SyncStatus } from '../types';
 
 // Connector type icons and colors
@@ -218,6 +224,7 @@ function ConnectorCard({
   onChanged: () => void;
 }) {
   const [editOpen, setEditOpen] = useState(false);
+  const [renderedAt] = useState(() => Date.now());
   const config = connectorConfig[connector.connectorType];
   const status = connector.syncStatus ? statusConfig[connector.syncStatus] : null;
   const itemsCount = connector.itemsCount ?? 0;
@@ -236,7 +243,16 @@ function ConnectorCard({
   // Human-friendly relative time for last sync
   const lastSyncRelative = (() => {
     if (!connector.lastSync) return null;
-    return new Date(connector.lastSync).toLocaleString();
+    const then = new Date(connector.lastSync).getTime();
+    const diffMs = renderedAt - then;
+    const mins = Math.floor(diffMs / 60_000);
+    if (mins < 1) return 'Just now';
+    if (mins < 60) return `${mins} min ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} hr ago`;
+    const days = Math.floor(hrs / 24);
+    if (days < 30) return `${days} d ago`;
+    return new Date(connector.lastSync).toLocaleDateString();
   })();
 
   return (
@@ -949,17 +965,43 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
   const [uploading, setUploading] = useState(false);
   const [results, setResults] = useState<{ file: string; success: boolean; message: string }[]>([]);
 
+  // Document Understanding Model — same picker used in CaseGeni / DeepSpeci.
+  // useLlmExtraction is ON by default when at least one provider is configured.
+  const defaultPicker = getDefaultLLMPickerValue();
+  const [useLlmExtraction, setUseLlmExtraction] = useState<boolean>(!!defaultPicker);
+  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(
+    defaultPicker ?? { providerId: '', model: '', temperature: 1 },
+  );
+  const [showLlmSettings, setShowLlmSettings] = useState(false);
+  const settingsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+        setShowLlmSettings(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   async function handleUpload() {
     if (files.length === 0) return;
 
     setUploading(true);
     const newResults: typeof results = [];
 
+    const useLlm = useLlmExtraction && !!llmPicker.providerId && !!llmPicker.model;
+
     for (const file of files) {
       try {
-        const result = await uploadFile(projectId, file);
+        const result = await uploadFile(projectId, file, useLlm ? {
+          documentLlmProvider: llmPicker.providerId,
+          documentLlmModel: llmPicker.model,
+          extractionMode: 'llm-assisted',
+        } : { extractionMode: 'native' });
         let msg = `Indexed ${result.chunksStored} chunk${result.chunksStored !== 1 ? 's' : ''} for search`;
         if (result.chunksSkipped > 0) msg += ` (${result.chunksSkipped} duplicate${result.chunksSkipped !== 1 ? 's' : ''} skipped)`;
+        if (result.documentLlmModel) msg += ` · LLM: ${result.documentLlmModel}`;
         newResults.push({ file: file.name, success: true, message: msg });
       } catch (error) {
         newResults.push({ file: file.name, success: false, message: error instanceof Error ? error.message : String(error) });
@@ -982,71 +1024,236 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <div>
-          <CardTitle>Upload Files</CardTitle>
-          <CardDescription>
-            Upload documents to extract and index into the knowledge base.
-            Supports PDF, DOCX, Excel, Markdown, and text files.
-          </CardDescription>
+    <Card className="overflow-hidden">
+      <CardHeader className="pb-3">
+        <div className="flex items-start gap-3">
+          <div className="p-2 rounded-lg bg-violet-500/10 shrink-0 mt-0.5">
+            <Upload className="h-5 w-5 text-violet-400" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-3">
+              <CardTitle>Upload Files</CardTitle>
+              <div className="flex items-center gap-2 shrink-0">
+                <label className="text-xs text-muted-foreground cursor-pointer select-none" onClick={() => { setUseLlmExtraction((v) => { if (v) setShowLlmSettings(false); return !v; }); }}>
+                  AI Understanding
+                </label>
+                <Switch
+                  checked={useLlmExtraction}
+                  onCheckedChange={(v) => { setUseLlmExtraction(v); if (!v) setShowLlmSettings(false); }}
+                  aria-label="Enable AI document understanding"
+                />
+                {useLlmExtraction && (
+                  <div className="relative" ref={settingsRef}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowLlmSettings((v) => !v)}
+                      className="gap-1.5"
+                    >
+                      <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
+                      <span className="hidden sm:inline text-xs">{llmPicker.model || 'Select model'}</span>
+                      <ChevronDown className="w-3 h-3" />
+                    </Button>
+                    {showLlmSettings && (
+                      <div className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-4">
+                        <div className="flex items-center gap-2 pb-2 border-b border-border">
+                          <Settings2 className="w-4 h-4 text-muted-foreground" />
+                          <span className="text-sm font-medium">AI Settings</span>
+                        </div>
+                        <LLMProviderModelPicker value={llmPicker} onChange={setLlmPicker} includeEvalModels />
+                        <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                          LLM will clean and structure extracted text before chunking.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+            <CardDescription className="mt-1">
+              Chunk and index documents for semantic search in the Knowledge Base.
+            </CardDescription>
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {['PDF', 'DOCX', 'XLSX', 'PPTX', 'MD', 'TXT', 'CSV'].map((fmt) => (
+                <span key={fmt} className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground border border-border">
+                  {fmt}
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+
+      <CardContent className="space-y-5">
+
+        {/* Drop zone */}
         <div
-          className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
+          className={`relative rounded-xl border-2 border-dashed transition-all duration-200 cursor-pointer group ${
+            files.length > 0
+              ? 'border-violet-500/50 bg-violet-500/5'
+              : 'border-border hover:border-violet-500/40 hover:bg-violet-500/5'
+          }`}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            setFiles([...files, ...Array.from(e.dataTransfer.files)]);
+            setFiles((prev) => [...prev, ...Array.from(e.dataTransfer.files)]);
           }}
-          onClick={() => document.getElementById('file-input')?.click()}
+          onClick={() => document.getElementById('kb-file-input')?.click()}
         >
-          <Upload className="h-10 w-10 mx-auto text-muted-foreground mb-4" />
-          <p>Drag & drop files here, or click to browse</p>
+          <div className="flex flex-col items-center justify-center gap-2 py-10 px-4 text-center">
+            <div className={`p-3 rounded-full transition-colors ${
+              files.length > 0 ? 'bg-violet-500/20' : 'bg-muted group-hover:bg-violet-500/10'
+            }`}>
+              <Upload className={`h-6 w-6 transition-colors ${
+                files.length > 0 ? 'text-violet-400' : 'text-muted-foreground group-hover:text-violet-400'
+              }`} />
+            </div>
+            <div>
+              <p className="text-sm font-medium">
+                {files.length > 0
+                  ? `${files.length} file${files.length !== 1 ? 's' : ''} ready`
+                  : 'Drop files here'}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {files.length > 0
+                  ? 'Drop more to add, or click to browse'
+                  : 'or click to browse your computer'}
+              </p>
+            </div>
+          </div>
           <input
-            id="file-input"
+            id="kb-file-input"
             type="file"
             multiple
             className="hidden"
-            onChange={(e) => setFiles([...files, ...Array.from(e.target.files || [])])}
+            onChange={(e) => setFiles((prev) => [...prev, ...Array.from(e.target.files || [])])}
           />
         </div>
 
+        {/* File queue */}
         {files.length > 0 && (
           <div className="space-y-2">
-            <Label>Selected Files ({files.length})</Label>
-            <ul className="space-y-1">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                {files.length} file{files.length !== 1 ? 's' : ''} queued
+              </p>
+              <button
+                onClick={() => setFiles([])}
+                className="text-xs text-muted-foreground hover:text-destructive transition-colors"
+              >
+                Clear all
+              </button>
+            </div>
+
+            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
               {files.map((file, i) => (
-                <li key={i} className="text-sm text-muted-foreground">
-                  {file.name} ({(file.size / 1024).toFixed(1)} KB)
-                </li>
+                <div
+                  key={i}
+                  className="flex items-center gap-3 p-2.5 rounded-lg bg-muted/50 border border-border/50 group/item"
+                >
+                  <div className="p-1.5 rounded-md bg-background shrink-0">
+                    <FileTypeIcon file={file} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm truncate font-medium">{file.name}</p>
+                    <p className="text-xs text-muted-foreground">{formatFileSize(file.size)}</p>
+                  </div>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setFiles((prev) => prev.filter((_, j) => j !== i)); }}
+                    className="opacity-0 group-hover/item:opacity-100 transition-opacity p-1 rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               ))}
-            </ul>
-            <Button onClick={handleUpload} disabled={uploading} className="bg-violet-600 hover:bg-violet-500 text-white transition-all">
-              {uploading ? 'Uploading...' : 'Upload All'}
+            </div>
+
+            <Button
+              onClick={handleUpload}
+              disabled={uploading}
+              className="w-full bg-violet-600 hover:bg-violet-500 text-white gap-2 transition-all"
+            >
+              {uploading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Processing {files.length > 1 ? `${files.length} files` : 'file'}…
+                </>
+              ) : (
+                <>
+                  <Upload className="h-4 w-4" />
+                  Upload {files.length} file{files.length !== 1 ? 's' : ''}
+                </>
+              )}
             </Button>
           </div>
         )}
 
+        {/* Results */}
         {results.length > 0 && (
           <div className="space-y-2">
-            <Label>Results</Label>
-            {results.map((result, i) => (
-              <div
-                key={i}
-                className={`p-2 rounded text-sm ${
-                  result.success ? 'bg-green-500/20' : 'bg-red-500/20'
-                }`}
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Results</p>
+              <button
+                onClick={() => setResults([])}
+                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
               >
-                {result.file}: {result.message}
-              </div>
-            ))}
+                Dismiss
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {results.map((result, i) => (
+                <div
+                  key={i}
+                  className={`flex items-start gap-3 p-3 rounded-lg text-sm border ${
+                    result.success
+                      ? 'bg-green-500/10 border-green-500/20'
+                      : 'bg-red-500/10 border-red-500/20'
+                  }`}
+                >
+                  <div className="shrink-0 mt-0.5">
+                    {result.success
+                      ? <CheckCircle className="h-4 w-4 text-green-400" />
+                      : <XCircle className="h-4 w-4 text-red-400" />}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className={`font-medium truncate ${
+                      result.success ? 'text-green-300' : 'text-red-300'
+                    }`}>{result.file}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{result.message}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
+
       </CardContent>
     </Card>
   );
+}
+
+// ── File upload helpers ───────────────────────────────────────────────────────
+
+function FileTypeIcon({ file }: { file: File }) {
+  const ext = file.name.split('.').pop()?.toLowerCase();
+  switch (ext) {
+    case 'pdf':   return <FileText className="h-4 w-4 text-red-400" />;
+    case 'docx':
+    case 'doc':   return <FileText className="h-4 w-4 text-blue-400" />;
+    case 'xlsx':
+    case 'xls':
+    case 'csv':   return <FileText className="h-4 w-4 text-green-400" />;
+    case 'pptx':
+    case 'ppt':   return <FileText className="h-4 w-4 text-orange-400" />;
+    case 'md':    return <FileText className="h-4 w-4 text-violet-400" />;
+    default:      return <FileText className="h-4 w-4 text-muted-foreground" />;
+  }
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function URLCrawlPanel({ projectId }: { projectId: string }) {
@@ -1054,7 +1261,13 @@ function URLCrawlPanel({ projectId }: { projectId: string }) {
   const [maxDepth, setMaxDepth] = useState(1);
   const [maxPages, setMaxPages] = useState(10);
   const [crawling, setCrawling] = useState(false);
-  const [result, setResult] = useState<{ success: boolean; itemsCrawled: number } | null>(null);
+  const [result, setResult] = useState<{
+    success: boolean;
+    itemsCrawled: number;
+    itemsStored: number;
+    itemsSkipped: number;
+    totalChunks: number;
+  } | null>(null);
 
   async function handleCrawl() {
     const urlList = urls.split('\n').map(u => u.trim()).filter(Boolean);
@@ -1064,8 +1277,22 @@ function URLCrawlPanel({ projectId }: { projectId: string }) {
     try {
       const res = await crawlUrls(projectId, urlList, { maxDepth, maxPages });
       setResult(res);
+      if (res.itemsStored === 0 && res.itemsCrawled > 0) {
+        toast.info('Crawl completed', {
+          description: 'Pages were crawled, but no new content was inserted because matching chunks already existed.',
+        });
+      } else {
+        let description = `Stored ${res.itemsStored} chunk${res.itemsStored !== 1 ? 's' : ''} in the knowledge base.`;
+        if (res.itemsSkipped > 0) {
+          description += ` ${res.itemsSkipped} duplicate chunk${res.itemsSkipped !== 1 ? 's' : ''} skipped.`;
+        }
+        toast.success('Crawl completed', { description });
+      }
     } catch (error) {
       console.error('Crawl failed:', error);
+      toast.error('Crawl failed', {
+        description: error instanceof Error ? error.message : 'Unable to crawl the provided URLs.',
+      });
     } finally {
       setCrawling(false);
     }
@@ -1120,7 +1347,8 @@ function URLCrawlPanel({ projectId }: { projectId: string }) {
         {result && (
           <div className="p-3 rounded bg-green-500/20 text-green-400">
             <CheckCircle className="h-4 w-4 inline mr-2" />
-            Crawled {result.itemsCrawled} pages
+            Crawled {result.itemsCrawled} page{result.itemsCrawled !== 1 ? 's' : ''}, stored {result.itemsStored} chunk{result.itemsStored !== 1 ? 's' : ''}
+            {result.itemsSkipped > 0 ? `, skipped ${result.itemsSkipped} duplicate chunk${result.itemsSkipped !== 1 ? 's' : ''}` : ''}
           </div>
         )}
       </CardContent>
