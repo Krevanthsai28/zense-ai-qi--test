@@ -61,6 +61,16 @@ schemes:
     message_format: Fedwire / ISO 20022 (post-migration)
     operator: Federal Reserve
     max_amount_usd: 9999999999.99
+  DirectDebit:
+    name: Direct Debit (ACH Debit)
+    settlement: T+1 / T+2
+    operating_hours: Business days
+    message_format: NACHA
+    operator: Federal Reserve / The Clearing House (EPN)
+    mandate_required: true
+    max_amount_usd: 1000000
+    reg_e_dispute_days: 60
+    description: ACH-based recurring debit transactions with authorization
 
 compliance_packs:
   - id: OFAC

@@ -5,13 +5,14 @@
  * Demo Pack project in one step.
  */
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
   ChevronRight,
+  ChevronDown,
   Clock,
   Database,
   FolderPlus,
@@ -51,7 +52,10 @@ import { crawlUrls } from "@/app/(dashboard)/knowledge/api";
 import { listJiraProjects, pushStoriesToJira } from "@/modules/agent/deepspeci/services/deepspeci.service";
 import type { JiraProjectDTO } from "@/modules/agent/deepspeci/types";
 import { resolveAgentRoute } from "../utils/agent-routes";
+import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import type { SectorId } from "@/modules/sector/types";
+import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 
 const COMPLEXITY_BADGE: Record<TemplateComplexity, string> = {
   basic:        "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
@@ -69,8 +73,53 @@ function buildSeedText(
   appDescription: string,
   template: PipelineTemplate,
 ): string {
+  const url = appUrl.trim();
+
+  const agentIds = template.agents.map((a) => a.agentId);
+  const isUIAutomation   = agentIds.includes("auto-playpilot");
+  const isAccessibility  = agentIds.includes("accessibility-intelligence");
+  const isPlaywrightMode = url && (isUIAutomation || isAccessibility);
+
+  if (isPlaywrightMode) {
+    const scope = appDescription.trim() || template.useCase;
+    const focusLabel = isAccessibility && !isUIAutomation
+      ? "accessibility and WCAG compliance"
+      : isAccessibility
+      ? "UI automation and accessibility"
+      : "UI automation";
+    const lines = [
+      `You are a senior QA automation engineer writing user stories for ${focusLabel} testing of: ${url}`,
+      `Application: ${projectName}`,
+      `Scope: ${scope}`,
+      ``,
+      `Generate 5 user stories that a QA engineer can directly implement as Playwright or Selenium test scripts.`,
+      ``,
+      `Every user story MUST:`,
+      `- Describe a concrete UI interaction or end-to-end journey on the live application`,
+      `- Reference real, visible UI elements: specific page sections, navigation links, buttons, form fields, modals, and CTAs`,
+      `- State the exact page URL or navigation path where the interaction happens`,
+      `- Use strict BDD Given/When/Then acceptance criteria where:`,
+      `    Given  → identifies the specific page URL and the user's starting state`,
+      `    When   → describes a precise UI action (click, fill, select, submit, hover)`,
+      `    Then   → asserts a verifiable UI outcome (element visible, URL changes, text appears, redirect happens)`,
+      `- Each story should cover a different user journey type: navigation flows, form submission,`,
+      `  search or filtering, authentication, and a key CTA or conversion step`,
+      ...(isAccessibility ? [
+        `- Include accessibility-specific criteria: keyboard navigation, ARIA labels, colour contrast, focus management`,
+      ] : []),
+      ``,
+      `Do NOT generate abstract business-capability or feature-description stories.`,
+      `Write stories as if you are about to record them in Playwright — every step must map to a real browser action.`,
+    ];
+    if (template.sampleRequirements) {
+      lines.push(``, `---`, ``, `Sample Requirements:`, template.sampleRequirements);
+    }
+    return lines.join("\n");
+  }
+
+  // Standard prompt for non-automation templates (security, performance, data, etc.)
   const lines: string[] = [`Application: ${projectName}`];
-  if (appUrl.trim()) lines.push(`Application URL: ${appUrl.trim()}`);
+  if (url) lines.push(`Application URL: ${url}`);
   if (appDescription.trim()) lines.push(`Description: ${appDescription.trim()}`);
   lines.push(`Domain / Use Case: ${template.useCase}`);
   lines.push(`Requirements: Generate exactly 5 detailed user stories.`);
@@ -280,9 +329,26 @@ export function DemoBuilderStudio() {
   const [jiraLoading, setJiraLoading]          = useState(true);
   const [jiraConfigured, setJiraConfigured]    = useState<boolean | null>(null); // null=loading
 
+  // Story type selection for sample generation
+  const [selectedStoryTypes, setSelectedStoryTypes] = useState<string[]>([
+    "ui", "api", "security", "accessibility", "performance", "visual-testing"
+  ]);
+
+  const [llmConfig, setLLMConfig]              = useState<LLMPickerValue>({ providerId: "", model: "", temperature: 0.7 });
+  const [showLLMSettings, setShowLLMSettings]  = useState(false);
+  const llmSettingsRef = useRef<HTMLDivElement>(null);
+
   const [isCreating, setIsCreating]     = useState(false);
   const [creatingStepIndex, setCreatingStepIndex] = useState(-1);
   const [displayedPercent, setDisplayedPercent] = useState(0);
+
+  // Initialize LLM config from defaults on mount
+  useEffect(() => {
+    const defaults = getDefaultLLMPickerValue();
+    if (defaults) {
+      setLLMConfig(defaults);
+    }
+  }, []);
 
   // Smooth percent animation toward target
   // Epic created during the Jira seed step and reused by DeepSpeci auto-save.
@@ -315,6 +381,17 @@ export function DemoBuilderStudio() {
       })
       .catch(() => setJiraConfigured(false))
       .finally(() => setJiraLoading(false));
+  }, []);
+
+  // Close LLM settings popover when clicking outside
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (llmSettingsRef.current && !llmSettingsRef.current.contains(e.target as Node)) {
+        setShowLLMSettings(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   const handleCreate = async () => {
@@ -353,6 +430,10 @@ export function DemoBuilderStudio() {
       const deepspeciExtra: Record<string, unknown> = {
         demoPackSeedText: buildSeedText(projectName.trim(), appUrl, appDescription, selectedTemplate),
         ...(appUrl.trim() ? { demoPackSourceUrl: appUrl.trim() } : {}),
+        // LLM configuration for all agents
+        llm_model: llmConfig?.model,
+        llm_temperature: llmConfig?.temperature,
+        providerId: llmConfig?.providerId,
       };
       if (kbAgentId) { deepspeciExtra.kb_project_ids = [kbAgentId]; deepspeciExtra.kb_enabled = true; }
       if (selectedJiraKey) {
@@ -368,11 +449,19 @@ export function DemoBuilderStudio() {
       // ── Step: Seed Jira — create the Epic + 5 draft stories, capture epicKey for DeepSpeci to reuse ──
       setCreatingStepIndex(3);
       let existingJiraEpicKey: string | undefined;
+      const _tplAgentIds = selectedTemplate.agents.map((a) => a.agentId);
+      const _isUIAuto   = _tplAgentIds.includes("auto-playpilot");
+      const _isA11y     = _tplAgentIds.includes("accessibility-intelligence");
+      const _testFocus: "ui-automation" | "accessibility" | "standard" =
+        _isA11y && !_isUIAuto ? "accessibility" : _isUIAuto ? "ui-automation" : "standard";
       const sampleRows = await generateKBSampleStories({
         kbProjectId: kbAgentId ?? kbExternalId ?? kbSlug,
         projectName: projectName.trim(),
         sectorLabel: sectorConfig?.label ?? sector,
         jiraProjectKey: selectedJiraKey,
+        storyTypes: selectedStoryTypes.length > 0 ? selectedStoryTypes : undefined,
+        appUrl: appUrl.trim() || undefined,
+        testFocus: _testFocus,
       });
       const epicName = `${projectName.trim()} — Feature Backlog`;
       try {
@@ -540,10 +629,44 @@ export function DemoBuilderStudio() {
   return (
     <>
       <div className="max-w-3xl mx-auto space-y-8 pb-12">
-        <div>
+        {/* Header with Back button and AI Settings */}
+        <div className="flex items-center justify-between">
           <Button variant="ghost" size="sm" onClick={() => router.push("/projects")} className="gap-1.5 text-muted-foreground hover:text-foreground">
             <ArrowLeft className="w-4 h-4" /> Back
           </Button>
+          
+          {/* AI Configuration Button (Top Right) */}
+          <div className="relative" ref={llmSettingsRef}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowLLMSettings(!showLLMSettings)}
+              className="gap-1.5"
+            >
+              <LLMStatusDot providerId={llmConfig?.providerId} model={llmConfig?.model} />
+              <span className="hidden sm:inline text-xs">{llmConfig?.model || "Select LLM"}</span>
+              <ChevronDown className="w-3 h-3" />
+            </Button>
+
+            {/* LLM Settings Popover */}
+            {showLLMSettings && (
+              <div className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-4">
+                <div className="flex items-center gap-2 pb-2 border-b border-border">
+                  <Settings2 className="w-4 h-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">AI Settings</span>
+                </div>
+
+                <LLMProviderModelPicker
+                  value={llmConfig || { providerId: "", model: "", temperature: 0.7 }}
+                  onChange={setLLMConfig}
+                />
+
+                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                  Configures the LLM used for all agents in this demo (DeepSpeci, CaseGeni, etc.)
+                </p>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -743,6 +866,73 @@ export function DemoBuilderStudio() {
 
               </>
             )}
+          </div>
+        </section>
+
+        {/* 5. Sample Story Types */}
+        <section className="space-y-4">
+          <SectionHeader index={5} title="Sample Story Types" badge="Optional" subtle />
+          <div className="pl-8">
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">Select which types of user stories to generate as samples for your demo:</p>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                {[
+                  { id: "ui", label: "UI / Functional", description: "Core user interface workflows" },
+                  { id: "api", label: "API / Integration", description: "Backend and API scenarios" },
+                  { id: "security", label: "Security", description: "Security and auth testing" },
+                  { id: "accessibility", label: "Accessibility", description: "WCAG and a11y compliance" },
+                  { id: "performance", label: "Performance", description: "Load, stress, and speed tests" },
+                  { id: "visual-testing", label: "Visual Testing", description: "UI regression and screenshots" },
+                ].map((type) => {
+                  const isSelected = selectedStoryTypes.includes(type.id);
+                  return (
+                    <button
+                      key={type.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedStoryTypes((prev) =>
+                          prev.includes(type.id)
+                            ? prev.filter((t) => t !== type.id)
+                            : [...prev, type.id]
+                        );
+                      }}
+                      className={cn(
+                        "text-left rounded-lg border p-3 transition-all hover:shadow-sm",
+                        isSelected
+                          ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                          : "border-border bg-card hover:border-primary/40"
+                      )}
+                    >
+                      <div className="flex items-start gap-2">
+                        <div className={cn(
+                          "w-4 h-4 mt-0.5 rounded border flex items-center justify-center shrink-0 transition-colors",
+                          isSelected
+                            ? "bg-primary border-primary"
+                            : "border-border bg-background"
+                        )}>
+                          {isSelected && <CheckCircle2 className="w-3 h-3 text-primary-foreground" />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className={cn(
+                            "text-sm font-medium transition-colors",
+                            isSelected ? "text-primary" : "text-foreground"
+                          )}>
+                            {type.label}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">{type.description}</p>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <Sparkles className="w-3 h-3" />
+                {selectedStoryTypes.length > 0
+                  ? `${selectedStoryTypes.length} type${selectedStoryTypes.length !== 1 ? "s" : ""} selected — stories will cover these areas`
+                  : "No types selected — generic stories will be generated"}
+              </p>
+            </div>
           </div>
         </section>
 

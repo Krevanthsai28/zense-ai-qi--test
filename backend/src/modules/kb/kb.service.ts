@@ -2,6 +2,7 @@ import { llmIntegrationService } from "../llm-integration/llm-integration.servic
 import { sourceIntegrationRepository } from "../source-integration/source-integration.repository.js";
 import { llmIntegrationRepository } from "../llm-integration/llm-integration.repository.js";
 import { llmService } from "../llm/llm.service.js";
+import { buildEmbeddingIntegration } from "../../integrations/ai/llm-injection.js";
 import { decryptSecret } from "../../shared/utils/crypto.util.js";
 import { resolveBaseUrl } from "../../integrations/ai/upstream-http.client.js";
 import { assertAllowedUpstreamUrl } from "../../integrations/ai/ssrf-guard.js";
@@ -23,46 +24,8 @@ const INTEGRATION_BODY_PATHS = new Set([
   "/api/retrieve",
   "/api/smart-retrieve",
   "/api/ingest",
+  "/api/connectors/crawl",
 ]);
-
-interface EmbeddingIntegration {
-  embedding_provider: string;
-  google_api_key?: string;
-  google_model?: string;
-  azure_api_key?: string;
-  azure_endpoint?: string;
-  azure_model?: string;
-}
-
-/**
- * Build the KB embedding-integration block from the tenant's LLM config.
- * Mirrors what the frontend used to do via `buildEmbeddingIntegration()`,
- * except the raw API key never leaves the server.
- */
-async function buildEmbeddingIntegration(
-  tenantId: string,
-): Promise<EmbeddingIntegration | null> {
-  const llm = await llmIntegrationService.getDefaultConfigWithKey(tenantId);
-  if (!llm) return null;
-
-  if (llm.providerCode === "google") {
-    return {
-      embedding_provider: "google",
-      google_api_key: llm.apiKey,
-      google_model: llm.embeddingModel ?? "models/gemini-embedding-001",
-    };
-  }
-  if (llm.providerCode === "azure-foundry") {
-    if (!llm.embeddingModel) return null; // Azure needs an explicit deployment
-    return {
-      embedding_provider: "azure",
-      azure_api_key: llm.apiKey,
-      azure_endpoint: llm.embeddingEndpoint ?? llm.endpoint ?? "",
-      azure_model: llm.embeddingModel,
-    };
-  }
-  return null;
-}
 
 /**
  * Resolve document-understanding LLM credentials for the specified provider.
@@ -281,8 +244,13 @@ export const kbService = {
     const base = pathBase(upstreamPath);
 
     let outgoing = body;
+    // Check if path matches any integration path (exact match OR prefix match for parameterized endpoints)
+    const needsIntegration = Array.from(INTEGRATION_BODY_PATHS).some(
+      (p) => base === p || base.startsWith(p + "/")
+    );
+
     if (
-      INTEGRATION_BODY_PATHS.has(base) &&
+      needsIntegration &&
       method !== "GET" &&
       method !== "DELETE" &&
       typeof body === "object" &&
@@ -419,6 +387,9 @@ export const kbService = {
       projectName: string;
       sectorLabel: string;
       jiraProjectKey: string;
+      storyTypes?: string[];
+      appUrl?: string;
+      testFocus?: "ui-automation" | "accessibility" | "standard";
     },
   ): Promise<Array<{
     storyId: string;
@@ -428,6 +399,9 @@ export const kbService = {
     projectKey: string;
     mode: "create" | "update";
   }>> {
+    // 0. Build embedding integration (Azure) so retrieve uses correct provider
+    const integration = await buildEmbeddingIntegration(tenantId);
+
     // 1. Retrieve relevant content snippets from the crawled KB
     let kbContext = "";
     try {
@@ -439,6 +413,7 @@ export const kbService = {
         limit: 6,
         filters: {},
         include_global: false,
+        integration,
       });
       const items = data.items ?? [];
       if (items.length > 0) {
@@ -455,11 +430,73 @@ export const kbService = {
       ? `\nThe following content was crawled from the application:\n\n${kbContext}\n`
       : `\nNo crawled content is available — use the project name and sector to infer likely features.\n`;
 
-    const prompt = `You are a Business Analyst writing rough FIRST-DRAFT user stories for a demo.
+    // Build story type guidance based on user selection
+    const storyTypeLabels: Record<string, string> = {
+      "ui": "UI/Functional (core user interface workflows)",
+      "api": "API/Integration (backend and API scenarios)",
+      "security": "Security (authentication, authorization, data protection)",
+      "accessibility": "Accessibility (WCAG compliance, screen readers, keyboard navigation)",
+      "performance": "Performance (load time, scalability, stress testing)",
+      "visual-testing": "Visual Testing (UI regression, screenshot comparisons)",
+    };
+
+    let storyTypesGuidance = "";
+    if (input.storyTypes && input.storyTypes.length > 0) {
+      const typeDescriptions = input.storyTypes
+        .map((t) => storyTypeLabels[t] ?? t)
+        .join(", ");
+      storyTypesGuidance = `\nFocus Areas: Generate stories covering these types: ${typeDescriptions}.\nEach story should cover ONE of these types — ensure diversity across the 3 stories.\n`;
+    }
+
+    const isUIMode = input.testFocus === "ui-automation" || input.testFocus === "accessibility";
+    const urlLine = input.appUrl ? `Application URL: ${input.appUrl}\n` : "";
+    const accessibilityExtra = input.testFocus === "accessibility"
+      ? "- At least one story must cover keyboard navigation, ARIA labels, or colour-contrast compliance.\n"
+      : "";
+
+    const prompt = isUIMode
+      ? `You are a senior QA automation engineer writing FIRST-DRAFT user stories for automated UI testing.
+
+Project: "${input.projectName}"
+${urlLine}Sector: ${input.sectorLabel}
+${contextBlock}${storyTypesGuidance}
+Generate exactly 3 user stories that a QA engineer can implement as Playwright or Selenium test scripts.
+These stories are INTENTIONALLY incomplete drafts — they will be refined live using an AI tool during the demo.
+
+Each story MUST:
+- Describe a specific UI interaction visible in the crawled content (navigation, form submission, search, authentication, CTA)
+- Reference real UI elements: specific buttons, navigation links, form fields, page sections, or modals
+- Include the page URL or navigation path where the interaction occurs
+- Use strict BDD Given/When/Then acceptance criteria:
+    Given  → specific page URL and user's starting state
+    When   → a precise browser action (click a named button, fill a named field, navigate to a path)
+    Then   → a verifiable UI outcome (element becomes visible, URL changes, specific text appears)
+${accessibilityExtra}
+Return ONLY valid JSON in this exact shape (no markdown, no commentary):
+{
+  "stories": [
+    {
+      "title": "<Short action-oriented title, e.g. 'Header Navigation to Business Services'>",
+      "description": "<one-sentence description of the UI journey>",
+      "acceptanceCriteria": [
+        "AC1: Given [page URL and user state], When [precise UI action], Then [verifiable outcome]",
+        "AC2: Given [page URL and user state], When [precise UI action], Then [verifiable outcome]",
+        "AC3: Given [page URL and user state], When [precise UI action], Then [verifiable outcome]"
+      ]
+    }
+  ]
+}
+
+Rules:
+- Titles must be short action-oriented feature titles (3-7 words)
+- ACs must follow the Given/When/Then format — no vague language
+- Stories must be specific to the crawled UI content, not abstract business capabilities
+- Cover different journey types: navigation, form submission, search/filter, and authentication`
+      : `You are a Business Analyst writing rough FIRST-DRAFT user stories for a demo.
 
 Project: "${input.projectName}"
 Sector: ${input.sectorLabel}
-${contextBlock}
+${contextBlock}${storyTypesGuidance}
 Generate exactly 3 user stories based on the application content above.
 These stories are INTENTIONALLY incomplete drafts — they will be refined live using an AI tool during the demo.
 

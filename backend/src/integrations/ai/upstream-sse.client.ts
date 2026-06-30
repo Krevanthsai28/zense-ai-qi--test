@@ -113,6 +113,10 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
 
   try {
     const fetchStarted = Date.now();
+    const bodyString = JSON.stringify(args.body);
+    if (typeof args.body === "object" && args.body !== null && "embedding_integration" in args.body) {
+      logger.info(`[${label}] Request includes embedding_integration in body`);
+    }
     const response = await fetch(url, {
       method: "POST",
       headers: {
@@ -120,7 +124,7 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
         accept: "text/event-stream",
         ...args.headers,
       },
-      body: JSON.stringify(args.body),
+      body: bodyString,
       signal: controller.signal,
       dispatcher: sseDispatcher,
     });

@@ -51,6 +51,15 @@ schemes:
     operator: BankservAfrica
     max_amount_zar: 50000
     sla_seconds: 10
+  DirectDebit:
+    name: Direct Debit (DebiCheck)
+    settlement: T+0 (same-day batches) / T+1
+    operating_hours: Business days
+    message_format: pain.008
+    operator: BankservAfrica
+    mandate_required: true
+    max_amount_zar: 5000000
+    description: DebiCheck authenticated debit order system
 
 compliance_packs:
   - id: SARB

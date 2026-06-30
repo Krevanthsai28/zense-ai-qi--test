@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   cancelGeneration,
   streamGenerate,
@@ -20,7 +20,7 @@ export interface UseCaseGeniReturn {
   result: CaseGeniResult | null;
   error: string | null;
   config: GenerateConfig;
-  setConfig: (config: GenerateConfig) => void;
+  setConfig: Dispatch<SetStateAction<GenerateConfig>>;
   generate: (text: string, sourceIssueKeys?: string[]) => void;
   cancel: () => void;
   reset: () => void;

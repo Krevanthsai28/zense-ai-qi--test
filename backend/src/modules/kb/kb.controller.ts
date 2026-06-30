@@ -8,6 +8,9 @@ interface GenerateSampleStoriesBody {
   projectName: string;
   sectorLabel: string;
   jiraProjectKey: string;
+  storyTypes?: string[];
+  appUrl?: string;
+  testFocus?: "ui-automation" | "accessibility" | "standard";
 }
 
 export const kbController = {
@@ -52,6 +55,9 @@ export const kbController = {
         projectName: body.projectName,
         sectorLabel: body.sectorLabel ?? body.projectName,
         jiraProjectKey: body.jiraProjectKey,
+        ...(body.storyTypes !== undefined && { storyTypes: body.storyTypes }),
+        ...(body.appUrl !== undefined && { appUrl: body.appUrl }),
+        ...(body.testFocus !== undefined && { testFocus: body.testFocus }),
       });
       res.json({ success: true, data: { stories } });
     } catch (err) {
@@ -73,7 +79,7 @@ export const kbController = {
       const result = await kbService.enrichWithWebContext(req.user!.tenantId, {
         kbProjectId,
         projectName,
-        appDescription,
+        ...(appDescription ? { appDescription } : {}),
         sectorLabel: sectorLabel ?? "General",
       });
       res.json({ success: true, data: result });

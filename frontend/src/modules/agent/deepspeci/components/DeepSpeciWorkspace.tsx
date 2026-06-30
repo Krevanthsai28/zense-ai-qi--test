@@ -146,6 +146,15 @@ export function DeepSpeciWorkspace() {
       hasSavedResult.current = true;
       // Save the FULL result to pipeline data (not validated yet - user needs to validate)
       const _elapsedMs = runStartTime.current > 0 ? Date.now() - runStartTime.current : undefined;
+      
+      // Capture KB config NOW to avoid stale references
+      const kbConfig = {
+        kb_project_ids: config.kb_project_ids ? [...config.kb_project_ids] : [],
+        kb_enabled: config.kb_enabled ?? false,
+        kb_connector_ids: config.kb_connector_ids ? [...config.kb_connector_ids] : [],
+      };
+      console.log('[DeepSpeci saveOutput] Saving with KB config:', kbConfig);
+      
       const runId = saveOutput("deepspeci", {
         _elapsedMs,
         user_stories: result.user_stories,
@@ -170,6 +179,8 @@ export function DeepSpeciWorkspace() {
         traceability: result.traceability,
         golden_checklist_result: result.golden_checklist_result,
         rag_context: result.rag_context,
+        // KB configuration — so downstream agents (CaseGeni, etc) can inherit the selected KBs
+        ...kbConfig,
       }, false);
       if (runId) {
         setSelectedRunId(runId);
@@ -598,7 +609,6 @@ export function DeepSpeciWorkspace() {
           onAnalyze={handleAnalyze}
           config={config}
           onConfigChange={setConfig}
-          initialText={demoPackSeedText ?? undefined}
         />
       )}
 

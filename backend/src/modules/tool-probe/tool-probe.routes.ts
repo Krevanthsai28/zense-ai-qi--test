@@ -57,7 +57,7 @@ router.post(
     const toolId = req.params["toolId"] as SecurityToolId;
 
     if (!ALLOWED_TOOL_IDS.has(toolId)) {
-      res.status(400).json({ success: false, error: "Unknown tool ID" });
+      res.status(400).json({ success: false, message: "Unknown tool ID" });
       return;
     }
 

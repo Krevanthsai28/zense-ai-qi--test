@@ -213,12 +213,14 @@ export function SharedSaveToKBPanel({
     setLoadingProjects(true);
     try {
       let kbs = await fetchProjects();
-      // Filter by sector domains — use explicit filterDomains, or fall back to active sector's kbDomains
-      const effectiveFilterDomains = filterDomains ?? sectorConfig?.kbDomains;
-      if (effectiveFilterDomains && effectiveFilterDomains.length > 0) {
+      // Filter by domains ONLY if explicitly provided (filterDomains prop).
+      // Do NOT auto-filter by sectorConfig.kbDomains — sector filtering is too restrictive
+      // and excludes valid KBs with custom domains (e.g., "theaa", "global", etc).
+      // Sector filtering should only apply to KB creation, not KB selection.
+      if (filterDomains && filterDomains.length > 0) {
         kbs = kbs.filter(kb => {
           const d = (kb.domain || 'other').toLowerCase();
-          return effectiveFilterDomains.some(fd => fd.toLowerCase() === d);
+          return filterDomains.some(fd => fd.toLowerCase() === d);
         });
       }
       setProjects(kbs);
@@ -240,7 +242,7 @@ export function SharedSaveToKBPanel({
     } finally {
       setLoadingProjects(false);
     }
-  }, [fetchProjects, selectedTargetId, filterDomains, sectorConfig?.kbDomains]);
+  }, [fetchProjects, selectedTargetId, filterDomains]);
 
   useEffect(() => {
     loadProjects();
