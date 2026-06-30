@@ -14,10 +14,8 @@ import {
   Globe,
   Building2,
   Loader2,
-  Search,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { apiClient } from '@/lib/apiClient';
 
 // Domain labels - restricted to 4 sectors only
 const DOMAIN_LABELS: Record<string, string> = {
@@ -35,15 +33,6 @@ export interface KnowledgeBase {
   description?: string;
   domain?: string;
   document_count?: number;
-}
-
-interface KBConnector {
-  id: string;
-  connector_type: string;
-  name: string;
-  enabled: boolean;
-  sync_status?: string;
-  items_count?: number;
 }
 
 export interface SelectedConnectorInfo {
@@ -86,38 +75,19 @@ export function KnowledgeBaseMultiSelect({
   filterDomains,
 }: KnowledgeBaseMultiSelectProps) {
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
-  const [connectorsByKB, setConnectorsByKB] = useState<Record<string, KBConnector[]>>({});
   const [loading, setLoading] = useState(true);
+
+  void onConnectorsChange;
+
+  const kbSelectedIds = selectedIds.filter((id) => !id.startsWith('connector::'));
 
   const kbKey = (kb: KnowledgeBase): string => kb.external_id || kb.id;
 
-  const connectorTypeLabels: Record<string, string> = {
-    jira: 'Jira',
-    confluence: 'Confluence',
-    github: 'GitHub',
-    azure_search: 'Azure AI Search',
-    file_upload: 'File Upload',
-    url_crawl: 'URL Crawl',
-    agent_output: 'Agent Output',
-  };
-
-  const fetchConnectorsForKB = async (projectId: string): Promise<KBConnector[]> => {
-    try {
-      const data = await apiClient.request<unknown>(
-        `/kb/proxy/connectors/${encodeURIComponent(projectId)}`,
-      );
-      return Array.isArray(data) ? (data as KBConnector[]) : [];
-    } catch {
-      return [];
-    }
-  };
-
   // Fetch knowledge bases
   useEffect(() => {
-    setLoading(true);
-    console.log('[KB Fetch] Starting fetch... selectedIds=', selectedIds);
+    console.log('[KB Fetch] Starting fetch...');
     fetchProjects()
-      .then(async (kbs) => {
+      .then((kbs) => {
         console.log('[KB Fetch] Projects loaded:', kbs?.length || 0, 'KBs:', kbs?.map(kb => ({ id: kb.id, name: kb.name })));
         // Filter by sector domains if specified
         if (filterDomains && filterDomains.length > 0) {
@@ -127,15 +97,6 @@ export function KnowledgeBaseMultiSelect({
           });
           console.log('[KB Fetch] After domain filter:', kbs?.length || 0);
         }
-
-        const connectorEntries = await Promise.all(
-          kbs.map(async (kb) => {
-            const key = kbKey(kb);
-            const connectors = await fetchConnectorsForKB(key);
-            return [key, connectors] as const;
-          })
-        );
-        setConnectorsByKB(Object.fromEntries(connectorEntries));
 
         // Add "Global" as a pseudo-KB if not already in the list
         if (showGlobal) {
@@ -170,27 +131,13 @@ export function KnowledgeBaseMultiSelect({
       .finally(() => setLoading(false));
   }, [fetchProjects, showGlobal, filterDomains]);
 
-  const notifyConnectorsChange = (nextIds: string[]) => {
-    if (!onConnectorsChange) return;
-    const allConnectors = Object.values(connectorsByKB).flat();
-    const selected = nextIds
-      .filter(id => id.startsWith('connector::'))
-      .map(id => {
-        const uuid = id.replace('connector::', '');
-        const conn = allConnectors.find(c => c.id === uuid);
-        return conn ? { id: uuid, name: conn.name, connector_type: conn.connector_type } : null;
-      })
-      .filter((c): c is SelectedConnectorInfo => c !== null);
-    onConnectorsChange(selected);
-  };
-
   const toggleSelection = (kbId: string) => {
     console.log('[KB toggleSelection]', {
       kbId,
       disabled,
       isLocked: lockedIds.includes(kbId),
-      currentSelectedIds: selectedIds,
-      currentSelectedCount: selectedIds.length,
+      currentSelectedIds: kbSelectedIds,
+      currentSelectedCount: kbSelectedIds.length,
     });
     if (disabled) {
       console.log('[KB toggleSelection] BLOCKED: component is disabled');
@@ -202,12 +149,11 @@ export function KnowledgeBaseMultiSelect({
       return;
     }
 
-    const nextIds = selectedIds.includes(kbId)
-      ? selectedIds.filter(id => id !== kbId)
-      : [...selectedIds, kbId];
+    const nextIds = kbSelectedIds.includes(kbId)
+      ? kbSelectedIds.filter(id => id !== kbId)
+      : [...kbSelectedIds, kbId];
     console.log('[KB toggleSelection] Calling onChange with:', nextIds);
     onChange(nextIds);
-    notifyConnectorsChange(nextIds);
   };
 
   // Group KBs by domain
@@ -237,89 +183,6 @@ export function KnowledgeBaseMultiSelect({
     <div className={cn("space-y-1", className)}>
       {/* Scrollable list container */}
       <div className="max-h-[280px] overflow-y-auto -mx-1 px-1 scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent">
-        {/* Connectors section — top-level checkboxes */}
-        {(() => {
-          const allConnectors = Object.entries(connectorsByKB).flatMap(([parentKey, conns]) =>
-            conns.map(c => ({ ...c, parentKey }))
-          );
-          if (allConnectors.length === 0) return null;
-          return (
-            <div className="mb-3">
-              <div className="flex items-center gap-1.5 px-2 py-1.5 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider sticky top-0 bg-card/95 backdrop-blur-sm z-10 border-b border-border/50 -mx-1">
-                <Search className="h-3 w-3 text-blue-500" />
-                <span>Connectors</span>
-                <span className="ml-auto text-[9px] opacity-60">{allConnectors.length}</span>
-              </div>
-              <div className="space-y-0.5 pt-1">
-                {allConnectors.map((connector) => {
-                  const connId = `connector::${connector.id}`;
-                  const isSelected = selectedIds.includes(connId);
-                  const isLocked = lockedIds.includes(connId);
-                  const isFailed = connector.sync_status === 'failed';
-                  const isReady = connector.sync_status === 'completed';
-                  const itemsCount = connector.items_count ?? 0;
-                  const statusColor = isFailed
-                    ? 'text-red-500'
-                    : isReady
-                    ? 'text-green-500'
-                    : 'text-amber-500';
-                  return (
-                    <div
-                      key={connId}
-                      onClick={() => toggleSelection(connId)}
-                      className={cn(
-                        "group flex items-center gap-2 rounded-md px-2 py-1.5 cursor-pointer transition-all",
-                        isSelected ? "bg-blue-500/15 hover:bg-blue-500/20" : "hover:bg-muted/80",
-                        (disabled || isLocked) && "opacity-70 cursor-not-allowed",
-                      )}
-                    >
-                      <div className={cn(
-                        "flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 transition-all",
-                        isSelected
-                          ? "bg-blue-500 border-blue-500"
-                          : "border-muted-foreground/40 group-hover:border-muted-foreground"
-                      )}>
-                        {isSelected && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
-                      </div>
-                      <Search className={cn(
-                        "h-3.5 w-3.5 shrink-0 transition-colors",
-                        isSelected ? "text-blue-400" : "text-blue-500/60 group-hover:text-blue-500"
-                      )} />
-                      <div className="flex-1 min-w-0">
-                        <div className={cn(
-                          "text-sm font-medium leading-snug transition-colors",
-                          isSelected ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"
-                        )}>
-                          {connector.name}
-                        </div>
-                        <div className="text-[10px] text-muted-foreground/70">
-                          ({connectorTypeLabels[connector.connector_type] || connector.connector_type})
-                        </div>
-                      </div>
-                      {isFailed ? (
-                        <span className={cn('text-[10px] font-medium', statusColor)}>
-                          [failed]
-                        </span>
-                      ) : itemsCount > 0 ? (
-                        <span
-                          className={cn('text-[10px] font-medium tabular-nums', statusColor)}
-                          title={`${itemsCount.toLocaleString()} indexed documents / retrieval units`}
-                        >
-                          {itemsCount.toLocaleString()} docs
-                        </span>
-                      ) : connector.sync_status ? (
-                        <span className={cn('text-[10px] font-medium', statusColor)}>
-                          [{connector.sync_status}]
-                        </span>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })()}
-
         {sortedDomains.map((domain, domainIdx) => (
           <div key={domain} className={cn(domainIdx > 0 && "mt-3")}>
             {/* Domain Header - sticky */}
@@ -339,14 +202,14 @@ export function KnowledgeBaseMultiSelect({
             <div className="space-y-0.5 pt-1">
               {groupedByDomain[domain].map((kb) => {
                 const key = kbKey(kb);
-                const isSelected = selectedIds.includes(key);
+                const isSelected = kbSelectedIds.includes(key);
                 const isGlobal = key === 'global';
                 console.log('[KB Item Render]', {
                   kbName: kb.name,
                   key,
                   isSelected,
-                  selectedIdsArray: selectedIds,
-                  selectedIdsCount: selectedIds.length,
+                  selectedIdsArray: kbSelectedIds,
+                  selectedIdsCount: kbSelectedIds.length,
                 });
                 
                 return (
@@ -425,9 +288,9 @@ export function KnowledgeBaseMultiSelect({
       {/* Selection summary */}
       <div className="flex items-center justify-between pt-2 mt-2 border-t border-border/50">
         <span className="text-xs text-muted-foreground">
-          {selectedIds.length === 0 ? "None selected" : `${selectedIds.length} selected`}
+          {kbSelectedIds.length === 0 ? "None selected" : `${kbSelectedIds.length} selected`}
         </span>
-        {selectedIds.length > 0 && (
+        {kbSelectedIds.length > 0 && (
           <button
             onClick={() => !disabled && onChange([])}
             className="text-[10px] text-muted-foreground hover:text-foreground transition-colors"
