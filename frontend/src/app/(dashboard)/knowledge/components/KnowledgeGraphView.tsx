@@ -86,6 +86,14 @@ const RELATION_LEGEND: Array<{ key: string; description: string }> = [
   { key: 'REVEALED_BY', description: 'Defect revealed by Test Case' },
 ];
 
+const SEARCH_FILTER_NODE_TYPES = new Set([
+  'business_capability',
+  'business_rule',
+  'user_story',
+  'test_case',
+  'bug',
+]);
+
 function colorForNode(kind: string): string {
   return NODE_COLORS[kind] ?? NODE_COLORS.default;
 }
@@ -100,6 +108,10 @@ function formatNodeTypeLabel(type: string): string {
 function formatTypedNodeLabel(node: Pick<GraphNode, 'id' | 'label' | 'type'>): string {
   const typeLabel = formatNodeTypeLabel(node.type?.trim() || 'unknown');
   return `${typeLabel} — ${node.label || node.id}`;
+}
+
+function isSearchFilterEligibleType(value: string | undefined | null): boolean {
+  return SEARCH_FILTER_NODE_TYPES.has(value?.trim() || 'unknown');
 }
 
 type ImpactLevel = 'high' | 'medium' | 'low';
@@ -1107,10 +1119,12 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     return filterKnowledgeGraph(graph, selectedModuleId, selectedComponentId);
   }, [graph, selectedModuleId, selectedComponentId]);
 
+  const activeGraphFilterNodeType = selectedNodeType ?? graphFilterNodeType;
+
   const displayedGraph = useMemo(() => {
     if (!baseDisplayedGraph) return null;
-    return applyTypeFilter(baseDisplayedGraph, graphFilterNodeType, selectedNodeId);
-  }, [baseDisplayedGraph, graphFilterNodeType, selectedNodeId]);
+    return applyTypeFilter(baseDisplayedGraph, activeGraphFilterNodeType, selectedNodeId);
+  }, [activeGraphFilterNodeType, baseDisplayedGraph, selectedNodeId]);
 
   const effectiveGraph = useMemo(() => displayedGraph, [displayedGraph]);
 
@@ -1120,9 +1134,11 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     return new Set<string>(
       baseDisplayedGraph.nodes
         .filter((node) => {
+          if (!isSearchFilterEligibleType(node.type)) return false;
           const label = (node.label ?? '').toLowerCase();
           const id = (node.id ?? '').toLowerCase();
-          return label.includes(normalizedSearch) || id.includes(normalizedSearch);
+          const typedLabel = formatTypedNodeLabel(node).toLowerCase();
+          return label.includes(normalizedSearch) || id.includes(normalizedSearch) || typedLabel.includes(normalizedSearch);
         })
         .map((node) => node.id),
     );
@@ -1160,6 +1176,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const nodeSearchSuggestions = useMemo(() => {
     const suggestions = new Set<string>();
     for (const node of baseDisplayedGraph?.nodes ?? []) {
+      if (!isSearchFilterEligibleType(node.type)) continue;
       const label = formatTypedNodeLabel(node).trim();
       const id = (node.id ?? '').trim();
       if (label) suggestions.add(label);
@@ -1313,9 +1330,11 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     if (!normalizedSearch || !baseDisplayedGraph) return;
 
     const exactMatch = baseDisplayedGraph.nodes.find((node) => {
+      if (!isSearchFilterEligibleType(node.type)) return false;
       const label = (node.label ?? '').trim().toLowerCase();
       const id = (node.id ?? '').trim().toLowerCase();
-      return label === normalizedSearch || id === normalizedSearch;
+      const typedLabel = formatTypedNodeLabel(node).trim().toLowerCase();
+      return label === normalizedSearch || id === normalizedSearch || typedLabel === normalizedSearch;
     });
 
     if (exactMatch && selectedNodeId !== exactMatch.id) {
@@ -1556,6 +1575,27 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         return leftOrder - rightOrder;
       });
   }, [effectiveGraph]);
+
+  const filterNodeTypeCounts = useMemo(() => {
+    const typeCounts = new Map<string, number>();
+    for (const node of baseDisplayedGraph?.nodes ?? []) {
+      const normalizedType = node.type?.trim() || 'unknown';
+      if (!isSearchFilterEligibleType(normalizedType)) continue;
+      typeCounts.set(normalizedType, (typeCounts.get(normalizedType) ?? 0) + 1);
+    }
+
+    const displayOrder = [
+      'business_capability',
+      'business_rule',
+      'user_story',
+      'test_case',
+      'bug',
+    ];
+
+    return Array.from(typeCounts.entries())
+      .map(([type, count]) => ({ type, count }))
+      .sort((left, right) => displayOrder.indexOf(left.type) - displayOrder.indexOf(right.type));
+  }, [baseDisplayedGraph]);
 
   const graphValidation = useMemo<ValidationInfo>(() => {
     if (!effectiveGraph) {
@@ -1831,12 +1871,12 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             <p className="text-xs font-medium mb-1.5">Search & Filter</p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
               <div className="space-y-1 md:col-span-2">
-                <p className="text-[11px] text-muted-foreground">Search — highlights matching nodes in graph</p>
+                <p className="text-[11px] text-muted-foreground">Search — Business Capabilities, Business Rules, User Stories, Test Case IDs, and Defect IDs</p>
                 <input
                   type="text"
                   value={nodeSearchText}
                   onChange={(event) => setNodeSearchText(event.target.value)}
-                  placeholder="Search node label or id to highlight in graph"
+                  placeholder="Search business capability, rule, user story, test case ID, or defect ID"
                   list="knowledge-graph-node-search-suggestions"
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 />
@@ -1847,14 +1887,14 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                 </datalist>
               </div>
               <div className="space-y-1">
-                <p className="text-[11px] text-muted-foreground">Filter - shows selected node relations to this type</p>
+                <p className="text-[11px] text-muted-foreground">Filter - shows selected node relations only for this type</p>
                 <Select value={graphFilterNodeType} onValueChange={setGraphFilterNodeType}>
                   <SelectTrigger>
                     <SelectValue placeholder="All types" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All node types</SelectItem>
-                    {visibleNodeTypeCounts.map((entry) => (
+                    {filterNodeTypeCounts.map((entry) => (
                       <SelectItem key={`filter-type-${entry.type}`} value={entry.type}>
                         {formatNodeTypeLabel(entry.type)}
                       </SelectItem>

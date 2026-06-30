@@ -95,10 +95,11 @@ export function CytoscapeGraphCanvas({
   }, [graph]);
 
   const elements = useMemo(() => {
+    const hasActiveFocus = selectedNodeId !== null || highlightedNodes.size > 0 || highlightedEdges.size > 0;
+
     const nodes = graph.nodes.map((node) => {
       const isHighlighted = highlightedNodes.has(node.id);
-      const hasSelection = selectedNodeId !== null;
-      const opacity = hasSelection && !isHighlighted ? 0.24 : 1;
+      const opacity = hasActiveFocus && !isHighlighted ? 0.14 : 1;
 
       return {
         data: {
@@ -116,7 +117,7 @@ export function CytoscapeGraphCanvas({
     const edges = graph.edges.map((edge, index) => {
       const key = `${edge.source}|${edge.target}|${edge.relationship}`;
       const isHighlighted = highlightedEdges.has(key);
-      const opacity = selectedNodeId && !isHighlighted ? 0.16 : 1;
+      const opacity = hasActiveFocus && !isHighlighted ? 0.08 : 1;
       const lowScore = typeof edge.score === 'number' && edge.score < 0.45;
 
       return {
@@ -214,19 +215,23 @@ export function CytoscapeGraphCanvas({
         {
           selector: 'node[selected = "1"]',
           style: {
-            'border-width': 6,
+            'border-width': 7,
             'border-color': '#f59e0b',
             'underlay-color': '#f59e0b',
-            'underlay-opacity': 0.22,
-            'underlay-padding': 8,
+            'underlay-opacity': 0.34,
+            'underlay-padding': 12,
             'overlay-opacity': 0,
           },
         },
         {
           selector: 'node[highlighted = "1"]',
           style: {
-            'border-width': 2.5,
-            'border-color': '#e2e8f0',
+            'border-width': 4.5,
+            'border-color': '#fde047',
+            'underlay-color': '#facc15',
+            'underlay-opacity': 0.24,
+            'underlay-padding': 10,
+            'overlay-opacity': 0,
           },
         },
         {
@@ -245,7 +250,7 @@ export function CytoscapeGraphCanvas({
         {
           selector: 'edge[highlighted = "1"]',
           style: {
-            width: 4.5,
+            width: 6,
             'line-color': '#f59e0b',
             'target-arrow-color': '#f59e0b',
             'z-index': 999,
