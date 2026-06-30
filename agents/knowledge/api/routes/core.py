@@ -4,6 +4,7 @@ ZenseAI.QI Knowledge Service - Core API Routes
 Implements /health, /ingest, /retrieve, /search endpoints.
 """
 
+import logging
 from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
@@ -26,6 +27,9 @@ from core.embeddings import (
     set_embedding_config, clear_embedding_config,
 )
 from core.chunking import get_content_chunker, ContentChunker
+
+
+logger = logging.getLogger("knowledge.core")
 
 
 router = APIRouter()
@@ -215,10 +219,28 @@ async def retrieve_content(
     project = project.scalar_one_or_none()
     
     if not project:
+        logger.warning(f"[retrieve] Project '{request.project_id}' not found")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Project '{request.project_id}' not found"
         )
+    
+    # Debug: Check how many knowledge items exist for this project
+    all_items_count = await db.execute(
+        select(func.count(KnowledgeItem.id)).where(KnowledgeItem.project_id == project.id)
+    )
+    total_items = all_items_count.scalar()
+    
+    items_with_embedding = await db.execute(
+        select(func.count(KnowledgeItem.id)).where(
+            (KnowledgeItem.project_id == project.id) & 
+            (KnowledgeItem.embedding.isnot(None))
+        )
+    )
+    items_with_embedding_count = items_with_embedding.scalar()
+    
+    logger.info(f"[retrieve] Project '{request.project_id}': total_items={total_items}, items_with_embedding={items_with_embedding_count}")
+
     
     # Generate query embedding (use integration override if provided)
     if request.integration:
@@ -234,6 +256,7 @@ async def retrieve_content(
         )
     try:
         query_embedding = await embedding_service.embed_query(request.query)
+        logger.info(f"[retrieve] Query '{request.query[:50]}...' embedded (size: {len(query_embedding) if query_embedding else 0})")
     finally:
         if request.integration:
             clear_embedding_config()
@@ -278,8 +301,11 @@ async def retrieve_content(
     result = await db.execute(query)
     rows = result.all()
     
+    logger.info(f"[retrieve] Found {len(rows)} similar items for project '{request.project_id}', query limit: {request.limit}")
+    
     # Filter by minimum score and build response
     items = []
+    filtered_count = 0
     for item, similarity in rows:
         if similarity >= request.filters.min_score:
             items.append(RetrieveItem(
@@ -293,6 +319,12 @@ async def retrieve_content(
                 similarity_score=float(similarity),
                 metadata=item.metadata_ or {},
             ))
+        else:
+            filtered_count += 1
+            if filtered_count <= 3:  # Log first 3 filtered items to debug threshold
+                logger.debug(f"[retrieve] Filtered out '{item.title[:40]}...' (score: {similarity:.4f} < {request.filters.min_score})")
+    
+    logger.info(f"[retrieve] After min_score filter ({request.filters.min_score}): {len(items)} items returned (filtered_out: {filtered_count})")
     
     return RetrieveResponse(
         success=True,

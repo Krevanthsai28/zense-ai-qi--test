@@ -27,7 +27,7 @@ export const jiraController = {
       const filename = req.query["filename"] as string | undefined;
 
       if (!url) {
-        res.status(400).json({ success: false, error: "url is required" });
+        res.status(400).json({ success: false, message: "url is required" });
         return;
       }
 
@@ -123,11 +123,11 @@ export const jiraController = {
       const { issueKeys } = req.body as { issueKeys: string[] };
 
       if (!Array.isArray(issueKeys) || issueKeys.length === 0) {
-        res.status(400).json({ success: false, error: "issueKeys array is required" });
+        res.status(400).json({ success: false, message: "issueKeys array is required" });
         return;
       }
       if (issueKeys.length > 50) {
-        res.status(400).json({ success: false, error: "Maximum 50 issues per request" });
+        res.status(400).json({ success: false, message: "Maximum 50 issues per request" });
         return;
       }
 
@@ -160,7 +160,7 @@ export const jiraController = {
       };
 
       if (!projectKey || !summary || !description) {
-        res.status(400).json({ success: false, error: "projectKey, summary, and description are required" });
+        res.status(400).json({ success: false, message: "projectKey, summary, and description are required" });
         return;
       }
 
@@ -199,11 +199,11 @@ export const jiraController = {
       };
 
       if (!Array.isArray(issues) || issues.length === 0) {
-        res.status(400).json({ success: false, error: "issues array is required" });
+        res.status(400).json({ success: false, message: "issues array is required" });
         return;
       }
       if (issues.length > 50) {
-        res.status(400).json({ success: false, error: "Maximum 50 issues per request" });
+        res.status(400).json({ success: false, message: "Maximum 50 issues per request" });
         return;
       }
 
@@ -394,7 +394,7 @@ export const jiraController = {
       const { issueKeys } = req.body as { issueKeys: string[] };
 
       if (!Array.isArray(issueKeys) || issueKeys.length === 0) {
-        res.status(400).json({ success: false, error: "issueKeys array is required" });
+        res.status(400).json({ success: false, message: "issueKeys array is required" });
         return;
       }
 

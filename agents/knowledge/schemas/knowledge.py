@@ -239,7 +239,7 @@ class RetrieveFilters(BaseModel):
     content_type: Optional[List[ContentTypeEnum]] = None
     external_id: Optional[str] = None
     data_source_ids: Optional[List[str]] = None
-    min_score: float = Field(default=0.3, ge=0.0, le=1.0)  # Default 0.3 to filter out weak matches
+    min_score: float = Field(default=0.1, ge=0.0, le=1.0)  # Default 0.1 for semantic similarity (cosine distance normalized: higher = more similar)
 
 
 class RetrieveRequest(BaseModel):

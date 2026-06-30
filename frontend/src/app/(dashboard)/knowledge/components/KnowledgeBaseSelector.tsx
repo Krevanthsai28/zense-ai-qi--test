@@ -72,6 +72,11 @@ export function KnowledgeBaseSelector({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const { sectorConfig } = useSector();
 
+  // Sync new KB domain with active sector whenever it changes
+  useEffect(() => {
+    setNewKB(prev => ({ ...prev, domain: (sectorConfig?.id || prev.domain) as Domain }));
+  }, [sectorConfig]);
+
   // Close dropdown when clicking outside
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -152,7 +157,7 @@ export function KnowledgeBaseSelector({
       });
       
       setDialogOpen(false);
-      setNewKB({ externalId: '', name: '', description: '', domain: 'bfsi' });
+      setNewKB({ externalId: '', name: '', description: '', domain: (sectorConfig?.id || 'bfsi') as Domain });
       setFieldErrors({});
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : 'Failed to create knowledge base';

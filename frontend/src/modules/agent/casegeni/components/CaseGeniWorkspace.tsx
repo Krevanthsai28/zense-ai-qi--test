@@ -12,7 +12,7 @@ import { ProgressDisplay } from "./ProgressDisplay";
 import { ResultsDashboard } from "./ResultsDashboard";
 import { getAgentIcon } from "../../agent-icons";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
-import type { CaseGeniResult } from "../types";
+import type { CaseGeniResult, GenerateConfig } from "../types";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { cn } from "@/lib/utils";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
@@ -149,21 +149,21 @@ export function CaseGeniWorkspace() {
   // Apply template KB pre-selection
   useEffect(() => {
     if (kbPreSelectedIds.length > 0 && config.kb_project_ids?.length === 0) {
-      setConfig({
-        ...config,
+      setConfig((prev: GenerateConfig) => ({
+        ...prev,
         kb_project_ids: kbPreSelectedIds,
         kb_connector_ids: resolvedConnectorIds,
         required_kb_connector: requiredKBConnectorName,
         kb_enabled: true,
-      });
+      } as GenerateConfig));
     } else if (requiredKBConnectorName && !config.required_kb_connector) {
       // Template requires a connector but the user already had KB selected;
       // still mirror the name + resolved IDs so the backend prompt hint fires.
-      setConfig({
-        ...config,
-        kb_connector_ids: Array.from(new Set([...(config.kb_connector_ids ?? []), ...resolvedConnectorIds])),
+      setConfig((prev: GenerateConfig) => ({
+        ...prev,
+        kb_connector_ids: Array.from(new Set([...(prev.kb_connector_ids ?? []), ...resolvedConnectorIds])),
         required_kb_connector: requiredKBConnectorName,
-      });
+      } as GenerateConfig));
     }
   }, [kbPreSelectedIds, requiredKBConnectorName, resolvedConnectorIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -171,15 +171,15 @@ export function CaseGeniWorkspace() {
   useEffect(() => {
     const defaults = getDefaultLLMPickerValue();
     if (defaults && !config.providerId) {
-      setConfig({
-        ...config,
+      setConfig((prev: GenerateConfig) => ({
+        ...prev,
         providerId: defaults.providerId,
         llm_model: defaults.model,
         llm_temperature: defaults.temperature,
         sector_hint: sectorConfig?.id,
-      });
+      } as GenerateConfig));
     } else if (sectorConfig?.id && config.sector_hint !== sectorConfig.id) {
-      setConfig({ ...config, sector_hint: sectorConfig.id });
+      setConfig((prev: GenerateConfig) => ({ ...prev, sector_hint: sectorConfig.id } as GenerateConfig));
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -208,14 +208,41 @@ export function CaseGeniWorkspace() {
 
   // Check for pipeline input from DeepSpeci
   useEffect(() => {
+    console.log('[CaseGeni Pipeline Load] pipelineContext exists?', !!pipelineContext, 'viewResults?', pipelineContext?.viewResults, 'hasLoaded?', hasLoadedPipelineInput.current);
     if (pipelineContext && !pipelineContext.viewResults && !hasLoadedPipelineInput.current) {
+      console.log('[CaseGeni Pipeline Load] Loading pipeline input from DeepSpeci...');
       hasLoadedPipelineInput.current = true;
       const input = getInputFromPreviousAgent("casegeni");
+      console.log('[CaseGeni Pipeline Load] Previous agent output:', input);
       if (input?.data) {
-        setPipelineInput(input.data as DeepSpeciOutput);
+        const deepSpeciOutput = input.data as DeepSpeciOutput & {
+          kb_project_ids?: string[];
+          kb_enabled?: boolean;
+          kb_connector_ids?: string[];
+        };
+        console.log('[CaseGeni Pipeline Load] DeepSpeci output KB config:', {
+          kb_project_ids: deepSpeciOutput.kb_project_ids,
+          kb_enabled: deepSpeciOutput.kb_enabled,
+          kb_connector_ids: deepSpeciOutput.kb_connector_ids,
+        });
+        setPipelineInput(deepSpeciOutput);
+        // Inherit KB configuration from DeepSpeci if available and not already set
+        if (deepSpeciOutput.kb_project_ids && deepSpeciOutput.kb_project_ids.length > 0 && (!config.kb_project_ids || config.kb_project_ids.length === 0)) {
+          console.log('[CaseGeni Pipeline Load] Setting KB config from DeepSpeci:', deepSpeciOutput.kb_project_ids);
+          setConfig((prev: GenerateConfig) => ({
+            ...prev,
+            kb_project_ids: deepSpeciOutput.kb_project_ids,
+            kb_enabled: deepSpeciOutput.kb_enabled ?? true,
+            kb_connector_ids: deepSpeciOutput.kb_connector_ids,
+          } as GenerateConfig));
+        } else {
+          console.log('[CaseGeni Pipeline Load] KB config not inherited - conditions not met');
+        }
+      } else {
+        console.log('[CaseGeni Pipeline Load] No previous agent output found');
       }
     }
-  }, [pipelineContext, getInputFromPreviousAgent]);
+  }, [pipelineContext]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-save result when generation completes (if running from pipeline)
   useEffect(() => {
@@ -362,30 +389,40 @@ export function CaseGeniWorkspace() {
                 <Brain className="w-4 h-4 text-purple-500" />
                 <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
+              {(() => {
+                console.log('[CaseGeni KB Component Render]', {
+                  selectedIds: config.kb_project_ids,
+                  disabled: status === "running",
+                  status,
+                  lockedIds: kbLockedIds,
+                });
+                return null;
+              })()}
               <KnowledgeBaseMultiSelect
                 selectedIds={config.kb_project_ids || []}
                 onChange={(ids) => {
+                  console.log('[CaseGeni KB onChange callback triggered]', { receivedIds: ids, currentConfig: config.kb_project_ids });
                   const merged = [...new Set([...kbLockedIds, ...ids])];
-                  setConfig({
-                    ...config,
+                  console.log('[CaseGeni KB onChange merged]', merged);
+                  setConfig((prevConfig: GenerateConfig) => ({
+                    ...prevConfig,
                     kb_project_ids: merged,
                     kb_enabled: merged.length > 0,
-                  });
+                  } as GenerateConfig));
                 }}
                 onConnectorsChange={(connectors: SelectedConnectorInfo[]) => {
                   // Detect if any selected connector is Guidewire
                   const guidewireConn = connectors.find(c => c.name.toLowerCase().includes('guidewire'));
                   console.log('[CaseGeni] KB connectors selected:', connectors.map(c => c.name));
-                  setConfig({
-                    ...config,
+                  setConfig((prevConfig: GenerateConfig) => ({
+                    ...prevConfig,
                     required_kb_connector: guidewireConn ? 'Guidewire' : null,
                     kb_connector_ids: connectors.map(c => c.id),
                     // Ensure KB is enabled when connectors are selected
-                    kb_enabled: connectors.length > 0 || config.kb_enabled,
-                  });
+                    kb_enabled: connectors.length > 0 || prevConfig.kb_enabled,
+                  } as GenerateConfig));
                 }}
                 fetchProjects={fetchKBProjects}
-                filterDomains={sectorConfig?.kbDomains}
                 disabled={status === "running"}
                 lockedIds={kbLockedIds}
               />
@@ -425,7 +462,7 @@ export function CaseGeniWorkspace() {
                   {/* LLM Provider + Model + Temperature */}
                   <LLMProviderModelPicker
                     value={{ providerId: config.providerId, model: config.llm_model, temperature: config.llm_temperature }}
-                    onChange={(v) => setConfig({ ...config, providerId: v.providerId, llm_model: v.model, llm_temperature: v.temperature })}
+                    onChange={(v) => setConfig((prev: GenerateConfig) => ({ ...prev, providerId: v.providerId, llm_model: v.model, llm_temperature: v.temperature } as GenerateConfig))}
                   />
 
                   <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
@@ -655,7 +692,6 @@ export function CaseGeniWorkspace() {
               }
             }}
             providerId={config.providerId}
-            filterDomains={sectorConfig?.kbDomains}
             fetchProjects={fetchKBProjects}
             createProject={(data) => createKBProject(data as Parameters<typeof createKBProject>[0])}
             bulkSave={(data) => bulkSaveKBItems(data as Parameters<typeof bulkSaveKBItems>[0])}

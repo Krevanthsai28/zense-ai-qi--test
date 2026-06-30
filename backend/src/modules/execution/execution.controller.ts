@@ -5,7 +5,7 @@ import { getRouting, resolveSyncPath, resolveStreamPath } from "../../integratio
 import { relaySSE } from "../../integrations/ai/upstream-sse.client.js";
 import { forwardMultipartUpstream } from "../../integrations/ai/upstream-multipart.client.js";
 import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
-import { mergeLLMConfigIntoBody } from "../../integrations/ai/llm-injection.js";
+import { mergeLLMConfigIntoBody, buildEmbeddingIntegration } from "../../integrations/ai/llm-injection.js";
 import {
   agentNeedsSources,
   resolveAndMergeSourceCreds,
@@ -69,6 +69,12 @@ export const executionController = {
           ? (body.input as Record<string, unknown>)
           : { input: body.input };
       let merged = llm ? mergeLLMConfigIntoBody(baseBody, llm, evalLlm) : baseBody;
+      if ("kb_project_ids" in merged) {
+        const embeddingIntegration = await buildEmbeddingIntegration(tenantId);
+        if (embeddingIntegration) {
+          merged = { ...merged, embedding_integration: embeddingIntegration };
+        }
+      }
       if (agentNeedsSources(agentCode)) {
         merged = await resolveAndMergeSourceCreds(agentCode, tenantId, merged);
       }

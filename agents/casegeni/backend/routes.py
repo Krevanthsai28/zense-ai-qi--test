@@ -58,6 +58,9 @@ class GenerateRequest(BaseModel):
     llm_temperature: Optional[float] = None
     llm_provider: Optional[str] = None
     llm_endpoint: Optional[str] = None
+    # Embedding integration (injected by backend from tenant config)
+    # Contains provider, API key, and model for KB embedding requests
+    embedding_integration: Optional[dict] = None
     # Sector hint from frontend (e.g. 'bfsi', 'mcs', 'hls', 'tmt')
     sector_hint: Optional[str] = None
     # Knowledge Base settings
@@ -78,6 +81,10 @@ class GenerateRequest(BaseModel):
     kb_region: Optional[str] = None
     # Jira source issue tracking (for linking back when pushing to test management)
     source_issue_keys: Optional[List[str]] = None
+    # Lite mode: skip A6 (prioritization), A7 (optimization), A8 (traceability),
+    # A9 (reviewer) and A10 (dashboard). Used by Payments Rail which only needs
+    # test_cases[] and never surfaces the downstream enrichment data.
+    lite_mode: bool = False
 
 
 class ExcelAnalyzeRequest(BaseModel):
@@ -476,6 +483,9 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
               f"llm_model: {llm_config.get('model', 'N/A')}, layers: {req.layers}, "
               f"test_types: {req.test_types}, nf_subtypes: {req.nf_subtypes}, "
               f"execution_tags: {req.execution_tags}, max_per_ac: {req.max_per_ac}")
+        
+        embedding_status = "✓ present" if req.embedding_integration else "✗ MISSING"
+        print(f"[CaseGeni] KB config: enabled={req.kb_enabled}, project_ids={list(req.kb_project_ids or ['global'])}, embedding_integration={embedding_status}")
 
         stages = [
             ("Classifying project state…",                  10),
@@ -645,7 +655,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                     project_ids=merged_project_ids,
                     query=req.text[:500],  # Use first 500 chars as query
                     enabled=req.kb_enabled,
-                    llm_config=llm_config,
+                    embedding_integration=req.embedding_integration,
                 )
                 if kb_context:
                     print(
@@ -727,6 +737,30 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
             )
         emit(stages[5][0], stages[5][1], detail=f"{tc_count} test cases generated")
         if check_cancel(): return
+
+        # Lite mode: skip A6-A10 entirely — return A5 test cases directly.
+        # Used by Payments Rail which only consumes test_cases[] and never
+        # surfaces prioritization, traceability, review, or dashboard data.
+        if req.lite_mode:
+            print(f"[CaseGeni] lite_mode=True — skipping A6-A10, returning {tc_count} test cases directly")
+            result = {
+                "manifest": {
+                    "project_state": state["project_state"],
+                    "state_driven_focus": state["state_driven_focus"],
+                    "domain_analysis": state["domain_analysis"],
+                    "requirements_summary": req_result["summary"],
+                    "run_config": {"lite_mode": True},
+                },
+                "test_cases": gen["test_cases"],
+                "traceability": {"matrix": [], "summary": {}, "readable": []},
+                "review_summary": {},
+                "dashboard": {},
+                "rag_context": kb_context or None,
+            }
+            if req.source_issue_keys:
+                result["source_issue_keys"] = req.source_issue_keys
+            q.put(_sse({"event": "complete", "result": result}))
+            return
 
         # A6 — 8-dimension scoring model, outputs P0-P3 priorities
         a6 = A6Prioritization(base_dir)

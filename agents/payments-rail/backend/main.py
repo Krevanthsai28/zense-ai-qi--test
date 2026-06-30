@@ -75,6 +75,7 @@ class PaymentsRailRequest(BaseModel):
     max_scenarios: int = 24
     iterations_max: int = 3
     use_upstream_agents: Optional[bool] = None  # None → use env default
+    embedding_integration: Optional[dict[str, Any]] = None  # KB embedding provider config from backend
 
 
 class ChatMessage(BaseModel):
@@ -348,6 +349,7 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
                 kb_project_ids=req.kb_project_ids,
                 query=initial_prompt[:500],
                 top_k=4,
+                embedding_integration=req.embedding_integration,
             )
         except Exception as exc:  # pragma: no cover - defensive
             print(f"[payments-rail] early KB fetch failed: {exc}")
@@ -389,6 +391,7 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
             llm=llm_cfg,
             kb_project_ids=req.kb_project_ids or None,
             sector_hint="bfsi",
+            embedding_integration=req.embedding_integration,
         )
         if ds_result and isinstance(ds_result.get("user_stories"), list):
             deepspeci_stories = ds_result["user_stories"] or []
@@ -432,6 +435,7 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
                 llm=llm_cfg,
                 kb_project_ids=req.kb_project_ids or None,
                 sector_hint="bfsi",
+                embedding_integration=req.embedding_integration,
             )
             tcs = (res or {}).get("test_cases") or []
             # Force-tag every test case with the originating story_id, since
@@ -584,6 +588,7 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
             kb_project_ids=req.kb_project_ids,
             query=query,
             top_k=5,
+            embedding_integration=req.embedding_integration,
         )
         print(
             f"[payments-rail] KB enrichment: retrieved {len(kb_chunks)} chunk(s) "

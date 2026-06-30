@@ -115,16 +115,17 @@ export function KnowledgeBaseMultiSelect({
   // Fetch knowledge bases
   useEffect(() => {
     setLoading(true);
-    console.log('[KB] Fetching projects...');
+    console.log('[KB Fetch] Starting fetch... selectedIds=', selectedIds);
     fetchProjects()
       .then(async (kbs) => {
-        console.log('[KB] Fetched projects:', kbs?.length || 0, kbs);
+        console.log('[KB Fetch] Projects loaded:', kbs?.length || 0, 'KBs:', kbs?.map(kb => ({ id: kb.id, name: kb.name })));
         // Filter by sector domains if specified
         if (filterDomains && filterDomains.length > 0) {
           kbs = kbs.filter(kb => {
             const d = (kb.domain || 'other').toLowerCase();
             return filterDomains.some(fd => fd.toLowerCase() === d);
           });
+          console.log('[KB Fetch] After domain filter:', kbs?.length || 0);
         }
 
         const connectorEntries = await Promise.all(
@@ -184,13 +185,27 @@ export function KnowledgeBaseMultiSelect({
   };
 
   const toggleSelection = (kbId: string) => {
-    if (disabled) return;
+    console.log('[KB toggleSelection]', {
+      kbId,
+      disabled,
+      isLocked: lockedIds.includes(kbId),
+      currentSelectedIds: selectedIds,
+      currentSelectedCount: selectedIds.length,
+    });
+    if (disabled) {
+      console.log('[KB toggleSelection] BLOCKED: component is disabled');
+      return;
+    }
     // Prevent deselecting locked items
-    if (lockedIds.includes(kbId)) return;
+    if (lockedIds.includes(kbId)) {
+      console.log('[KB toggleSelection] BLOCKED: KB is locked');
+      return;
+    }
 
     const nextIds = selectedIds.includes(kbId)
       ? selectedIds.filter(id => id !== kbId)
       : [...selectedIds, kbId];
+    console.log('[KB toggleSelection] Calling onChange with:', nextIds);
     onChange(nextIds);
     notifyConnectorsChange(nextIds);
   };
@@ -203,9 +218,11 @@ export function KnowledgeBaseMultiSelect({
     return acc;
   }, {} as Record<string, KnowledgeBase[]>);
 
-  // Order domains: global first, then the 4 sectors
+  // Order domains: global first, then the 4 sectors, then any custom/unknown domains
   const domainOrder = ['global', 'bfsi', 'mcs', 'tmt', 'hls'];
-  const sortedDomains = domainOrder.filter(d => groupedByDomain[d]?.length > 0);
+  const knownDomains = domainOrder.filter(d => groupedByDomain[d]?.length > 0);
+  const extraDomains = Object.keys(groupedByDomain).filter(d => !domainOrder.includes(d) && groupedByDomain[d]?.length > 0).sort();
+  const sortedDomains = [...knownDomains, ...extraDomains];
 
   if (loading) {
     return (
@@ -324,6 +341,13 @@ export function KnowledgeBaseMultiSelect({
                 const key = kbKey(kb);
                 const isSelected = selectedIds.includes(key);
                 const isGlobal = key === 'global';
+                console.log('[KB Item Render]', {
+                  kbName: kb.name,
+                  key,
+                  isSelected,
+                  selectedIdsArray: selectedIds,
+                  selectedIdsCount: selectedIds.length,
+                });
                 
                 return (
                   <div key={key} className="space-y-0.5">

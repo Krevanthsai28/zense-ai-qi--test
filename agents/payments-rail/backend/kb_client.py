@@ -8,6 +8,11 @@ SLAs, scheme participation maps, etc.).
 
 If KB is offline or no project IDs are provided, returns an empty list — the
 agent always degrades gracefully.
+
+NOTE: Calls go directly to the Knowledge Base service (port 8009), the same
+pattern used by DeepSpeci and CaseGeni. The embedding_integration config is
+already injected into the Payments Rail request body by the Common Backend
+middleware and is forwarded directly to the KB service in the payload.
 """
 from __future__ import annotations
 
@@ -16,6 +21,9 @@ from typing import Any
 
 import httpx
 
+# Knowledge Base is called directly — no auth required for service-to-service.
+# embedding_integration is forwarded in the payload so KB uses the tenant's
+# Azure AI Foundry credentials (same as DeepSpeci/CaseGeni pattern).
 _KB_BASE_URL = os.getenv("KNOWLEDGE_BASE_URL", "http://localhost:8009").rstrip("/")
 
 
@@ -25,9 +33,14 @@ def fetch_kb_context(
     query: str,
     top_k: int = 5,
     timeout: float = 10.0,
+    embedding_integration: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Retrieve up to `top_k` chunks per project. Returns a flat list of
     {project_id, chunk, source, score?} dicts.
+
+    Calls KB directly at localhost:8009/api/search (no auth needed) and
+    passes embedding_integration in the payload so the KB service uses the
+    tenant's correct Azure AI Foundry credentials.
     """
     if not kb_project_ids or not query.strip():
         return []
@@ -37,18 +50,18 @@ def fetch_kb_context(
         per_project = 0
         try:
             with httpx.Client(timeout=timeout) as client:
-                # Knowledge Base exposes hybrid search at POST /api/search with
-                # project_id supplied in the request body (mirrors perf-xi /
-                # game-xi clients). The previous /projects/{id}/search path
-                # does not exist and returned 404.
+                payload: dict[str, Any] = {
+                    "query": query,
+                    "project_id": project_id,
+                    "limit": top_k,
+                    "search_mode": "hybrid",
+                }
+                if embedding_integration:
+                    payload["integration"] = embedding_integration
+
                 r = client.post(
                     f"{_KB_BASE_URL}/api/search",
-                    json={
-                        "query": query,
-                        "project_id": project_id,
-                        "limit": top_k,
-                        "search_mode": "hybrid",
-                    },
+                    json=payload,
                 )
                 if r.status_code != 200:
                     continue

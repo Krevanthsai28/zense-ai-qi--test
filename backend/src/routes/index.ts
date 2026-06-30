@@ -3,6 +3,7 @@ import rateLimit from "express-rate-limit";
 import { authRoutes } from "../modules/auth/auth.routes.js";
 import { originGuard } from "../middlewares/csrf.middleware.js";
 import { agentRoutes } from "../modules/agent/agent.routes.js";
+import { getStreamProgress } from "../integrations/ai/upstream-sse.client.js";
 import { sectorRoutes } from "../modules/sector/sector.routes.js";
 import { executionRoutes } from "../modules/execution/execution.routes.js";
 import { projectRoutes } from "../modules/project/project.routes.js";
@@ -41,6 +42,14 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 router.use(apiLimiter);
+
+// Public: stream progress polling (no auth — exposes only stage/percent/updatedAt,
+// used as a fallback when corporate proxies buffer the SSE connection).
+router.get("/agents/:agentCode/progress/:progressKey", (req, res) => {
+  const entry = getStreamProgress(req.params.progressKey!);
+  if (!entry) { res.status(204).end(); return; }
+  res.json({ stage: entry.stage, percent: entry.percent, updatedAt: entry.updatedAt });
+});
 
 // Authenticated API surface
 router.use("/agents", requireAuth, agentRoutes);
