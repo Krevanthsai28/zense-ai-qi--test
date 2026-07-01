@@ -1964,12 +1964,9 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
         <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
           <p className="text-xs font-medium mb-1.5">Graph Validation</p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="justify-center whitespace-nowrap">Nodes: {graphValidation.nodeCount}</Badge>
             <Badge variant="secondary" className="justify-center whitespace-nowrap">Edges: {graphValidation.edgeCount}</Badge>
-            <Badge variant={graphValidation.isolatedNodeCount > 0 ? 'destructive' : 'outline'} className="justify-center whitespace-nowrap">
-              Isolated: {graphValidation.isolatedNodeCount}
-            </Badge>
             <Badge variant="default" className="justify-center whitespace-nowrap">High Impact: {graphValidation.highImpactEdgeCount}</Badge>
             <Badge variant="secondary" className="justify-center whitespace-nowrap">Medium Impact: {graphValidation.mediumImpactEdgeCount}</Badge>
             <Badge variant="outline" className="justify-center whitespace-nowrap">Low Impact: {graphValidation.lowImpactEdgeCount}</Badge>
