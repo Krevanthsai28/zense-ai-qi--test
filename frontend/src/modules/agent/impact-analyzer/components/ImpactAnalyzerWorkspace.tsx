@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, GitBranchPlus, ListChecks, Sparkles, Download, CheckCircle2, ArrowRight, Send, FileJson, FileSpreadsheet } from "lucide-react";
+import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, ListChecks, Sparkles, Download, CheckCircle2, ArrowRight, Send, FileJson, FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,7 +22,6 @@ import { InputPanel } from "./InputPanel";
 import { ImpactedTestCasesPanel } from "./ImpactedTestCasesPanel";
 import { SummaryPanel } from "./SummaryPanel";
 import { GenerateTestCasesPanel } from "./GenerateTestCasesPanel";
-import { TestCaseTreePanel } from "./TestCaseTreePanel";
 import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
 import { cn } from "@/lib/utils";
 import type { AnalysisResult, CoverageGap, ImpactedTestCase, GeneratedTestCase } from "../types";
@@ -45,10 +44,6 @@ const TAB_CONFIG = {
   generate: {
     label: "Generated New Tests",
     icon: Sparkles,
-  },
-  tree: {
-    label: "Tree View",
-    icon: GitBranchPlus,
   },
   export: {
     label: "Export",
@@ -687,7 +682,7 @@ export function ImpactAnalyzerWorkspace() {
 
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid h-auto w-full grid-cols-1 gap-2 rounded-2xl bg-muted/60 p-2 lg:grid-cols-5">
+          <TabsList className="grid h-auto w-full grid-cols-1 gap-2 rounded-2xl bg-muted/60 p-2 lg:grid-cols-4">
             {(Object.entries(TAB_CONFIG) as Array<[keyof typeof TAB_CONFIG, (typeof TAB_CONFIG)[keyof typeof TAB_CONFIG]]>).map(([key, tab]) => {
               const Icon = tab.icon;
               const count = key === "impacted"
@@ -799,27 +794,6 @@ export function ImpactAnalyzerWorkspace() {
                     <Loader2 className="w-4 h-4 animate-spin text-primary" />
                     Generating test cases from selected BDD scenarios… results will appear here automatically.
                   </div>
-                </Card>
-              )}
-            </div>
-          </TabsContent>
-
-          {/* Tab 4: Test Case Tree View */}
-          <TabsContent value="tree" className="space-y-4 mt-6">
-            <div className="space-y-4">
-              <div className="rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5">
-                <h2 className="text-xl font-semibold">Test Case Coverage Map</h2>
-                <p className="text-sm text-muted-foreground">A visual split between existing impacted tests and newly proposed gap-coverage tests.</p>
-              </div>
-              {displayResult.impacted_test_cases || displayResult.generated_test_cases ? (
-                <TestCaseTreePanel
-                  existingTestCases={displayResult.impacted_test_cases || []}
-                  generatedTestCases={displayResult.generated_test_cases || []}
-                  onSelectionChange={(selection) => setSelectedTreeCases({ existing: selection.existing, generated: selection.generated })}
-                />
-              ) : (
-                <Card className="p-6 text-center text-muted-foreground">
-                  No test cases available for tree view.
                 </Card>
               )}
             </div>
