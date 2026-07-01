@@ -86,6 +86,8 @@ class GeneratedTestCase(BaseModel):
     expected_result: Optional[str] = None
     acceptance_criteria: List[str]
     priority: str
+    scenario_type: str = "Functional"
+    layer: str = "UI"
     generated_by: str  # Agent name (deepspeci, casegeni, etc.)
 
 
@@ -675,7 +677,113 @@ def _format_casegeni_input(change_request: str, coverage_gaps: List[CoverageGap]
         "- Generate only UI-layer functional test cases.\n"
         "- Exclude exception-handling scenarios.\n"
         "- For each scenario/acceptance-criterion, keep generated count between 6 and 8 tests.\n"
+        "- Perform semantic duplicate-intent review before finalizing output.\n"
+        "- If two generated tests validate the same intent, preserve only one best test.\n"
+        "- If overlapping tests contain complementary steps/assertions, merge into one stronger test case.\n"
     )
+
+
+def _build_casegeni_analysis_context(
+    change_request: str,
+    impacted_test_cases: List[ImpactedTestCase],
+    coverage_gaps: List[CoverageGap],
+    kb_project_ids: Optional[List[str]],
+) -> dict[str, Any]:
+    project_ids = _normalized_kb_project_ids(kb_project_ids)
+
+    impacted = [
+        {
+            "test_case_id": tc.test_case_id,
+            "test_case_title": tc.test_case_title,
+            "priority": tc.priority,
+            "impact_level": tc.impact_level,
+            "impact_reason": tc.impact_reason,
+            "coverage_type": tc.coverage_type,
+            "linked_requirement_id": tc.linked_requirement_id,
+            "linked_requirement_title": tc.linked_requirement_title,
+            "linked_user_story_ids": tc.linked_user_story_ids or [],
+            "linked_defect_ids": tc.linked_defect_ids or [],
+            "linked_business_rules": tc.linked_business_rules or [],
+        }
+        for tc in impacted_test_cases
+    ]
+
+    gaps = [
+        {
+            "gap_id": g.gap_id,
+            "description": g.description,
+            "affected_area": g.affected_area,
+            "severity": g.severity,
+            "suggested_test_count": g.suggested_test_count,
+        }
+        for g in coverage_gaps
+    ]
+
+    relation_hints: dict[str, list[str]] = {
+        "requirement_ids": sorted({
+            str(tc.linked_requirement_id).strip()
+            for tc in impacted_test_cases
+            if tc.linked_requirement_id and str(tc.linked_requirement_id).strip()
+        }),
+        "user_story_ids": sorted({
+            str(story_id).strip()
+            for tc in impacted_test_cases
+            for story_id in (tc.linked_user_story_ids or [])
+            if str(story_id).strip()
+        }),
+        "business_rules": sorted({
+            str(rule).strip()
+            for tc in impacted_test_cases
+            for rule in (tc.linked_business_rules or [])
+            if str(rule).strip()
+        }),
+    }
+
+    return {
+        "change_request": change_request,
+        "kb_project_ids": project_ids,
+        "impacted_tests": impacted,
+        "coverage_gaps": gaps,
+        "kg_relation_context": relation_hints,
+    }
+
+
+def _infer_allowed_layers(
+    change_request: str,
+    impacted_test_cases: List[ImpactedTestCase],
+) -> List[str]:
+    cr = (change_request or "").lower()
+
+    keyword_map = {
+        "API": ["api", "endpoint", "rest", "graphql", "service", "webhook", "request", "response", "http"],
+        "Database": ["database", "db", "sql", "query", "schema", "table", "column", "migration", "index", "transaction"],
+        "ETL": ["etl", "pipeline", "batch", "ingest", "ingestion", "transform", "warehouse", "data sync", "loader"],
+    }
+
+    allowed: List[str] = ["UI"]
+
+    def has_any_keyword(text: str, words: List[str]) -> bool:
+        return any(w in text for w in words)
+
+    linked_text = " ".join(
+        [
+            str(tc.impact_reason or "")
+            + " "
+            + " ".join(tc.linked_business_rules or [])
+            + " "
+            + " ".join(tc.linked_user_story_ids or [])
+            for tc in impacted_test_cases
+        ]
+    ).lower()
+
+    for layer_name, words in keyword_map.items():
+        if has_any_keyword(cr, words) or has_any_keyword(linked_text, words):
+            allowed.append(layer_name)
+
+    # Preserve order and uniqueness
+    seen: set[str] = set()
+    ordered = [layer for layer in allowed if not (layer in seen or seen.add(layer))]
+    return ordered or ["UI"]
 
 
 def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
@@ -729,6 +837,10 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
     test_data = _to_str_list(tc.get("test_data"))
     expected_result_raw = tc.get("expected_result") or tc.get("expected")
     expected_result = str(expected_result_raw).strip() if expected_result_raw else None
+    layer_raw = tc.get("test_case_layer") or tc.get("layer") or "UI"
+    scenario_type_raw = tc.get("scenario_type") or tc.get("test_type") or "Functional"
+    layer = str(layer_raw).strip() or "UI"
+    scenario_type = str(scenario_type_raw).strip() or "Functional"
 
     return GeneratedTestCase(
         test_case_id=str(tc_id),
@@ -739,6 +851,8 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
         expected_result=expected_result,
         acceptance_criteria=ac,
         priority=priority,
+        scenario_type=scenario_type,
+        layer=layer,
         generated_by="casegeni",
     )
 
@@ -755,11 +869,22 @@ def _generate_tests_via_casegeni(
     kb_project_ids: Optional[List[str]],
     kb_enabled: bool,
 ) -> List[GeneratedTestCase]:
+    allowed_layers = _infer_allowed_layers(change_request, impacted_test_cases)
+
+    analysis_context = _build_casegeni_analysis_context(
+        change_request=change_request,
+        impacted_test_cases=impacted_test_cases,
+        coverage_gaps=coverage_gaps,
+        kb_project_ids=kb_project_ids,
+    )
+    analysis_context["allowed_layers"] = allowed_layers
+
     payload: dict[str, Any] = {
         "text": _format_casegeni_input(change_request, coverage_gaps),
+        "analysis_context": analysis_context,
         "execution_mode": "online",
         "reviewer_mode": "online",
-        "layers": ["UI"],
+        "layers": allowed_layers,
         "test_types": ["Functional"],
         "nf_subtypes": [],
         "execution_tags": ["Regression", "Smoke"],
@@ -796,12 +921,13 @@ def _generate_tests_via_casegeni(
             return []
 
         generated: List[GeneratedTestCase] = []
+        allowed_lower = {l.lower() for l in allowed_layers}
         for idx, tc in enumerate(test_cases, start=1):
             if not isinstance(tc, dict):
                 continue
-            layer = str(tc.get("test_case_layer") or tc.get("layer") or "").strip().lower()
+            layer = str(tc.get("test_case_layer") or tc.get("layer") or "ui").strip().lower()
             scenario_type = str(tc.get("scenario_type") or "").strip().lower()
-            if layer and layer != "ui":
+            if layer and layer not in allowed_lower:
                 continue
             if scenario_type == "exception handling":
                 continue

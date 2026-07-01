@@ -42,6 +42,7 @@ _active_tasks: dict[str, threading.Event] = {}
 
 class GenerateRequest(BaseModel):
     text: str
+    analysis_context: Optional[dict] = None
     execution_mode: str = "online"        # always online (LLM-powered)
     reviewer_mode: str = "online"
     layers: List[str] = ["UI", "API", "Database", "ETL"]
@@ -473,6 +474,25 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
         # Scrub emails and inline credentials before any agent sees the text
         req.text = _scrub_pii(req.text)
 
+        # Optional enriched analysis context from Impact Analyzer.
+        # Keep backward compatibility by appending to text as additional context.
+        effective_text = req.text
+        if isinstance(req.analysis_context, dict) and req.analysis_context:
+            try:
+                context_blob = json.dumps(req.analysis_context, ensure_ascii=False)
+                # Keep prompt size bounded for downstream LLM stages.
+                if len(context_blob) > 16000:
+                    context_blob = context_blob[:16000]
+                effective_text = (
+                    f"{req.text}\n\n"
+                    "## Impact Analyzer Context\n"
+                    "Use this as source-of-truth context to avoid duplicate tests and target uncovered scenarios.\n"
+                    "Before returning final tests, perform intent-level duplicate analysis: preserve one best test for duplicate intent, or merge overlapping tests into one stronger case.\n"
+                    f"{context_blob}"
+                )
+            except Exception:
+                effective_text = req.text
+
         # Normalize layers: handle legacy 'ETL Integration' and 'E2E' from older frontends
         req.layers = _normalize_layers(req.layers)
 
@@ -517,21 +537,21 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
 
         # A0
         a0 = A0Orchestrator()
-        state = a0.execute(req.text, output_dir, execution_mode, reviewer_mode,
+        state = a0.execute(effective_text, output_dir, execution_mode, reviewer_mode,
                            req.layers, effective_test_types, llm_config, req.max_test_count)
         emit(*stages[0])
         if check_cancel(): return
 
         # A1 — returns Greenfield/Brownfield (new terminology)
         a1 = A1ProjectState()
-        state.update(a1.execute(req.text))
+        state.update(a1.execute(effective_text))
         emit(*stages[1])
         if check_cancel(): return
 
         # A2 — pass project_state into domain_context so A4 can access it
         a2 = A2DomainApp(base_dir)
         domain_analysis = a2.execute(
-            req.text, state["project_state"], state["state_driven_focus"],
+            effective_text, state["project_state"], state["state_driven_focus"],
             sector_hint=req.sector_hint or "",
             llm_config=llm_config)
         state["domain_analysis"] = {
@@ -543,7 +563,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
 
         # A3
         a3 = A3Requirements(base_dir)
-        req_result = a3.execute(req.text)
+        req_result = a3.execute(effective_text)
         state.update(req_result)
         emit(*stages[3])
         if check_cancel(): return
@@ -653,7 +673,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                     domain=domain,
                     test_types=test_types,
                     project_ids=merged_project_ids,
-                    query=req.text[:500],  # Use first 500 chars as query
+                    query=effective_text[:500],  # Use first 500 chars as query
                     enabled=req.kb_enabled,
                     embedding_integration=req.embedding_integration,
                 )
@@ -677,7 +697,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
         a5 = A5TestGeneration(base_dir)
         try:
             gen = a5.execute(
-                scn["scenario_blueprints"], req.text, execution_mode, llm_config,
+                scn["scenario_blueprints"], effective_text, execution_mode, llm_config,
                 selected_exec_tags=req.execution_tags or [],
                 selected_test_types=effective_test_types,
                 progress_callback=_a5_progress if total_blueprints > 0 else None,
@@ -693,7 +713,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 print(f"[CaseGeni] A5 primary LLM failed, retrying with fallback model {fallback_llm['model']}...")
                 try:
                     gen = a5.execute(
-                        scn["scenario_blueprints"], req.text, execution_mode, fallback_llm,
+                        scn["scenario_blueprints"], effective_text, execution_mode, fallback_llm,
                         selected_exec_tags=req.execution_tags or [],
                         selected_test_types=effective_test_types,
                         progress_callback=_a5_progress if total_blueprints > 0 else None,

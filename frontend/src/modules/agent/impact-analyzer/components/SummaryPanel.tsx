@@ -38,7 +38,7 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
   const crSpecificScenarios =
     stats.cr_specific_scenarios && stats.cr_specific_scenarios.length > 0
       ? stats.cr_specific_scenarios
-      : stats.coverage_gaps.filter((gap) => gap.is_cr_specific);
+      : [];
 
   const allSelected = crSpecificScenarios.length > 0 && selectedScenarios.size === crSpecificScenarios.length;
   const selectedCount = selectedScenarios.size;
@@ -224,6 +224,7 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
     `${lowCount} Low-priority scenarios can be scheduled as deferred validation.`,
   ];
   const findingPoints = keyFindings.length > 0 ? keyFindings : fallbackFindings;
+  const showCrSpecificScenarios = false;
 
   return (
     <div className="space-y-6">
@@ -296,6 +297,7 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
       </Card>
 
       {/* CR-Specific Test Scenarios */}
+      {showCrSpecificScenarios && (
       <Card className="border-violet-200/50 bg-violet-50/30 dark:bg-violet-900/10">
         <CardHeader>
           <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -557,6 +559,7 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
           )}
         </CardContent>
       </Card>
+      )}
 
     </div>
   );
