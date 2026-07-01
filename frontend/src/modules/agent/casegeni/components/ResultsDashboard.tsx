@@ -44,9 +44,9 @@ export function ResultsDashboard({ result, selectedRunId, onResultChange, provid
   const hasGwTestCases = result.test_cases.some((tc) => !!tc.guidewire_metadata);
   const TABS: Array<{ id: Tab; label: string }> = [
     { id: "dashboard", label: "Dashboard" },
+    ...(hasGwTestCases ? [{ id: "guidewire" as Tab, label: "Guidewire Scenarios" }] : []),
     { id: "tests", label: "Test Cases" },
     { id: "traceability", label: "Traceability" },
-    ...(hasGwTestCases ? [{ id: "guidewire" as Tab, label: "Guidewire Scenarios" }] : []),
     { id: "export", label: "Export" },
   ];
   const { manifest } = result;

@@ -197,6 +197,93 @@ class AzureSearchConnector(BaseConnector):
             },
         )
 
+    async def search_by_query(
+        self,
+        query: str,
+        limit: int = 10,
+        product_filter: Optional[str] = None,
+        semantic_config: Optional[str] = "guidewire-semantic",
+    ) -> List[ContentItem]:
+        """Search the index using a real query string.
+
+        Attempts semantic search when ``semantic_config`` is given,
+        falling back to standard full-text search on any error.
+
+        Extra Guidewire-specific fields (product, release, artifactType,
+        domain, tags) are captured in each item's ``metadata``.
+        """
+        if not self.client or not self.is_connected:
+            raise ConnectionError("Not connected to Azure AI Search")
+
+        title_field = self.config.filters.get("title_field", "title")
+        content_field = self.config.filters.get("content_field", "content")
+        id_field = self.config.filters.get("id_field", "id")
+        url_field = self.config.filters.get("url_field", "url")
+
+        odata_filter = f"product eq '{product_filter}'" if product_filter else None
+        index_name = self._credential("index_name", "indexName")
+
+        async def _collect(use_semantic: bool) -> List[ContentItem]:
+            """Run the search and collect all documents into a list.
+            Wraps both the search() call AND the async iteration so that
+            a 400 raised during paged-result streaming is also caught."""
+            kwargs: Dict[str, Any] = {
+                "search_text": query,
+                "top": limit,
+            }
+            if odata_filter:
+                kwargs["filter"] = odata_filter
+            if use_semantic and semantic_config:
+                try:
+                    from azure.search.documents.models import QueryType
+                    kwargs["query_type"] = QueryType.SEMANTIC
+                    kwargs["semantic_configuration_name"] = semantic_config
+                except ImportError:
+                    pass  # SDK version doesn't support semantic — fall through
+
+            results = await self.client.search(**kwargs)
+            collected: List[ContentItem] = []
+            async for doc in results:
+                external_id = str(doc.get(id_field) or doc.get("id") or "")
+                title = str(doc.get(title_field) or external_id or "Azure Search Document")
+                content = str(doc.get(content_field) or "")
+                if not content.strip():
+                    continue
+                if not external_id:
+                    external_id = f"azure:{hash(title + content)}"
+
+                metadata: Dict[str, Any] = {
+                    "source": "azure_search",
+                    "connector": "azure_search",
+                    "index": index_name,
+                    "product": doc.get("product", ""),
+                    "release": doc.get("release", ""),
+                    "artifactType": doc.get("artifactType", ""),
+                    "domain": doc.get("domain", ""),
+                    "tags": list(doc.get("tags") or []),
+                }
+
+                collected.append(
+                    ContentItem(
+                        external_id=external_id,
+                        title=title,
+                        content=content,
+                        content_type="documentation",
+                        external_url=self._optional_str(doc.get(url_field)),
+                        metadata=metadata,
+                    )
+                )
+            return collected
+
+        # Try semantic search first; fall back to standard full-text on any error
+        # (e.g. the index doesn't have the semantic configuration defined).
+        try:
+            items = await _collect(use_semantic=True)
+        except Exception:
+            items = await _collect(use_semantic=False)
+
+        return items
+
     def _credential(self, *names: str) -> str:
         for name in names:
             value = self.config.credentials.get(name)
