@@ -738,29 +738,77 @@ def _infer_allowed_layers(
     cr = (change_request or "").lower()
 
     keyword_map = {
-        "API": ["api", "endpoint", "rest", "graphql", "service", "webhook", "request", "response", "http"],
-        "Database": ["database", "db", "sql", "query", "schema", "table", "column", "migration", "index", "transaction"],
-        "ETL": ["etl", "pipeline", "batch", "ingest", "ingestion", "transform", "warehouse", "data sync", "loader"],
+        "API": [
+            r"\bapi\b",
+            r"\bendpoints?\b",
+            r"\brest\b",
+            r"\bgraphql\b",
+            r"\bwebhook\b",
+            r"\bhttp\b",
+            r"\brequest payload\b",
+            r"\bresponse body\b",
+            r"\bstatus code\b",
+            r"\bjson response\b",
+            r"\bauth token\b",
+        ],
+        "Database": [
+            r"\bdatabase\b",
+            r"\bdb\b",
+            r"\bsql\b",
+            r"\bquery\b",
+            r"\bschema\b",
+            r"\btable\b",
+            r"\bcolumn\b",
+            r"\bmigration\b",
+            r"\bindex\b",
+            r"\btransaction\b",
+            r"\bpersist(?:ed|ence)?\b",
+        ],
+        "ETL": [
+            r"\betl\b",
+            r"\bpipeline\b",
+            r"\bbatch\b",
+            r"\bingest(?:ion)?\b",
+            r"\btransform\b",
+            r"\bwarehouse\b",
+            r"\bdata sync\b",
+            r"\bloader\b",
+            r"\bdownstream\b",
+            r"\breconciliation\b",
+        ],
     }
 
     allowed: List[str] = ["UI"]
 
-    def has_any_keyword(text: str, words: List[str]) -> bool:
-        return any(w in text for w in words)
+    def has_any_pattern(text: str, patterns: List[str]) -> bool:
+        return any(re.search(pattern, text, flags=re.IGNORECASE) for pattern in patterns)
 
-    linked_text = " ".join(
-        [
-            str(tc.impact_reason or "")
-            + " "
-            + " ".join(tc.linked_business_rules or [])
-            + " "
-            + " ".join(tc.linked_user_story_ids or [])
-            for tc in impacted_test_cases
-        ]
+    evidence_text = " ".join(
+        filter(
+            None,
+            [
+                cr,
+                *[
+                    " ".join(
+                        filter(
+                            None,
+                            [
+                                str(tc.test_case_title or ""),
+                                str(tc.expected_result or ""),
+                                " ".join(tc.test_steps or []),
+                                str(tc.linked_requirement_title or ""),
+                                " ".join(tc.linked_business_rules or []),
+                            ],
+                        )
+                    )
+                    for tc in impacted_test_cases
+                ],
+            ],
+        )
     ).lower()
 
-    for layer_name, words in keyword_map.items():
-        if has_any_keyword(cr, words) or has_any_keyword(linked_text, words):
+    for layer_name, patterns in keyword_map.items():
+        if has_any_pattern(evidence_text, patterns):
             allowed.append(layer_name)
 
     # Preserve order and uniqueness
