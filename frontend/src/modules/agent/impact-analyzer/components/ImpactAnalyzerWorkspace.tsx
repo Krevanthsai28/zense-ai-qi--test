@@ -101,7 +101,6 @@ export function ImpactAnalyzerWorkspace() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [isGeneratingBDD, setIsGeneratingBDD] = useState(false);
   const [forcePipelineRunMode, setForcePipelineRunMode] = useState(false);
-  const [selectedTreeCases, setSelectedTreeCases] = useState<{ existing: any[]; generated: any[] }>({ existing: [], generated: [] });
   const [isSelectionExportDialogOpen, setIsSelectionExportDialogOpen] = useState(false);
   const [selectedExportCaseKeys, setSelectedExportCaseKeys] = useState<Set<string>>(new Set());
   
@@ -455,35 +454,7 @@ export function ImpactAnalyzerWorkspace() {
         })),
     });
 
-    const toFromImpacted = (tc: any, idx: number) => {
-      const steps = Array.isArray(tc.test_steps) && tc.test_steps.length > 0
-        ? tc.test_steps
-        : [tc.expected_result || tc.impact_reason || "Validate impacted behavior"]; 
-      return {
-        tc_id: tc.test_case_id || `IA-IMP-${idx + 1}`,
-        test_case_name: tc.test_case_title || `Impacted test ${idx + 1}`,
-        description: tc.test_case_summary || tc.test_case_scenario || tc.test_case_description || tc.impact_reason || "Impacted test case from Impact Analyzer",
-        test_type: tc.coverage_type || "Functional",
-        layer: "UI",
-        preconditions: Array.isArray(tc.preconditions) ? tc.preconditions : [],
-        test_steps: steps.map((step: string, stepIndex: number) => ({
-          step_number: stepIndex + 1,
-          action: step,
-          expected_result: tc.expected_result || step,
-        })),
-      };
-    };
-
-    const selectedGenerated = selectedTreeCases.generated.map(toFromGenerated);
-    const selectedImpacted = selectedTreeCases.existing.map(toFromImpacted);
-    if (selectedGenerated.length + selectedImpacted.length > 0) {
-      return [...selectedGenerated, ...selectedImpacted];
-    }
-
-    const generatedFallback = (analysis.generated_test_cases || []).map(toFromGenerated);
-    if (generatedFallback.length > 0) return generatedFallback;
-
-    return (analysis.impacted_test_cases || []).map(toFromImpacted);
+    return (analysis.generated_test_cases || []).map(toFromGenerated);
   };
 
   const handleGenerateFromBDD = async (selectedOrEditedGaps?: CoverageGap[]) => {
