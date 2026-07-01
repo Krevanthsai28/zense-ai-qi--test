@@ -1,19 +1,22 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, GitBranchPlus, ListChecks, Sparkles, Download, FileJson, FileSpreadsheet, CheckCircle2, ArrowRight, Send } from "lucide-react";
+import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, GitBranchPlus, ListChecks, Sparkles, Download, CheckCircle2, ArrowRight, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useImpactAnalyzer } from "../hooks/use-impact-analyzer";
 import { InputPanel } from "./InputPanel";
 import { ImpactedTestCasesPanel } from "./ImpactedTestCasesPanel";
@@ -24,10 +27,11 @@ import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowled
 import { cn } from "@/lib/utils";
 import type { AnalysisResult, CoverageGap } from "../types";
 import type { SelectedConnectorInfo } from "@/components/knowledge";
-import { fetchKBProjects, exportAnalysisAsCSV, exportAnalysisAsJSON, generateFromBDDScenarios } from "../services/impact-analyzer.service";
+import { fetchKBProjects, exportAnalysisAsCSV, generateFromBDDScenarios } from "../services/impact-analyzer.service";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { getAgentDisplayName, getNextAgentInPipeline, resolveAgentRoute } from "@/modules/project/utils/agent-routes";
+import { toast } from "sonner";
 
 const TAB_CONFIG = {
   summary: {
@@ -46,7 +50,21 @@ const TAB_CONFIG = {
     label: "Tree View",
     icon: GitBranchPlus,
   },
+  export: {
+    label: "Export",
+    icon: Download,
+  },
 } as const;
+
+type ExportCaseItem = {
+  key: string;
+  testCaseId: string;
+  title: string;
+  type: "Impacted" | "New";
+  priority: string;
+  impactLevel?: string;
+  details?: string;
+};
 
 export function ImpactAnalyzerWorkspace() {
   const router = useRouter();
@@ -60,6 +78,8 @@ export function ImpactAnalyzerWorkspace() {
   const [isGeneratingBDD, setIsGeneratingBDD] = useState(false);
   const [forcePipelineRunMode, setForcePipelineRunMode] = useState(false);
   const [selectedTreeCases, setSelectedTreeCases] = useState<{ existing: any[]; generated: any[] }>({ existing: [], generated: [] });
+  const [isSelectionExportDialogOpen, setIsSelectionExportDialogOpen] = useState(false);
+  const [selectedExportCaseKeys, setSelectedExportCaseKeys] = useState<Set<string>>(new Set());
   
   // Refs to track pipeline state
   const hasLoadedViewResults = useRef(false);
@@ -166,10 +186,119 @@ export function ImpactAnalyzerWorkspace() {
   const isAnalyzing = status === "running";
   const isComplete = status === "complete";
   const hasError = status === "error";
+  const exportableCases = useMemo<ExportCaseItem[]>(() => {
+    if (!displayResult) return [];
+
+    const impacted = (displayResult.impacted_test_cases ?? []).map((tc) => ({
+      key: `impacted:${tc.test_case_id}`,
+      testCaseId: tc.test_case_id,
+      title: tc.test_case_title,
+      type: "Impacted" as const,
+      priority: tc.priority,
+      impactLevel: tc.impact_level,
+      details: tc.test_case_summary || tc.test_case_scenario || tc.test_case_description || tc.impact_reason,
+    }));
+
+    const generated = (displayResult.generated_test_cases ?? []).map((tc) => ({
+      key: `generated:${tc.test_case_id}`,
+      testCaseId: tc.test_case_id,
+      title: tc.test_case_title,
+      type: "New" as const,
+      priority: tc.priority,
+      details: tc.description || tc.expected_result,
+    }));
+
+    return [...impacted, ...generated];
+  }, [displayResult]);
+  const totalExportableCases = exportableCases.length;
+  const selectedExportCount = selectedExportCaseKeys.size;
+  const allExportCasesSelected = totalExportableCases > 0 && selectedExportCount === totalExportableCases;
+  const partiallySelectedExportCases = selectedExportCount > 0 && selectedExportCount < totalExportableCases;
   const nextAgentId = pipelineContext
     ? getNextAgentInPipeline(pipelineContext.pipelineAgentIds, "impact-analyzer")
     : null;
   const nextAgentName = nextAgentId ? getAgentDisplayName(nextAgentId) : null;
+
+  const downloadCSVRows = (rows: Record<string, unknown>[], filePrefix: string) => {
+    if (rows.length === 0) {
+      toast.info("No test cases available to export.");
+      return;
+    }
+
+    const keys = Array.from(new Set(rows.flatMap(Object.keys)));
+    const escape = (value: unknown) => {
+      const text = Array.isArray(value)
+        ? value.map((item) => String(item ?? "").trim()).filter(Boolean).join(" | ")
+        : String(value ?? "");
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+
+    const csv = [
+      keys.join(","),
+      ...rows.map((row) => keys.map((key) => escape(row[key])).join(",")),
+    ].join("\n");
+
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${filePrefix}-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportAllTestCases = () => {
+    if (!displayResult) return;
+    exportAnalysisAsCSV(displayResult);
+    toast.success("Exported impacted and new test cases.");
+  };
+
+  const handleOpenSelectionExportDialog = () => {
+    const allKeys = exportableCases.map((item) => item.key);
+    setSelectedExportCaseKeys(new Set(allKeys));
+    setIsSelectionExportDialogOpen(true);
+  };
+
+  const handleToggleAllSelectionForExport = (checked: boolean) => {
+    if (!checked) {
+      setSelectedExportCaseKeys(new Set());
+      return;
+    }
+    setSelectedExportCaseKeys(new Set(exportableCases.map((item) => item.key)));
+  };
+
+  const handleToggleSingleSelectionForExport = (key: string, checked: boolean) => {
+    setSelectedExportCaseKeys((previous) => {
+      const next = new Set(previous);
+      if (checked) {
+        next.add(key);
+      } else {
+        next.delete(key);
+      }
+      return next;
+    });
+  };
+
+  const handleExportSelectedTestCases = () => {
+    const selectedCases = exportableCases.filter((item) => selectedExportCaseKeys.has(item.key));
+    if (selectedCases.length === 0) {
+      toast.error("Select at least one test case to export.");
+      return;
+    }
+
+    const rows = selectedCases.map((item) => ({
+      Type: item.type,
+      "Test Case ID": item.testCaseId,
+      Title: item.title,
+      Priority: item.priority,
+      "Impact Level": item.impactLevel || "",
+      Details: item.details || "",
+    }));
+
+    downloadCSVRows(rows, "impact-analysis-selected-tests");
+    setIsSelectionExportDialogOpen(false);
+    toast.success(`Exported ${selectedCases.length} selected test case${selectedCases.length === 1 ? "" : "s"}.`);
+  };
 
   console.log('[ImpactAnalyzerWorkspace] Render state:', {
     status,
@@ -442,39 +571,18 @@ export function ImpactAnalyzerWorkspace() {
             </div>
             <h1 className="text-3xl font-bold">Impact Analysis Results</h1>
           </div>
-          <div className="flex items-center gap-2">
-            {displayResult.timestamp && (
-              <div className="text-right text-xs text-muted-foreground">
-                <p>
-                  {new Date(displayResult.timestamp).toLocaleString()}
-                </p>
-              </div>
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline" className="gap-2">
-                  <Download className="w-4 h-4" />
-                  Export
-                  <ChevronDown className="w-3 h-3" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={() => exportAnalysisAsCSV(displayResult)} className="gap-2">
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <span>Export as CSV</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => exportAnalysisAsJSON(displayResult)} className="gap-2">
-                  <FileJson className="w-4 h-4" />
-                  <span>Export as JSON</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+          {displayResult.timestamp && (
+            <div className="text-right text-xs text-muted-foreground">
+              <p>
+                {new Date(displayResult.timestamp).toLocaleString()}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid h-auto w-full grid-cols-1 gap-2 rounded-2xl bg-muted/60 p-2 lg:grid-cols-4">
+          <TabsList className="grid h-auto w-full grid-cols-1 gap-2 rounded-2xl bg-muted/60 p-2 lg:grid-cols-5">
             {(Object.entries(TAB_CONFIG) as Array<[keyof typeof TAB_CONFIG, (typeof TAB_CONFIG)[keyof typeof TAB_CONFIG]]>).map(([key, tab]) => {
               const Icon = tab.icon;
               const count = key === "impacted"
@@ -611,7 +719,150 @@ export function ImpactAnalyzerWorkspace() {
               )}
             </div>
           </TabsContent>
+
+          <TabsContent value="export" className="space-y-4 mt-6">
+            <div className="space-y-4">
+              <div className="rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5">
+                <h2 className="text-xl font-semibold">Export Test Cases</h2>
+                <p className="text-sm text-muted-foreground">
+                  Export impacted and newly generated test cases as a single package, or choose only the test cases you want.
+                </p>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-3">
+                <Card className="p-5 space-y-3">
+                  <div>
+                    <p className="font-semibold">1) Export All Test Cases</p>
+                    <p className="text-sm text-muted-foreground">
+                      Exports impacted + new tests together.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Badge variant="outline" className="font-mono text-xs">
+                      {totalExportableCases} total
+                    </Badge>
+                    <Button
+                      size="sm"
+                      className="gap-2"
+                      onClick={handleExportAllTestCases}
+                      disabled={totalExportableCases === 0}
+                    >
+                      <Download className="w-4 h-4" />
+                      Export All
+                    </Button>
+                  </div>
+                </Card>
+
+                <Card className="p-5 space-y-3">
+                  <div>
+                    <p className="font-semibold">2) Export by Selection</p>
+                    <p className="text-sm text-muted-foreground">
+                      Pick impacted and new tests from a combined list before exporting.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Badge variant="outline" className="font-mono text-xs">
+                      Select then export
+                    </Badge>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleOpenSelectionExportDialog}
+                      disabled={totalExportableCases === 0}
+                    >
+                      Choose Tests
+                    </Button>
+                  </div>
+                </Card>
+
+                <Card className="p-5 space-y-3 opacity-70">
+                  <div>
+                    <p className="font-semibold">3) Export to JIRA</p>
+                    <p className="text-sm text-muted-foreground">
+                      Planned — JIRA sync will be available in a future update.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Badge variant="outline" className="font-mono text-xs">
+                      Planned
+                    </Badge>
+                    <Button size="sm" variant="secondary" disabled>
+                      JIRA Export
+                    </Button>
+                  </div>
+                </Card>
+              </div>
+            </div>
+          </TabsContent>
         </Tabs>
+
+        <Dialog open={isSelectionExportDialogOpen} onOpenChange={setIsSelectionExportDialogOpen}>
+          <DialogContent className="max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>Select Test Cases to Export</DialogTitle>
+              <DialogDescription>
+                Choose from impacted and new tests, then export only your selection.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  checked={
+                    partiallySelectedExportCases
+                      ? "indeterminate"
+                      : allExportCasesSelected
+                  }
+                  onCheckedChange={(checked) => handleToggleAllSelectionForExport(checked === true)}
+                  aria-label="Select all test cases"
+                />
+                <p className="text-sm font-medium">Select all</p>
+              </div>
+              <Badge variant="outline" className="font-mono text-xs">
+                {selectedExportCount}/{totalExportableCases}
+              </Badge>
+            </div>
+
+            <ScrollArea className="max-h-[360px] rounded-md border">
+              <div className="divide-y">
+                {exportableCases.map((item) => (
+                  <div key={item.key} className="flex items-start gap-3 px-3 py-2">
+                    <Checkbox
+                      checked={selectedExportCaseKeys.has(item.key)}
+                      onCheckedChange={(checked) => handleToggleSingleSelectionForExport(item.key, checked === true)}
+                      aria-label={`Select ${item.testCaseId}`}
+                      className="mt-1"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium">{item.title || item.testCaseId}</p>
+                        <Badge variant="outline" className="text-[10px]">{item.type}</Badge>
+                        <Badge variant="secondary" className="text-[10px]">{item.priority}</Badge>
+                        {item.impactLevel && (
+                          <Badge variant="secondary" className="text-[10px]">{item.impactLevel}</Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground">{item.testCaseId}</p>
+                      {item.details && (
+                        <p className="text-xs text-muted-foreground line-clamp-2">{item.details}</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </ScrollArea>
+
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsSelectionExportDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleExportSelectedTestCases} disabled={selectedExportCount === 0} className="gap-2">
+                <Download className="w-4 h-4" />
+                Export Selected
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {pipelineContext && !isViewResultsMode && (
           <div className="rounded-xl border border-primary/20 bg-primary/5 p-5">
