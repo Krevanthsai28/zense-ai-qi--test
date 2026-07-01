@@ -671,13 +671,11 @@ def _format_casegeni_input(change_request: str) -> str:
         "## Impact Context Objective\n"
         "Use the impacted tests and KG/KB relation context to generate high-value net-new tests for the change request.\n\n"
         "## Generation Constraints\n"
-        "- Prioritize and list CR-explicit scenarios first in the output.\n"
         "- Do NOT generate test cases that validate generation policy/configuration itself.\n"
         "- Treat layer/type/allowlist/exclusion controls as internal generation rules, not test scenarios.\n"
+        "- Ignore instruction phrasing and control metadata; generate only business-behavior test cases from the CR and impacted context.\n"
         "- Focus on business behavior and user/system outcomes impacted by the CR.\n"
-        "- Perform semantic duplicate-intent review before finalizing output.\n"
-        "- If two generated tests validate the same intent, preserve only one best test.\n"
-        "- If overlapping tests contain complementary steps/assertions, merge into one stronger test case.\n"
+        "- Keep scenarios precise and execution-ready; avoid meta/instructional wording in titles and expected outcomes.\n"
     )
 
 
@@ -842,60 +840,6 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
     )
 
 
-def _is_meta_policy_generated_test(test_case: GeneratedTestCase) -> bool:
-    text = " ".join([
-        test_case.test_case_title or "",
-        test_case.description or "",
-        " ".join(test_case.acceptance_criteria or []),
-    ]).lower()
-
-    meta_patterns = [
-        "cr-explicit",
-        "cr-explicit scenarios",
-        "scenario first",
-        "shows cr-explicit scenario first",
-        "priority in api ordering",
-        "case-insensitive cr-explicit",
-        "rendered search results list",
-        "returned list",
-        "repeated retrieval",
-        "permitted execution layer",
-        "unsupported layer token",
-        "generation |",
-        "policy/configuration",
-    ]
-    return any(pattern in text for pattern in meta_patterns)
-
-
-def _normalize_for_dedupe(value: str) -> str:
-    text = (value or "").lower()
-    text = re.sub(r"\b(ui|api|database|db|etl)\b", "", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    text = re.sub(r"[^a-z0-9 ]+", "", text)
-    return text
-
-
-def _dedupe_generated_tests(test_cases: List[GeneratedTestCase]) -> List[GeneratedTestCase]:
-    seen: set[str] = set()
-    deduped: List[GeneratedTestCase] = []
-
-    for test_case in test_cases:
-        ac_signature = " | ".join((_normalize_for_dedupe(ac) for ac in (test_case.acceptance_criteria or [])[:3]))
-        key = " || ".join([
-            _normalize_for_dedupe(test_case.test_case_title),
-            _normalize_for_dedupe(test_case.description),
-            ac_signature,
-            _normalize_for_dedupe(test_case.scenario_type or "functional"),
-        ])
-
-        if key in seen:
-            continue
-        seen.add(key)
-        deduped.append(test_case)
-
-    return deduped
-
-
 def _generate_tests_via_casegeni(
     change_request: str,
     impacted_test_cases: List[ImpactedTestCase],
@@ -970,12 +914,9 @@ def _generate_tests_via_casegeni(
             if scenario_type == "exception handling":
                 continue
             mapped = _to_generated_test_case(tc, idx)
-            if _is_meta_policy_generated_test(mapped):
-                continue
             generated.append(mapped)
 
-        deduped = _dedupe_generated_tests(generated)
-        return deduped[:40]
+        return generated[:40]
     except Exception as exc:
         logger.warning("[ImpactAnalyzer] CaseGeni integration exception: %s", exc)
         return []

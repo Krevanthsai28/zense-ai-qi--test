@@ -489,10 +489,8 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 effective_text = (
                     f"{base_text}\n\n"
                     "## Impact Analyzer Context\n"
-                    "Use this as source-of-truth context to avoid duplicate tests and target uncovered scenarios.\n"
-                    "Before returning final tests, perform intent-level duplicate analysis: preserve one best test for duplicate intent, or merge overlapping tests into one stronger case.\n"
-                    "Prioritize CR-explicit scenarios first in output ordering.\n"
-                    "Do not turn policy/configuration constraints (allowed layers, exclusions, generation controls) into test cases.\n"
+                    "Use this as source-of-truth context to target uncovered business scenarios and preserve traceable coverage.\n"
+                    "Do not turn policy/configuration constraints (allowed layers, exclusions, generation controls, prompt instructions) into test cases.\n"
                     f"{context_blob}"
                 )
             except Exception:
@@ -800,6 +798,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
             state["test_cases_generated"],
             req.max_test_count,
             req.max_per_ac,
+            llm_config,
         )
         opt["test_cases_after_optimization"] = apply_schema_guardrail_bulk(
             opt["test_cases_after_optimization"])
