@@ -304,10 +304,10 @@ export function exportAnalysisAsJSON(result: AnalysisResult): void {
 // ─── Priority mapping from CaseGeni P0/P1/P2/P3 → ImpactPriority ────────────
 
 function mapCaseGeniPriority(p: string): ImpactPriority {
-  const n = (p ?? "").toLowerCase().trim();
-  if (n === "p0" || n === "mandatory") return "Mandatory";
-  if (n === "p1" || n === "high") return "High";
-  if (n === "p3" || n === "low" || n === "exclusions") return "Low";
+  const n = (p ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (n.includes("p0") || n.includes("mandatory")) return "Mandatory";
+  if (n.includes("p1") || n.includes("high")) return "High";
+  if (n.includes("p3") || n.includes("low") || n.includes("exclusion")) return "Low";
   return "Medium";
 }
 
@@ -325,6 +325,38 @@ export async function generateFromBDDScenarios(
     llmProvider?: string;
   },
 ): Promise<GeneratedTestCase[]> {
+  const normalizeText = (value: unknown): string =>
+    String(value ?? "").replace(/\s+/g, " ").trim();
+
+  const isInstructionalOrPolicyText = (value: unknown): boolean => {
+    const text = normalizeText(value).toLowerCase();
+    if (!text) return false;
+
+    const policyTerms = [
+      "test case title",
+      "instructional language",
+      "outcome-only title",
+      "wording in the title",
+      "empty title",
+      "empty test case",
+      "guidance wording",
+      "required-field validation message",
+      "maximum-length title",
+    ];
+    if (policyTerms.some((term) => text.includes(term))) return true;
+
+    if (/^(accept|reject)\b/.test(text) && text.includes("title")) return true;
+    return false;
+  };
+
+  const firstValidText = (...candidates: unknown[]): string | undefined => {
+    for (const candidate of candidates) {
+      const cleaned = normalizeText(candidate);
+      if (cleaned && !isInstructionalOrPolicyText(cleaned)) return cleaned;
+    }
+    return undefined;
+  };
+
   const runId = getCurrentPipelineRunId();
   const scenarioUnits = bddGaps
     .flatMap((gap) => (gap.bdd_scenarios ?? []).map((scenario, scenarioIndex) => ({
@@ -366,6 +398,9 @@ export async function generateFromBDDScenarios(
         `- Generate only UI-layer functional test cases.\n` +
         `- Exclude exception-handling scenarios.\n` +
         `- Generate between 6 and 8 test cases for this single scenario.\n\n` +
+        `- Do NOT generate policy/configuration validation checklist items.\n` +
+        `- Reject instructional/meta wording in titles (e.g., accept/reject instruction text).\n` +
+        `- Generate executable business-behavior test cases only.\n\n` +
         scenarioBlock;
 
       const requestBody: Record<string, unknown> = {
@@ -419,22 +454,27 @@ export async function generateFromBDDScenarios(
             const step = (obj.step ?? obj.action ?? obj.description ?? "") as string;
             const exp = (obj.expected ?? obj.expected_result ?? "") as string;
             return exp ? `${step} → ${exp}` : step;
-          })
+          }).map((line) => normalizeText(line)).filter((line) => line && !isInstructionalOrPolicyText(line))
         : [];
 
-      const expectedResult = String((t.expected_result ?? t.expected ?? "") as string).trim() || undefined;
+      const expectedResult = firstValidText(t.expected_result, t.expected);
 
       const ac: string[] =
         steps.length > 0
           ? steps
-          : [expectedResult || "Then the system behaves as expected."];
+          : (expectedResult ? [expectedResult] : []);
+
+      const title = firstValidText(t.title, t.test_case_title);
+      const description = firstValidText(t.objective, t.description, t.ac_text) ?? "";
+      if (!title) return [];
+      if (ac.length === 0 && !description) return [];
 
       return [{
         test_case_id:
           (t.test_case_id as string)
           || `BDD-${String(mappedCases.length + idx + 1).padStart(4, "0")}`,
-        test_case_title: (t.title ?? t.test_case_title ?? `BDD scenario ${idx + 1}`) as string,
-        description: (t.objective ?? t.description ?? t.ac_text ?? "") as string,
+        test_case_title: title,
+        description,
         preconditions: listify(t.preconditions),
         test_data: listify(t.test_data),
         expected_result: expectedResult,

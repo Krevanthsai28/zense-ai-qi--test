@@ -817,10 +817,44 @@ def _infer_allowed_layers(
     return ordered or ["UI"]
 
 
-def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
-    title = tc.get("title") or tc.get("test_case_title") or tc.get("name") or f"Generated test case {idx}"
+def _to_generated_test_case(tc: dict[str, Any], idx: int) -> Optional[GeneratedTestCase]:
+    def _normalize_text(value: Any) -> str:
+        return re.sub(r"\s+", " ", str(value or "")).strip()
+
+    def _is_instructional_or_policy_text(value: Any) -> bool:
+        text = _normalize_text(value).lower()
+        if not text:
+            return False
+
+        policy_terms = [
+            "test case title",
+            "instructional language",
+            "outcome-only title",
+            "wording in the title",
+            "empty title",
+            "empty test case",
+        ]
+        if any(term in text for term in policy_terms):
+            return True
+
+        if re.match(r"^(accept|reject)\b", text) and "title" in text:
+            return True
+
+        return False
+
+    def _first_valid_text(*candidates: Any) -> Optional[str]:
+        for candidate in candidates:
+            cleaned = _normalize_text(candidate)
+            if cleaned and not _is_instructional_or_policy_text(cleaned):
+                return cleaned
+        return None
+
+    title = _first_valid_text(tc.get("title"), tc.get("test_case_title"), tc.get("name"))
+    if not title:
+        return None
+
     tc_id = tc.get("test_id") or tc.get("id") or tc.get("test_case_id") or f"GEN-TC-{idx:03d}"
-    objective = tc.get("objective") or tc.get("description") or "Generated from CaseGeni for impact coverage."
+    objective = _first_valid_text(tc.get("objective"), tc.get("description")) or ""
     raw_priority = str(tc.get("priority") or "Medium").strip()
     normalized = raw_priority.lower()
     if normalized in {"p0", "mandatory"}:
@@ -841,19 +875,25 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
             if isinstance(s, dict):
                 step_txt = s.get("step") or s.get("action") or s.get("description")
                 expected_txt = s.get("expected") or s.get("expected_result")
-                if step_txt and expected_txt:
-                    ac.append(f"When {step_txt}, then {expected_txt}")
-                elif step_txt:
-                    ac.append(str(step_txt))
-            elif isinstance(s, str) and s.strip():
-                ac.append(s.strip())
+                valid_step = _first_valid_text(step_txt)
+                valid_expected = _first_valid_text(expected_txt)
+                if valid_step and valid_expected:
+                    ac.append(f"When {valid_step}, then {valid_expected}")
+                elif valid_step:
+                    ac.append(valid_step)
+            elif isinstance(s, str):
+                valid_line = _first_valid_text(s)
+                if valid_line:
+                    ac.append(valid_line)
 
+    expected = _first_valid_text(tc.get("expected_result"), tc.get("expected"))
     if not ac:
-        expected = tc.get("expected_result") or tc.get("expected")
         if expected:
             ac = [f"Then {expected}"]
+        elif objective:
+            ac = [objective]
         else:
-            ac = ["Then the system should behave as expected for the impacted change scope"]
+            return None
 
     def _to_str_list(value: Any) -> Optional[List[str]]:
         if value is None:
@@ -866,8 +906,7 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
 
     preconditions = _to_str_list(tc.get("preconditions"))
     test_data = _to_str_list(tc.get("test_data"))
-    expected_result_raw = tc.get("expected_result") or tc.get("expected")
-    expected_result = str(expected_result_raw).strip() if expected_result_raw else None
+    expected_result = expected
     layer_raw = tc.get("test_case_layer") or tc.get("layer") or "UI"
     scenario_type_raw = tc.get("scenario_type") or tc.get("test_type") or "Functional"
     layer = str(layer_raw).strip() or "UI"
@@ -962,7 +1001,8 @@ def _generate_tests_via_casegeni(
             if scenario_type == "exception handling":
                 continue
             mapped = _to_generated_test_case(tc, idx)
-            generated.append(mapped)
+            if mapped:
+                generated.append(mapped)
 
         return generated[:40]
     except Exception as exc:

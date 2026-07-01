@@ -999,9 +999,10 @@ function computePriorityFromGraphSignals(params: {
 
 function normalizePriorityLabel(priority: string | null | undefined): ImpactPriority {
   const normalized = normalizeToken(priority ?? "");
-  if (normalized === "mandatory" || normalized === "p0") return "Mandatory";
-  if (normalized === "high" || normalized === "p1") return "High";
-  if (normalized === "medium" || normalized === "p2") return "Medium";
+  if (normalized.includes("mandatory") || normalized.includes("p0")) return "Mandatory";
+  if (normalized.includes("high") || normalized.includes("p1")) return "High";
+  if (normalized.includes("medium") || normalized.includes("p2")) return "Medium";
+  if (normalized.includes("low") || normalized.includes("p3")) return "Low";
   return "Low";
 }
 
