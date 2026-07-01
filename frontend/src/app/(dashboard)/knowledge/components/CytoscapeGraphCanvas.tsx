@@ -17,6 +17,7 @@ interface CytoscapeGraphCanvasProps {
 }
 
 const NODE_COLORS: Record<string, string> = {
+  project: '#1e293b',
   module: '#7c3aed',
   component: '#0891b2',
   business_capability: '#6d28d9',
@@ -250,15 +251,31 @@ export function CytoscapeGraphCanvas({
           style: {
             shape: useCircularNodes ? 'ellipse' : 'roundrectangle',
             label: 'data(label)',
-            width: useCircularNodes ? 120 : 150,
-            height: useCircularNodes ? 120 : 56,
+            width: (ele: { data: (key: string) => unknown }) => {
+              const type = String(ele.data('type') ?? '');
+              if (type === 'project') return useCircularNodes ? 164 : 214;
+              return useCircularNodes ? 120 : 150;
+            },
+            height: (ele: { data: (key: string) => unknown }) => {
+              const type = String(ele.data('type') ?? '');
+              if (type === 'project') return useCircularNodes ? 164 : 70;
+              return useCircularNodes ? 120 : 56;
+            },
             padding: '10px',
             'background-color': 'data(color)',
             color: '#f8fafc',
-            'font-size': useCircularNodes ? 9 : 10,
+            'font-size': (ele: { data: (key: string) => unknown }) => {
+              const type = String(ele.data('type') ?? '');
+              if (type === 'project') return useCircularNodes ? 11 : 12;
+              return useCircularNodes ? 9 : 10;
+            },
             'font-weight': 600,
             'text-wrap': 'wrap',
-            'text-max-width': useCircularNodes ? '88px' : '120px',
+            'text-max-width': (ele: { data: (key: string) => unknown }) => {
+              const type = String(ele.data('type') ?? '');
+              if (type === 'project') return useCircularNodes ? '124px' : '174px';
+              return useCircularNodes ? '88px' : '120px';
+            },
             'text-valign': 'center',
             'text-halign': 'center',
             'border-width': 1.5,

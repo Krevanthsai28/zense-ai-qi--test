@@ -1762,7 +1762,7 @@ const graphBuildCache = new Map<string, KnowledgeGraph>();
 const EXTRACTION_PROMPT_VERSION = 'v19';
 // v21: display test case IDs on graph nodes while preserving hidden test case
 // title/summary/scenario/description metadata for downstream agents.
-const GRAPH_BUILD_VERSION = 'v21';
+const GRAPH_BUILD_VERSION = 'v22';
 
 function buildBusinessRuleFallbackByStory(graph: KnowledgeGraph): Map<string, string[]> {
   const nodeTypeById = new Map<string, EnterpriseNodeKind>();
@@ -8047,6 +8047,41 @@ function appendImpactHopRelations(graph: KnowledgeGraph): void {
   }
 }
 
+function attachProjectUmbrellaNode(graph: KnowledgeGraph, projectId: string): void {
+  const normalizedProjectId = projectId.trim();
+  if (!normalizedProjectId) return;
+
+  const parentNodeId = `project:${slugify(normalizedProjectId)}`;
+  pushNodeIfMissing(graph, {
+    id: parentNodeId,
+    label: normalizedProjectId,
+    type: 'project',
+    group: 'project',
+    score: 1,
+    metadata: {
+      projectId: normalizedProjectId,
+      role: 'parent',
+    },
+  });
+
+  const nodeIds = Array.from(new Set(graph.nodes.map((node) => node.id)));
+  for (const nodeId of nodeIds) {
+    if (nodeId === parentNodeId) continue;
+    pushEdgeIfMissing(
+      graph,
+      parentNodeId,
+      nodeId,
+      'IN_PROJECT',
+      'weak',
+      0.4,
+      1,
+      1,
+      false,
+      ['project-umbrella'],
+    );
+  }
+}
+
 function normalizeNodeTypeFromLLM(raw: string): EnterpriseNodeKind | null {
   const t = (raw ?? '').toLowerCase().replace(/[\s_\-]/g, '');
   const map: Record<string, EnterpriseNodeKind> = {
@@ -8514,6 +8549,7 @@ export async function getKnowledgeGraph(
   attachTraceLinks(graph, links);
   await appendIntraTypeRelationsWithLLM(graph, items);
   appendImpactHopRelations(graph);
+  attachProjectUmbrellaNode(graph, projectId);
 
   const postPassTcBrEdges = propagateTestCaseBusinessRuleEdgesFromAcBindings(
     graph,

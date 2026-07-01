@@ -42,6 +42,7 @@ const graphCache = new Map<string, KnowledgeGraph>();
 const sideInfoCache = new Map<string, GraphSideInfo>();
 
 const NODE_COLORS: Record<string, string> = {
+  project: '#1e293b',
   module: '#7c3aed',
   component: '#0891b2',
   business_capability: '#6d28d9',

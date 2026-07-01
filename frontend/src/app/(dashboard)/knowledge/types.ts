@@ -375,7 +375,7 @@ export interface ImpactAnalysis {
 export interface GraphNode {
   id: string;
   label: string;
-  type: ContentType | 'module' | 'component';
+  type: ContentType | 'module' | 'component' | 'project';
   group?: AgentSource | string;
   size?: number;
   // Scoring & evidence
