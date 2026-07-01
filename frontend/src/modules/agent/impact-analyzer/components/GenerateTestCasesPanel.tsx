@@ -471,7 +471,7 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
                         })()}
                       </td>
                       <td className="px-3 py-2.5 min-w-0 max-w-xs">
-                        <span className="line-clamp-1">{tc.test_case_title}</span>
+                        <span className="whitespace-normal break-words">{tc.test_case_title}</span>
                       </td>
                       <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-0.5">

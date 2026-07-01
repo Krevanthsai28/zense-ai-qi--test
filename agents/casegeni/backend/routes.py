@@ -474,9 +474,12 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
         # Scrub emails and inline credentials before any agent sees the text
         req.text = _scrub_pii(req.text)
 
+        # Keep the base CR text clean for requirement/scenario extraction stages.
+        base_text = req.text
+
         # Optional enriched analysis context from Impact Analyzer.
         # Keep backward compatibility by appending to text as additional context.
-        effective_text = req.text
+        effective_text = base_text
         if isinstance(req.analysis_context, dict) and req.analysis_context:
             try:
                 context_blob = json.dumps(req.analysis_context, ensure_ascii=False)
@@ -484,14 +487,16 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 if len(context_blob) > 16000:
                     context_blob = context_blob[:16000]
                 effective_text = (
-                    f"{req.text}\n\n"
+                    f"{base_text}\n\n"
                     "## Impact Analyzer Context\n"
                     "Use this as source-of-truth context to avoid duplicate tests and target uncovered scenarios.\n"
                     "Before returning final tests, perform intent-level duplicate analysis: preserve one best test for duplicate intent, or merge overlapping tests into one stronger case.\n"
+                    "Prioritize CR-explicit scenarios first in output ordering.\n"
+                    "Do not turn policy/configuration constraints (allowed layers, exclusions, generation controls) into test cases.\n"
                     f"{context_blob}"
                 )
             except Exception:
-                effective_text = req.text
+                effective_text = base_text
 
         # Normalize layers: handle legacy 'ETL Integration' and 'E2E' from older frontends
         req.layers = _normalize_layers(req.layers)
@@ -537,21 +542,21 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
 
         # A0
         a0 = A0Orchestrator()
-        state = a0.execute(effective_text, output_dir, execution_mode, reviewer_mode,
+        state = a0.execute(base_text, output_dir, execution_mode, reviewer_mode,
                            req.layers, effective_test_types, llm_config, req.max_test_count)
         emit(*stages[0])
         if check_cancel(): return
 
         # A1 — returns Greenfield/Brownfield (new terminology)
         a1 = A1ProjectState()
-        state.update(a1.execute(effective_text))
+        state.update(a1.execute(base_text))
         emit(*stages[1])
         if check_cancel(): return
 
         # A2 — pass project_state into domain_context so A4 can access it
         a2 = A2DomainApp(base_dir)
         domain_analysis = a2.execute(
-            effective_text, state["project_state"], state["state_driven_focus"],
+            base_text, state["project_state"], state["state_driven_focus"],
             sector_hint=req.sector_hint or "",
             llm_config=llm_config)
         state["domain_analysis"] = {
@@ -563,7 +568,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
 
         # A3
         a3 = A3Requirements(base_dir)
-        req_result = a3.execute(effective_text)
+        req_result = a3.execute(base_text)
         state.update(req_result)
         emit(*stages[3])
         if check_cancel(): return

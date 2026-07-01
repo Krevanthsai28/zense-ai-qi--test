@@ -132,6 +132,7 @@ export async function streamAnalysis(
   };
 
   let completedResult: AnalysisResult | null = null;
+  let streamError: string | null = null;
 
   await streamAgent<unknown>({
     agentCode: AGENT_CODE,
@@ -139,16 +140,34 @@ export async function streamAnalysis(
     runId: runId ?? undefined,
     signal: options?.signal,
     onEvent: (rawEvent) => {
-      const payload = rawEvent.data as StreamEvent;
+      const rawPayload = rawEvent.data as Record<string, unknown> | null;
+      const normalizedType =
+        (rawPayload?.type as string | undefined)
+        ?? (rawPayload?.event as string | undefined)
+        ?? (rawEvent.name ?? undefined)
+        ?? "progress";
+
+      const payload = {
+        ...(rawPayload ?? {}),
+        type: normalizedType,
+      } as StreamEvent;
+
       onEvent(payload);
 
       if (payload?.type === "complete" && payload.result) {
         completedResult = payload.result;
       }
+
+      if (payload?.type === "error") {
+        streamError = payload.error || "Impact Analyzer stream failed";
+      }
     },
   });
 
   if (!completedResult) {
+    if (streamError) {
+      throw new Error(streamError);
+    }
     throw new Error("Impact Analyzer stream ended without a completion payload.");
   }
 

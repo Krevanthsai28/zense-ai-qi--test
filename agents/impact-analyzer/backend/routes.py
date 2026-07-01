@@ -664,19 +664,17 @@ def _extract_casegeni_result_from_sse(lines: Any) -> Optional[dict[str, Any]]:
     return None
 
 
-def _format_casegeni_input(change_request: str, coverage_gaps: List[CoverageGap]) -> str:
-    gaps_text = "\n".join(
-        [f"- {g.gap_id}: {g.description} (severity={g.severity}, suggested_tests={g.suggested_test_count})" for g in coverage_gaps]
-    )
+def _format_casegeni_input(change_request: str) -> str:
     return (
         "# Impact Analyzer Request\n\n"
         f"Change Request:\n{change_request}\n\n"
-        "## Coverage Gaps to Address\n"
-        f"{gaps_text or '- No explicit gaps; generate regression-strengthening tests.'}\n\n"
+        "## Impact Context Objective\n"
+        "Use the impacted tests and KG/KB relation context to generate high-value net-new tests for the change request.\n\n"
         "## Generation Constraints\n"
-        "- Generate only UI-layer functional test cases.\n"
-        "- Exclude exception-handling scenarios.\n"
-        "- For each scenario/acceptance-criterion, keep generated count between 6 and 8 tests.\n"
+        "- Prioritize and list CR-explicit scenarios first in the output.\n"
+        "- Do NOT generate test cases that validate generation policy/configuration itself.\n"
+        "- Treat layer/type/allowlist/exclusion controls as internal generation rules, not test scenarios.\n"
+        "- Focus on business behavior and user/system outcomes impacted by the CR.\n"
         "- Perform semantic duplicate-intent review before finalizing output.\n"
         "- If two generated tests validate the same intent, preserve only one best test.\n"
         "- If overlapping tests contain complementary steps/assertions, merge into one stronger test case.\n"
@@ -686,7 +684,6 @@ def _format_casegeni_input(change_request: str, coverage_gaps: List[CoverageGap]
 def _build_casegeni_analysis_context(
     change_request: str,
     impacted_test_cases: List[ImpactedTestCase],
-    coverage_gaps: List[CoverageGap],
     kb_project_ids: Optional[List[str]],
 ) -> dict[str, Any]:
     project_ids = _normalized_kb_project_ids(kb_project_ids)
@@ -706,17 +703,6 @@ def _build_casegeni_analysis_context(
             "linked_business_rules": tc.linked_business_rules or [],
         }
         for tc in impacted_test_cases
-    ]
-
-    gaps = [
-        {
-            "gap_id": g.gap_id,
-            "description": g.description,
-            "affected_area": g.affected_area,
-            "severity": g.severity,
-            "suggested_test_count": g.suggested_test_count,
-        }
-        for g in coverage_gaps
     ]
 
     relation_hints: dict[str, list[str]] = {
@@ -743,7 +729,6 @@ def _build_casegeni_analysis_context(
         "change_request": change_request,
         "kb_project_ids": project_ids,
         "impacted_tests": impacted,
-        "coverage_gaps": gaps,
         "kg_relation_context": relation_hints,
     }
 
@@ -857,6 +842,60 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> GeneratedTestCase:
     )
 
 
+def _is_meta_policy_generated_test(test_case: GeneratedTestCase) -> bool:
+    text = " ".join([
+        test_case.test_case_title or "",
+        test_case.description or "",
+        " ".join(test_case.acceptance_criteria or []),
+    ]).lower()
+
+    meta_patterns = [
+        "cr-explicit",
+        "cr-explicit scenarios",
+        "scenario first",
+        "shows cr-explicit scenario first",
+        "priority in api ordering",
+        "case-insensitive cr-explicit",
+        "rendered search results list",
+        "returned list",
+        "repeated retrieval",
+        "permitted execution layer",
+        "unsupported layer token",
+        "generation |",
+        "policy/configuration",
+    ]
+    return any(pattern in text for pattern in meta_patterns)
+
+
+def _normalize_for_dedupe(value: str) -> str:
+    text = (value or "").lower()
+    text = re.sub(r"\b(ui|api|database|db|etl)\b", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"[^a-z0-9 ]+", "", text)
+    return text
+
+
+def _dedupe_generated_tests(test_cases: List[GeneratedTestCase]) -> List[GeneratedTestCase]:
+    seen: set[str] = set()
+    deduped: List[GeneratedTestCase] = []
+
+    for test_case in test_cases:
+        ac_signature = " | ".join((_normalize_for_dedupe(ac) for ac in (test_case.acceptance_criteria or [])[:3]))
+        key = " || ".join([
+            _normalize_for_dedupe(test_case.test_case_title),
+            _normalize_for_dedupe(test_case.description),
+            ac_signature,
+            _normalize_for_dedupe(test_case.scenario_type or "functional"),
+        ])
+
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(test_case)
+
+    return deduped
+
+
 def _generate_tests_via_casegeni(
     change_request: str,
     impacted_test_cases: List[ImpactedTestCase],
@@ -874,13 +913,12 @@ def _generate_tests_via_casegeni(
     analysis_context = _build_casegeni_analysis_context(
         change_request=change_request,
         impacted_test_cases=impacted_test_cases,
-        coverage_gaps=coverage_gaps,
         kb_project_ids=kb_project_ids,
     )
     analysis_context["allowed_layers"] = allowed_layers
 
     payload: dict[str, Any] = {
-        "text": _format_casegeni_input(change_request, coverage_gaps),
+        "text": _format_casegeni_input(change_request),
         "analysis_context": analysis_context,
         "execution_mode": "online",
         "reviewer_mode": "online",
@@ -931,9 +969,13 @@ def _generate_tests_via_casegeni(
                 continue
             if scenario_type == "exception handling":
                 continue
-            generated.append(_to_generated_test_case(tc, idx))
+            mapped = _to_generated_test_case(tc, idx)
+            if _is_meta_policy_generated_test(mapped):
+                continue
+            generated.append(mapped)
 
-        return generated[:40]
+        deduped = _dedupe_generated_tests(generated)
+        return deduped[:40]
     except Exception as exc:
         logger.warning("[ImpactAnalyzer] CaseGeni integration exception: %s", exc)
         return []
