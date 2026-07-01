@@ -30,13 +30,13 @@ import type { AgentOutput } from "@/modules/project/services/pipeline-data.servi
 import { getAgentDisplayName, getNextAgentInPipeline, resolveAgentRoute } from "@/modules/project/utils/agent-routes";
 
 const TAB_CONFIG = {
-  impacted: {
-    label: "Impacted Tests",
-    icon: ListChecks,
-  },
   summary: {
     label: "Summary",
     icon: ChartColumnBig,
+  },
+  impacted: {
+    label: "Impacted Tests",
+    icon: ListChecks,
   },
   generate: {
     label: "Generated New Tests",
@@ -52,7 +52,7 @@ export function ImpactAnalyzerWorkspace() {
   const router = useRouter();
   const { status, progress, result, error, analyze, cancel, reset, setResult } = useImpactAnalyzer();
   const { context: pipelineContext, hydrated, backUrl, getOwnOutput, getRunHistory, saveOutput, updateOutput, validateOutput, completePipeline } = usePipelineContext();
-  const [activeTab, setActiveTab] = useState("impacted");
+  const [activeTab, setActiveTab] = useState("summary");
   const [previousResultsVisible, setPreviousResultsVisible] = useState(false);
   const [savedResults, setSavedResults] = useState<AnalysisResult | null>(null);
   const [runHistory, setRunHistory] = useState<AgentOutput[]>([]);
@@ -182,7 +182,7 @@ export function ImpactAnalyzerWorkspace() {
   const handleAnalyze = (changeRequest: string) => {
     setForcePipelineRunMode(true);
     setPreviousResultsVisible(false);
-    setActiveTab("impacted");
+    setActiveTab("summary");
     analyze(changeRequest, config);
   };
 

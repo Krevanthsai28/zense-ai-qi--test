@@ -213,8 +213,6 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
     0,
     stats.total_impacted_test_cases - stats.high_impact_count - stats.medium_impact_count,
   );
-  const mandatoryCount = testCases.filter((testCase) => testCase.priority === "Mandatory").length;
-  const highCount = testCases.filter((testCase) => testCase.priority === "High").length;
   const lowCount = testCases.filter((testCase) => testCase.priority === "Low").length || exclusionsEstimate;
   const keyFindings = (stats.key_findings ?? [])
     .map((finding) => finding.trim())
@@ -229,23 +227,6 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
 
   return (
     <div className="space-y-6">
-      <Card className="border-primary/10 bg-gradient-to-r from-primary/5 via-background to-violet-500/5">
-        <CardContent className="flex flex-col gap-3 p-5 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-sm font-semibold text-foreground">Priority snapshot</p>
-            <p className="text-sm text-muted-foreground">
-              Summary uses the same Mandatory → High → Medium → Low model shown in the impacted-tests tab.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="outline" className="border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">Mandatory {mandatoryCount}</Badge>
-            <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-300">High {highCount}</Badge>
-            <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">Medium {stats.medium_impact_count}</Badge>
-            <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-300">Low {lowCount}</Badge>
-          </div>
-        </CardContent>
-      </Card>
-
       {/* Key Metrics */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
