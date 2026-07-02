@@ -672,6 +672,12 @@ def _format_casegeni_input(change_request: str) -> str:
         "Use the impacted tests and KG/KB relation context to generate high-value net-new tests for the change request.\n\n"
         "## Generation Constraints\n"
         "- Do NOT generate test cases that validate generation policy/configuration itself.\n"
+        "- Do NOT generate test cases whose titles or expected outcomes are about: scenario titles, instructional wording, outcome wording, title length, title format, save/rejection of input fields, or any other UI validation of the test authoring tool itself.\n"
+        "- Examples of FORBIDDEN titles (never generate these or anything similar):\n"
+        "    * 'Concise scenario title and expected outcome are saved successfully'\n"
+        "    * 'Blank scenario title is rejected on save'\n"
+        "    * 'Instructional wording in expected outcome is flagged'\n"
+        "    * 'Long precise scenario title is saved without truncation'\n"
         "- Treat layer/type/allowlist/exclusion controls as internal generation rules, not test scenarios.\n"
         "- Ignore instruction phrasing and control metadata; generate only business-behavior test cases from the CR and impacted context.\n"
         "- Focus on business behavior and user/system outcomes impacted by the CR.\n"
@@ -829,12 +835,31 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> Optional[GeneratedT
         policy_terms = [
             "test case title",
             "instructional language",
+            "instructional wording",
             "outcome-only title",
             "wording in the title",
+            "wording in expected",
+            "wording in the expected",
             "empty title",
             "empty test case",
+            "scenario title",
+            "expected outcome is",
+            "expected outcome are",
+            "saved successfully" if "title" in text or "scenario" in text else "__no_match__",
+            "rejected on save",
+            "flagged on",
+            "saved without truncation",
+            "is rejected on",
+            "is flagged",
         ]
-        if any(term in text for term in policy_terms):
+        if any(term in text for term in policy_terms if term != "__no_match__"):
+            return True
+
+        # Patterns like "<adjective> scenario/title is <verb> on <action>"
+        if re.search(
+            r"\b(scenario|title|outcome|wording)\b.{0,40}\b(saved|rejected|flagged|truncated|accepted)\b",
+            text,
+        ):
             return True
 
         if re.match(r"^(accept|reject)\b", text) and "title" in text:
@@ -855,18 +880,7 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> Optional[GeneratedT
 
     tc_id = tc.get("test_id") or tc.get("id") or tc.get("test_case_id") or f"GEN-TC-{idx:03d}"
     objective = _first_valid_text(tc.get("objective"), tc.get("description")) or ""
-    raw_priority = str(tc.get("priority") or "Medium").strip()
-    normalized = raw_priority.lower()
-    if normalized in {"p0", "mandatory"}:
-        priority = "Mandatory"
-    elif normalized in {"p1", "high"}:
-        priority = "High"
-    elif normalized in {"p2", "medium"}:
-        priority = "Medium"
-    elif normalized in {"p3", "exclusions", "excluded"}:
-        priority = "Exclusions"
-    else:
-        priority = "Medium"
+    priority = str(tc.get("priority") or "P2").strip() or "P2"
 
     ac: List[str] = []
     raw_steps = tc.get("steps")
@@ -927,6 +941,54 @@ def _to_generated_test_case(tc: dict[str, Any], idx: int) -> Optional[GeneratedT
     )
 
 
+def _tokenize_relevance_text(text: str) -> set[str]:
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    stop_words = {
+        "the", "and", "for", "with", "from", "that", "this", "your", "into", "over", "under", "when",
+        "then", "are", "is", "was", "were", "be", "to", "of", "in", "on", "a", "an", "as", "by", "or",
+        "at", "it", "its", "new", "test", "case", "cases", "user", "system", "flow", "scenario",
+    }
+    return {w for w in words if len(w) > 2 and w not in stop_words}
+
+
+def _compute_relevance_score(change_request: str, test_case: GeneratedTestCase) -> int:
+    cr_tokens = _tokenize_relevance_text(change_request)
+    if not cr_tokens:
+        return 0
+
+    body_text = " ".join(
+        [
+            test_case.test_case_title or "",
+            test_case.description or "",
+            test_case.expected_result or "",
+            " ".join(test_case.acceptance_criteria or []),
+        ]
+    )
+    tc_tokens = _tokenize_relevance_text(body_text)
+    return len(cr_tokens.intersection(tc_tokens))
+
+
+def _order_and_renumber_generated_tests(
+    change_request: str,
+    generated: List[GeneratedTestCase],
+) -> List[GeneratedTestCase]:
+    ranked: List[tuple[GeneratedTestCase, int, int, bool, bool]] = []
+    for idx, tc in enumerate(generated):
+        scenario = str(tc.scenario_type or "").strip().lower()
+        is_positive = scenario == "positive"
+        relevance = _compute_relevance_score(change_request, tc)
+        is_cr_relevant_positive = is_positive and relevance > 0
+        ranked.append((tc, idx, relevance, is_cr_relevant_positive, is_positive))
+
+    ranked.sort(key=lambda item: (0 if item[3] else 1 if item[4] else 2, -item[2], item[1]))
+    ordered = [item[0] for item in ranked]
+
+    for seq, tc in enumerate(ordered, start=1):
+        tc.test_case_id = f"GEN-TC-{seq:03d}"
+
+    return ordered
+
+
 def _generate_tests_via_casegeni(
     change_request: str,
     impacted_test_cases: List[ImpactedTestCase],
@@ -957,7 +1019,7 @@ def _generate_tests_via_casegeni(
         "test_types": ["Functional"],
         "nf_subtypes": [],
         "execution_tags": ["Regression", "Smoke"],
-        "max_test_count": max(10, min(60, len(impacted_test_cases) * 3 or 12)),
+        "max_test_count": 200,
         "max_per_ac": 8,
         "use_llm": True,
         "llm_model": llm_model,
@@ -998,13 +1060,11 @@ def _generate_tests_via_casegeni(
             scenario_type = str(tc.get("scenario_type") or "").strip().lower()
             if layer and layer not in allowed_lower:
                 continue
-            if scenario_type == "exception handling":
-                continue
             mapped = _to_generated_test_case(tc, idx)
             if mapped:
                 generated.append(mapped)
 
-        return generated[:40]
+        return _order_and_renumber_generated_tests(change_request, generated)
     except Exception as exc:
         logger.warning("[ImpactAnalyzer] CaseGeni integration exception: %s", exc)
         return []

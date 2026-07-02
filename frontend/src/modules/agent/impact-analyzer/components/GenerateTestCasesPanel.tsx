@@ -253,6 +253,45 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
     commit(localCases.map((tc) => (tc.test_case_id === updated.test_case_id ? updated : tc)));
   };
 
+  const nextGeneratedId = (cases: GeneratedTestCase[]): string => {
+    const nums = cases
+      .map((tc) => {
+        const m = String(tc.test_case_id ?? "").match(/(\d+)(?!.*\d)/);
+        return m ? Number(m[1]) : 0;
+      })
+      .filter((n) => Number.isFinite(n));
+    const next = (nums.length ? Math.max(...nums) : 0) + 1;
+    return `GEN-TC-${String(next).padStart(3, "0")}`;
+  };
+
+  const handleAddCase = () => {
+    const newCase: GeneratedTestCase = {
+      test_case_id: nextGeneratedId(localCases),
+      test_case_title: "New test case",
+      description: "",
+      preconditions: [],
+      test_data: [],
+      expected_result: "",
+      acceptance_criteria: [""],
+      priority: "Medium",
+      generated_by: "impact-analyzer",
+      source: "coverage_gap",
+      scenario_type: "Positive",
+      layer: "UI",
+    };
+    const next = [...localCases, newCase];
+    commit(next);
+    setEditingId(newCase.test_case_id);
+    setExpandedId(newCase.test_case_id);
+  };
+
+  const handleDeleteCase = (testCaseId: string) => {
+    const next = localCases.filter((tc) => tc.test_case_id !== testCaseId);
+    commit(next);
+    if (expandedId === testCaseId) setExpandedId(null);
+    if (editingId === testCaseId) setEditingId(null);
+  };
+
   const copyToClipboard = (tc: GeneratedTestCase) => {
     const text =
       `[${tc.test_case_id}] ${tc.test_case_title}\n\n` +
@@ -401,6 +440,10 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
             Clear filters
           </Button>
         )}
+        <Button size="sm" onClick={handleAddCase} className="gap-1.5">
+          <Plus className="w-3.5 h-3.5" />
+          Add test case
+        </Button>
         <span className="text-xs text-muted-foreground ml-auto">{filtered.length} shown</span>
       </div>
 
@@ -490,6 +533,13 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
                             {copiedIds.has(tc.test_case_id)
                               ? <Check className="w-3.5 h-3.5 text-green-600" />
                               : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+                          <button
+                            onClick={() => handleDeleteCase(tc.test_case_id)}
+                            className="p-1.5 rounded hover:bg-destructive/10 hover:text-destructive"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>

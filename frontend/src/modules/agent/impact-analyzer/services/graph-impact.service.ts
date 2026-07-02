@@ -997,21 +997,8 @@ function computePriorityFromGraphSignals(params: {
   return { priority: "Low", score, factors, excludedFromPrimaryRegression, exclusionReason };
 }
 
-function normalizePriorityLabel(priority: string | null | undefined): ImpactPriority {
-  const normalized = normalizeToken(priority ?? "");
-  if (normalized.includes("mandatory") || normalized.includes("p0")) return "Mandatory";
-  if (normalized.includes("high") || normalized.includes("p1")) return "High";
-  if (normalized.includes("medium") || normalized.includes("p2")) return "Medium";
-  if (normalized.includes("low") || normalized.includes("p3")) return "Low";
-  return "Low";
-}
-
-function normalizeGeneratedTestPriorities(testCases: GeneratedTestCase[] | undefined): GeneratedTestCase[] | undefined {
-  if (!testCases) return undefined;
-  return testCases.map((testCase) => ({
-    ...testCase,
-    priority: normalizePriorityLabel(testCase.priority),
-  }));
+function preserveGeneratedTestPriorities(testCases: GeneratedTestCase[] | undefined): GeneratedTestCase[] | undefined {
+  return testCases;
 }
 
 function buildImpactReason(
@@ -1851,7 +1838,7 @@ export async function enrichAnalysisWithGraphImpact(
     impacted_test_cases: impactedTestCases,
     summary_stats: await generateSummaryStats(impactedTestCases, changeRequest, baseResult.summary_stats),
     generated_test_cases: impactedTestCases.length > 0
-      ? normalizeGeneratedTestPriorities(baseResult.generated_test_cases)
+      ? preserveGeneratedTestPriorities(baseResult.generated_test_cases)
       : undefined,
     timestamp: baseResult.timestamp ?? new Date().toISOString(),
   };

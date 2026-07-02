@@ -444,7 +444,6 @@ export async function generateFromBDDScenarios(
       const layer = ((t.test_case_layer as string) ?? (t.layer as string) ?? "").trim();
       const scenarioType = ((t.scenario_type as string) ?? "").trim();
       if (layer && layer.toLowerCase() !== "ui") return [];
-      if (scenarioType.toLowerCase() === "exception handling") return [];
 
       const rawSteps = t.steps as unknown[] | undefined;
       const steps: string[] = Array.isArray(rawSteps)
