@@ -421,6 +421,11 @@ export interface UploadOptions {
   documentLlmModel?: string;
   /** "native" or "llm-assisted" (default: "native" unless model is set). */
   extractionMode?: 'native' | 'llm-assisted';
+  /**
+   * "payments" → route through PaymentsFlowExtractor (ISO 20022, ACH, DebiCheck, etc.)
+   * Omit or set to anything else → generic ContentChunker (default for all BRDs).
+   */
+  documentDomain?: 'payments' | 'general';
 }
 
 export async function uploadFile(
@@ -441,6 +446,9 @@ export async function uploadFile(
   }
   const mode = options?.extractionMode ?? (options?.documentLlmProvider ? 'llm-assisted' : 'native');
   formData.append('extraction_mode', mode);
+  if (options?.documentDomain === 'payments') {
+    formData.append('document_domain', 'payments');
+  }
 
   // Embedding integration is appended server-side; the browser sends only the file.
   const response = await fetch(uploadProxyUrl(`/api/connectors/upload/${projectId}`), {
@@ -1324,7 +1332,7 @@ function splitCombinedModuleLabel(value: string | null | undefined): string[] {
 
 function extractInScopeModulesFromContent(content: string | null | undefined): string[] {
   if (!content) return [];
-  const raw = content.slice(0, 7000);
+  const raw = content.slice(0, 50000);
   const section =
     raw.match(/(?:^|\n)\s*(?:in\s*scope|scope\s*items|scope)\s*[:\-]?\s*([\s\S]{0,2500}?)(?:\n\s*(?:out\s*of\s*scope|assumptions|dependencies|components|workflow|journey|process|architecture)\b|$)/i)?.[1] ??
     raw.match(/(?:^|\n)\s*(?:modules?|functional\s*areas?)\s*[:\-]?\s*([\s\S]{0,1800}?)(?:\n\s*(?:components?|workflow|journey|process|architecture)\b|$)/i)?.[1] ??
@@ -2322,7 +2330,9 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
     const makeChunks = (text: string): string[] => {
       const MAX_CHUNK = 7000;
       const OVERLAP = 900;
-      const MAX_CHUNKS = 6;
+      // Derive cap from actual content length so no tail content is ever dropped.
+      // Math.ceil(length / step) + 1 gives the exact number of windows needed.
+      const MAX_CHUNKS = Math.ceil(text.length / (MAX_CHUNK - OVERLAP)) + 1;
       if (text.length <= MAX_CHUNK) return [text];
 
       const chunks: string[] = [];
@@ -5636,7 +5646,7 @@ function captureMatches(text: string, patterns: RegExp[]): string[] {
 }
 
 function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNodeKind, string[]> {
-  const text = `${item.title ?? ''}\n${item.externalId ?? ''}\n${(item.content ?? '').slice(0, 7000)}`;
+  const text = `${item.title ?? ''}\n${item.externalId ?? ''}\n${(item.content ?? '').slice(0, 50000)}`;
   const byType = new Map<EnterpriseNodeKind, string[]>();
   const normalizedItemType = normalizeContentType(item.contentType);
 
@@ -8395,10 +8405,10 @@ export async function getKnowledgeGraph(
     getTraceLinks(projectId),
   ]);
   const items = itemsResponse.items;
-  const baselineSeedItems = items.filter((item) => {
-    const cls = inferExtractionClass(item);
-    return cls === 'enterprise_spec' || cls === 'other';
-  });
+  // Process ALL items for business capability extraction, not just enterprise_spec,
+  // to ensure capabilities from all document sections are captured.
+  // This fixes the issue where early sections were being filtered out.
+  const baselineSeedItems = items;
   const enterpriseSpecItems = items.filter(
     (item) => inferExtractionClass(item) === 'enterprise_spec',
   );
