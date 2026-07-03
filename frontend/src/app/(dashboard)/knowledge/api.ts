@@ -1764,6 +1764,7 @@ function parseLLMNormalizationPayload(raw: string): LLMNormalizationResult | nul
 const llmNormalizationCache = new Map<string, Map<string, LabelNormalization>>();
 const llmExtractionCache = new Map<string, LLMExtractionResult[]>();
 const graphBuildCache = new Map<string, KnowledgeGraph>();
+const buildInProgress = new Map<string, Promise<KnowledgeGraph>>();
 
 // Bump this string whenever the LLM extraction prompt changes significantly.
 // This automatically invalidates all cached extraction results from older prompt versions.
@@ -3518,6 +3519,7 @@ export function invalidateKnowledgeGraphCaches(projectId?: string): void {
     llmNormalizationCache.clear();
     llmExtractionCache.clear();
     graphBuildCache.clear();
+    buildInProgress.clear();
     relationAliasCache.clear();
     return;
   }
@@ -3531,6 +3533,9 @@ export function invalidateKnowledgeGraphCaches(projectId?: string): void {
   for (const key of Array.from(graphBuildCache.keys())) {
     if (key.startsWith(`${projectId}::`)) graphBuildCache.delete(key);
   }
+  for (const key of Array.from(buildInProgress.keys())) {
+    if (key.startsWith(`${projectId}::`)) buildInProgress.delete(key);
+  }
   relationAliasCache.delete(projectId);
 }
 
@@ -3542,11 +3547,15 @@ export function invalidateKnowledgeGraphCaches(projectId?: string): void {
 export function invalidateGraphBuildOnly(projectId?: string): void {
   if (!projectId) {
     graphBuildCache.clear();
+    buildInProgress.clear();
     relationAliasCache.clear();
     return;
   }
   for (const key of Array.from(graphBuildCache.keys())) {
     if (key.startsWith(`${projectId}::`)) graphBuildCache.delete(key);
+  }
+  for (const key of Array.from(buildInProgress.keys())) {
+    if (key.startsWith(`${projectId}::`)) buildInProgress.delete(key);
   }
   relationAliasCache.delete(projectId);
 }
@@ -8049,7 +8058,7 @@ function attachModuleRelationships(graph: KnowledgeGraph, items: KnowledgeItem[]
 function appendImpactHopRelations(graph: KnowledgeGraph): void {
   const nodeTypeById = new Map(graph.nodes.map((node) => [node.id, node.type]));
   const impactPattern = /^IMPACT_L(\d+)$/;
-  const maxHopDepth = 6;
+  const maxHopDepth = 3;
 
   const isImpactEligibleType = (value: string | undefined): value is 'business_capability' | 'business_rule' =>
     value === 'business_capability' || value === 'business_rule';
@@ -8482,6 +8491,20 @@ export async function getKnowledgeGraph(
 
   const graphFingerprint = buildGraphFingerprint(items, links);
   const graphCacheKey = `${projectId}::${GRAPH_BUILD_VERSION}::${EXTRACTION_PROMPT_VERSION}::${graphFingerprint}`;
+  
+  // Deduplication: if a build is already in progress for this fingerprint, reuse it
+  // This prevents 3x concurrent graph builds+saves when useEffect fires multiple times
+  const buildKey = graphCacheKey;
+  const inProgressBuild = buildInProgress.get(buildKey);
+  if (inProgressBuild) {
+    console.warn('[KnowledgeGraph] source=deduped-build-in-progress', {
+      projectId,
+      graphCacheKey,
+      graphFingerprint,
+    });
+    return inProgressBuild;
+  }
+  
   const cachedGraph = !forceRebuild ? graphBuildCache.get(graphCacheKey) : undefined;
   if (cachedGraph) {
     console.warn('[KnowledgeGraph] source=memory-cache', {
@@ -8504,74 +8527,76 @@ export async function getKnowledgeGraph(
     });
   }
 
-  // Resolver aliases are graph-shape dependent. Clear per-project aliases before
-  // any fresh build/snapshot hydration so old AC/US mappings cannot leak across builds.
-  relationAliasCache.delete(projectId);
+  // Wrap the build in a promise to deduplicate concurrent requests
+  const buildPromise = (async () => {
+    // Resolver aliases are graph-shape dependent. Clear per-project aliases before
+    // any fresh build/snapshot hydration so old AC/US mappings cannot leak across builds.
+    relationAliasCache.delete(projectId);
 
-  if (!forceRebuild) {
-    try {
-      const snapshot = await apiGet<ProjectGraphSnapshotResponse>(`/projects/${projectId}/knowledge-graph`);
-      const expectedSchemaVersion = `${GRAPH_BUILD_VERSION}:${EXTRACTION_PROMPT_VERSION}`;
-      if (
-        snapshot.enabled &&
-        snapshot.found &&
-        snapshot.graph &&
-        snapshot.fingerprint === graphFingerprint &&
-        snapshot.schemaVersion === expectedSchemaVersion
-      ) {
-        console.warn('[KnowledgeGraph] source=backend-snapshot', {
+    if (!forceRebuild) {
+      try {
+        const snapshot = await apiGet<ProjectGraphSnapshotResponse>(`/projects/${projectId}/knowledge-graph`);
+        const expectedSchemaVersion = `${GRAPH_BUILD_VERSION}:${EXTRACTION_PROMPT_VERSION}`;
+        if (
+          snapshot.enabled &&
+          snapshot.found &&
+          snapshot.graph &&
+          snapshot.fingerprint === graphFingerprint &&
+          snapshot.schemaVersion === expectedSchemaVersion
+        ) {
+          console.warn('[KnowledgeGraph] source=backend-snapshot', {
+            projectId,
+            graphFingerprint,
+            expectedSchemaVersion,
+            snapshotSchemaVersion: snapshot.schemaVersion,
+            nodeCount: snapshot.graph.nodes.length,
+            edgeCount: snapshot.graph.edges.length,
+          });
+          graphBuildCache.set(graphCacheKey, snapshot.graph);
+          return snapshot.graph;
+        }
+
+        console.warn('[KnowledgeGraph] source=local-build (snapshot-miss)', {
           projectId,
           graphFingerprint,
           expectedSchemaVersion,
+          snapshotFound: snapshot.found,
+          snapshotFingerprint: snapshot.fingerprint,
           snapshotSchemaVersion: snapshot.schemaVersion,
-          nodeCount: snapshot.graph.nodes.length,
-          edgeCount: snapshot.graph.edges.length,
         });
-        graphBuildCache.set(graphCacheKey, snapshot.graph);
-        return snapshot.graph;
-      }
 
-      console.warn('[KnowledgeGraph] source=local-build (snapshot-miss)', {
-        projectId,
-        graphFingerprint,
-        expectedSchemaVersion,
-        snapshotFound: snapshot.found,
-        snapshotFingerprint: snapshot.fingerprint,
-        snapshotSchemaVersion: snapshot.schemaVersion,
-      });
-
-      if (preferSnapshotOnly) {
-        console.warn('[KnowledgeGraph] source=snapshot-only-skip-local-build', {
+        if (preferSnapshotOnly) {
+          console.warn('[KnowledgeGraph] source=snapshot-only-skip-local-build', {
+            projectId,
+            graphFingerprint,
+            expectedSchemaVersion,
+          });
+          return { nodes: [], edges: [] };
+        }
+      } catch (error) {
+        console.warn('[KnowledgeGraph] backend snapshot lookup failed, falling back to local graph build.', {
           projectId,
-          graphFingerprint,
-          expectedSchemaVersion,
-        });
-        return { nodes: [], edges: [] };
-      }
-    } catch (error) {
-      console.warn('[KnowledgeGraph] backend snapshot lookup failed, falling back to local graph build.', {
-        projectId,
-        error,
-      });
-
-      if (preferSnapshotOnly) {
-        console.warn('[KnowledgeGraph] source=snapshot-only-on-error', {
-          projectId,
-          graphFingerprint,
           error,
         });
-        return { nodes: [], edges: [] };
+
+        if (preferSnapshotOnly) {
+          console.warn('[KnowledgeGraph] source=snapshot-only-on-error', {
+            projectId,
+            graphFingerprint,
+            error,
+          });
+          return { nodes: [], edges: [] };
+        }
       }
     }
-  }
 
-  const graph: KnowledgeGraph = { nodes: [], edges: [] };
-  console.warn('[KnowledgeGraph] source=local-build (started)', {
-    projectId,
-    graphFingerprint,
-    graphVersion: `${GRAPH_BUILD_VERSION}:${EXTRACTION_PROMPT_VERSION}`,
-    itemCount: items.length,
-  });
+    const graph: KnowledgeGraph = { nodes: [], edges: [] };
+    console.warn('[KnowledgeGraph] source=local-build (started)', {
+      projectId,
+      graphFingerprint,
+      graphVersion: `${GRAPH_BUILD_VERSION}:${EXTRACTION_PROMPT_VERSION}`,
+      itemCount: items.length,
+    });
 
   // Stage 1: Build baseline enterprise ontology from enterprise specs and other non-constrained docs.
   await appendEnterpriseExtractionForItems(
@@ -8691,6 +8716,12 @@ export async function getKnowledgeGraph(
   }
 
   return graph;
+  })().finally(() => {
+    buildInProgress.delete(buildKey);
+  });
+
+  buildInProgress.set(buildKey, buildPromise);
+  return buildPromise;
 }
 
 // ── Export all ────────────────────────────────────────────────────
