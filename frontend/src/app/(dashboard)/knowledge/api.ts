@@ -3702,14 +3702,21 @@ function resolveTestCaseNodeIdentity(input: {
   title?: string;
 } {
   const title = asString(input.label) ?? asString(input.fallbackLabel) ?? undefined;
+  // Extract canonical TC-ID from the explicit testCaseId field, or from TC-ID patterns
+  // embedded in the title text (e.g. "TC-001 Verify Policy" → "TC-001").
+  // Never use raw title/description text as the display label — those belong in metadata.hidden.
+  const canonicalFromTitle = title
+    ? (Array.from(extractCanonicalEntityIds(title, 'test_case'))[0] ?? null)
+    : null;
   const displayId =
     normalizeTestCaseIdForDisplay(input.testCaseId)
-    ?? normalizeTestCaseIdForDisplay(title)
+    ?? (canonicalFromTitle ? normalizeTestCaseIdForDisplay(canonicalFromTitle) : undefined)
     ?? undefined;
-  const displayLabel = displayId ?? title ?? 'Test Case';
+  // Graph node label shows only the TC-ID; descriptive text is preserved in metadata.hidden.
+  const displayLabel = displayId ?? 'Test Case';
 
   return {
-    nodeId: `${nodeTypeToPrefix('test_case')}:${slugify(displayId ?? title ?? displayLabel)}`,
+    nodeId: `${nodeTypeToPrefix('test_case')}:${slugify(displayId ?? title ?? 'test-case')}`,
     displayLabel,
     ...(displayId ? { testCaseId: displayId } : {}),
     ...(title ? { title } : {}),
@@ -5875,6 +5882,23 @@ function appendEnterpriseOntology(
 
     for (const name of names) {
       const idPrefix = nodeTypeToPrefix(type);
+      // For test_case nodes, show only the canonical TC-ID as the label.
+      // The descriptive name is stored in metadata.hidden for tooltips/side panels.
+      if (type === 'test_case') {
+        const tcIdentity = resolveTestCaseNodeIdentity({ label: name });
+        pushNodeIfMissing(graph, {
+          id: tcIdentity.nodeId,
+          label: tcIdentity.displayLabel,
+          type,
+          group: ENTERPRISE_NODE_LABELS[type],
+          score: 0.8,
+          evidence: ['explicit-keyword-match'],
+          metadata: { hidden: { title: name } },
+        });
+        if (!nodeIdsByType.has(type)) nodeIdsByType.set(type, []);
+        nodeIdsByType.get(type)?.push(tcIdentity.nodeId);
+        continue;
+      }
       const nodeId = `${idPrefix}:${slugify(name)}`;
       pushNodeIfMissing(graph, {
         id: nodeId,
