@@ -1772,15 +1772,6 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setUseCircularNodes((current) => !current)}
-              title={useCircularNodes ? 'Switch to rectangle nodes' : 'Switch to circle nodes'}
-            >
-              {useCircularNodes ? 'Circle Nodes' : 'Rectangle Nodes'}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
               onClick={() => setViewMode((current) => (current === 'graph' ? 'list' : 'graph'))}
               title={viewMode === 'graph' ? 'Show mapping list' : 'Show graph'}
             >
