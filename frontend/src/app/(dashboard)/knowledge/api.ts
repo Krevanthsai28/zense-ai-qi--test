@@ -1765,6 +1765,7 @@ const llmNormalizationCache = new Map<string, Map<string, LabelNormalization>>()
 const llmExtractionCache = new Map<string, LLMExtractionResult[]>();
 const graphBuildCache = new Map<string, KnowledgeGraph>();
 const buildInProgress = new Map<string, Promise<KnowledgeGraph>>();
+const persistedSnapshotFingerprints = new Set<string>();
 
 // Bump this string whenever the LLM extraction prompt changes significantly.
 // This automatically invalidates all cached extraction results from older prompt versions.
@@ -3490,7 +3491,14 @@ async function normalizeAmbiguousLabelsWithLLM(
 }
 
 function buildGraphFingerprint(items: KnowledgeItem[], links: TraceLink[]): string {
-  const itemFingerprint = items
+  const stableItems = items
+    .slice()
+    .sort((left, right) => {
+      const idCmp = String(left.id ?? '').localeCompare(String(right.id ?? ''));
+      if (idCmp !== 0) return idCmp;
+      return String(left.title ?? '').localeCompare(String(right.title ?? ''));
+    });
+  const itemFingerprint = stableItems
     .map((item) => [
       item.id,
       item.title,
@@ -3502,7 +3510,18 @@ function buildGraphFingerprint(items: KnowledgeItem[], links: TraceLink[]): stri
     ].join('|'))
     .join('||');
 
-  const linkFingerprint = links
+  const stableLinks = links
+    .slice()
+    .sort((left, right) => {
+      const sourceCmp = String(left.sourceId ?? '').localeCompare(String(right.sourceId ?? ''));
+      if (sourceCmp !== 0) return sourceCmp;
+      const targetCmp = String(left.targetId ?? '').localeCompare(String(right.targetId ?? ''));
+      if (targetCmp !== 0) return targetCmp;
+      const relCmp = String(left.relationship ?? '').localeCompare(String(right.relationship ?? ''));
+      if (relCmp !== 0) return relCmp;
+      return String(left.confidence ?? '').localeCompare(String(right.confidence ?? ''));
+    });
+  const linkFingerprint = stableLinks
     .map((link) => [
       link.sourceId,
       link.targetId,
@@ -3520,6 +3539,7 @@ export function invalidateKnowledgeGraphCaches(projectId?: string): void {
     llmExtractionCache.clear();
     graphBuildCache.clear();
     buildInProgress.clear();
+    persistedSnapshotFingerprints.clear();
     relationAliasCache.clear();
     return;
   }
@@ -3536,6 +3556,9 @@ export function invalidateKnowledgeGraphCaches(projectId?: string): void {
   for (const key of Array.from(buildInProgress.keys())) {
     if (key.startsWith(`${projectId}::`)) buildInProgress.delete(key);
   }
+  for (const key of Array.from(persistedSnapshotFingerprints.values())) {
+    if (key.startsWith(`${projectId}::`)) persistedSnapshotFingerprints.delete(key);
+  }
   relationAliasCache.delete(projectId);
 }
 
@@ -3548,6 +3571,7 @@ export function invalidateGraphBuildOnly(projectId?: string): void {
   if (!projectId) {
     graphBuildCache.clear();
     buildInProgress.clear();
+    persistedSnapshotFingerprints.clear();
     relationAliasCache.clear();
     return;
   }
@@ -3556,6 +3580,9 @@ export function invalidateGraphBuildOnly(projectId?: string): void {
   }
   for (const key of Array.from(buildInProgress.keys())) {
     if (key.startsWith(`${projectId}::`)) buildInProgress.delete(key);
+  }
+  for (const key of Array.from(persistedSnapshotFingerprints.values())) {
+    if (key.startsWith(`${projectId}::`)) persistedSnapshotFingerprints.delete(key);
   }
   relationAliasCache.delete(projectId);
 }
@@ -5868,6 +5895,15 @@ const USER_STORY_ONTOLOGY_BLOCKED_TYPES = new Set<EnterpriseNodeKind>([
   'configuration',
 ]);
 
+// Constrained classes are assembled in Stage 2 (processConstrainedItemClass).
+// Skip creating them in Stage 1 ontology extraction to prevent duplicate node
+// identities (e.g., TC-ID node + description-derived test_case node).
+const STAGE1_CONSTRAINED_BLOCKED_TYPES = new Set<EnterpriseNodeKind>([
+  'user_story',
+  'test_case',
+  'bug',
+]);
+
 function appendEnterpriseOntology(
   graph: KnowledgeGraph,
   item: KnowledgeItem,
@@ -5879,6 +5915,7 @@ function appendEnterpriseOntology(
   for (const [type, names] of extracted.entries()) {
     // In mapping-only mode, skip disallowed node types entirely.
     if (options?.userStoryMappingOnly && USER_STORY_ONTOLOGY_BLOCKED_TYPES.has(type)) continue;
+    if (STAGE1_CONSTRAINED_BLOCKED_TYPES.has(type)) continue;
 
     for (const name of names) {
       const idPrefix = nodeTypeToPrefix(type);
@@ -7606,26 +7643,10 @@ async function appendStructuredDefectLinks(
       const resolved = resolveReferenceToNodeId(tcRef, 'test_case', testCaseCandidates, projectId);
       const canonicalTcId = Array.from(extractCanonicalEntityIds(tcRef, 'test_case'))[0] ?? null;
       const canonicalResolvedNodeId = canonicalTcId ? (tcByCanonicalId.get(canonicalTcId) ?? null) : null;
-      let tcNodeId = resolved.nodeId ?? canonicalResolvedNodeId;
-      if (!tcNodeId) {
-        const fallbackTcLabel = canonicalTcId ?? pickMeaningfulLabel(tcRef) ?? null;
-        if (fallbackTcLabel) {
-          const tcIdentity = resolveTestCaseNodeIdentity({
-            testCaseId: canonicalTcId ?? undefined,
-            label: fallbackTcLabel,
-            fallbackLabel: fallbackTcLabel,
-          });
-          tcNodeId = tcIdentity.nodeId;
-          pushTestCaseNode(graph, item, {
-            id: tcNodeId,
-            label: tcIdentity.displayLabel,
-            testCaseId: tcIdentity.testCaseId,
-            title: tcIdentity.title,
-            score: 0.84,
-            evidence: ['defect-mapping-structured', 'resolver:tc-fallback-node'],
-          });
-        }
-      }
+      const tcNodeId = resolved.nodeId ?? canonicalResolvedNodeId;
+      // Do not mint fallback test-case nodes from defect refs.
+      // Test-case nodes should come from test-case mapping paths only
+      // (structured TC rows and constrained test_case processing).
       if (!tcNodeId) continue;
       const score = calculateRelationScore(0.95, 0.92, 1, false);
       pushEdgeIfMissing(graph, defectNodeId, tcNodeId, 'REVEALED_BY', 'strong', score, 0.95, 1, false, [
@@ -8308,6 +8329,7 @@ function appendLLMOntologyToGraph(
   for (const llmNode of llmResult.nodes) {
     const type = normalizeNodeTypeFromLLM(llmNode.type);
     if (!type) continue;
+    if (type === 'user_story' || type === 'test_case' || type === 'bug') continue;
     const rawLabel = asString(llmNode.label as unknown);
     const label = sanitizeLabelCandidate(rawLabel);
     if (!label || isLowQualityLabel(label)) continue;
@@ -8724,14 +8746,23 @@ export async function getKnowledgeGraph(
   (graph as KnowledgeGraph & { debugSummary?: Record<string, unknown> }).debugSummary = debugSummary;
 
   graphBuildCache.set(graphCacheKey, graph);
+  const snapshotPersistKey = `${projectId}::${graphFingerprint}`;
 
   try {
-    await apiPut(`/projects/${projectId}/knowledge-graph`, {
-      fingerprint: graphFingerprint,
-      source: 'frontend-build',
-      schemaVersion: `${GRAPH_BUILD_VERSION}:${EXTRACTION_PROMPT_VERSION}`,
-      graph,
-    });
+    if (!persistedSnapshotFingerprints.has(snapshotPersistKey)) {
+      await apiPut(`/projects/${projectId}/knowledge-graph`, {
+        fingerprint: graphFingerprint,
+        source: 'frontend-build',
+        schemaVersion: `${GRAPH_BUILD_VERSION}:${EXTRACTION_PROMPT_VERSION}`,
+        graph,
+      });
+      persistedSnapshotFingerprints.add(snapshotPersistKey);
+    } else {
+      console.warn('[KnowledgeGraph] source=snapshot-save-deduped', {
+        projectId,
+        graphFingerprint,
+      });
+    }
   } catch (error) {
     console.warn('[KnowledgeGraph] backend snapshot save failed; continuing with in-memory graph.', {
       projectId,
