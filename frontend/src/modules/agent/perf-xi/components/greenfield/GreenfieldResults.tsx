@@ -1,12 +1,14 @@
-"use client";
+﻿"use client";
 
 import React, { Fragment, useRef, useState } from "react";
+import JSZip from "jszip";
 import {
   Activity,
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Download,
   FileText,
   Gauge,
   Layers,
@@ -567,21 +569,21 @@ type JourneyFunnelEntry = NonNullable<GreenfieldResult["explainability"]["journe
 const SLA_META: Record<string, { label: string; target: string; color: string; dot: string; ring: string }> = {
   P1: {
     label: "Critical",
-    target: "≤ 200 ms p95 response time",
+    target: "â‰¤ 200 ms p95 response time",
     color: "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400",
     dot: "bg-rose-500",
     ring: "ring-rose-200 dark:ring-rose-800",
   },
   P2: {
     label: "High Priority",
-    target: "≤ 500 ms p95 response time",
+    target: "â‰¤ 500 ms p95 response time",
     color: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
     dot: "bg-amber-500",
     ring: "ring-amber-200 dark:ring-amber-800",
   },
   P3: {
     label: "Standard",
-    target: "≤ 1 s p95 response time",
+    target: "â‰¤ 1 s p95 response time",
     color: "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400",
     dot: "bg-sky-500",
     ring: "ring-sky-200 dark:ring-sky-800",
@@ -939,6 +941,32 @@ function ParameterConfidenceCard({ confScore }: { confScore: CpmConfidenceScore 
 // WorkloadOutputDropdown — collapsible calculation log inside Executive Summary
 // ---------------------------------------------------------------------------
 
+function CalcStep({ num, title, children }: { num: number; title: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border bg-muted/20 overflow-hidden">
+      <div className="px-4 py-2.5 bg-pink-500/5 border-b flex items-center gap-2">
+        <span className="w-5 h-5 rounded-full bg-pink-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0">{num}</span>
+        <span className="font-semibold text-xs text-pink-700 dark:text-pink-300">{title}</span>
+      </div>
+      <div className="px-4 py-3 space-y-1.5 text-xs">{children}</div>
+    </div>
+  );
+}
+
+function CalcRow({ label, value, formula, note, highlight }: {
+  label: string; value: string; formula?: string; note?: string; highlight?: boolean;
+}) {
+  return (
+    <div className="flex items-start gap-1.5 flex-wrap">
+      <span className="text-muted-foreground min-w-[155px] shrink-0">{label}</span>
+      <span className="text-muted-foreground">=</span>
+      {formula && <span className="font-mono text-muted-foreground">{formula} =</span>}
+      <span className={`font-mono font-bold ${highlight ? "text-pink-700 dark:text-pink-300" : "text-foreground"}`}>{value}</span>
+      {note && <span className="text-muted-foreground italic">{note}</span>}
+    </div>
+  );
+}
+
 function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
   const [open, setOpen] = useState(false);
 
@@ -991,81 +1019,81 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
   const totalApplicantCU  = Math.round(step2.total_applicant_cu ?? step2.total_system_cu ?? 0);
 
   const jTable = journeys.map(j =>
-    `  │ ${j.journey.padEnd(32)} │  ${(j.split_pct ?? 0).toFixed(1).padStart(5)}%  │  ${fmt(Math.round(j.concurrent_users)).padStart(10)}  │  ${(j.concurrent_users / LT_DENOM).toFixed(3).padStart(7)}  │`
+    `  â”‚ ${j.journey.padEnd(32)} â”‚  ${(j.split_pct ?? 0).toFixed(1).padStart(5)}%  â”‚  ${fmt(Math.round(j.concurrent_users)).padStart(10)}  â”‚  ${(j.concurrent_users / LT_DENOM).toFixed(3).padStart(7)}  â”‚`
   ).join("\n");
 
   const burstSection = [
-    `━━━  BURST / FESTIVE WORKLOAD  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `  Model   : ${burstModel}  |  Trigger : ${burstTrig}  |  Factor : ${burstMult}×`,
-    `  Steady CU  = ${fmt(steadyCU).padStart(10)}  →  Burst CU  = ${fmt(burstCU).padStart(10)}  (×${burstAmpCU})`,
-    `  Steady TPS = ${steadyTPS.toFixed(3).padStart(10)}  →  Burst TPS = ${burstTPS.toFixed(3).padStart(10)}  (×${burstAmpTPS})`,
+    `â”â”â”  BURST / FESTIVE WORKLOAD  â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”`,
+    `  Model   : ${burstModel}  |  Trigger : ${burstTrig}  |  Factor : ${burstMult}*`,
+    `  Steady CU  = ${fmt(steadyCU).padStart(10)}  →  Burst CU  = ${fmt(burstCU).padStart(10)}  (*${burstAmpCU})`,
+    `  Steady TPS = ${steadyTPS.toFixed(3).padStart(10)}  →  Burst TPS = ${burstTPS.toFixed(3).padStart(10)}  (*${burstAmpTPS})`,
   ];
 
   const calcLogHeader = [
-    `┌─────────────────────────────────────────────────────────────────────────────┐`,
-    `│  WORKLOAD MODEL — CALCULATION LOG                                           │`,
-    `│  Domain   : ${domainLine}  Path : ${pathLabel.padEnd(30)}  │`,
-    `│  Geography: ${geoLine}  Date : ${dateLine}                    │`,
-    `└─────────────────────────────────────────────────────────────────────────────┘`,
+    `â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”`,
+    `â”‚  WORKLOAD MODEL — CALCULATION LOG                                           â”‚`,
+    `â”‚  Domain   : ${domainLine}  Path : ${pathLabel.padEnd(30)}  â”‚`,
+    `â”‚  Geography: ${geoLine}  Date : ${dateLine}                    â”‚`,
+    `â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜`,
     ``,
   ];
 
   const calcLog = isPathB ? [
     ...calcLogHeader,
-    `━━━  STEP 1 — INCOMING TRAFFIC  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `â”â”â”  STEP 1 — INCOMING TRAFFIC  â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”`,
     `  Source        : Monthly Active Users (MAU)`,
     `  MAU           = ${fmt(mau).padStart(10)}  (BRD / industry default)`,
-    `  DAU           = MAU ÷ 30  =  ${fmt(mau)} ÷ 30  =  ${fmt(dau).padStart(10)}  users/day`,
+    `  DAU           = MAU / 30  =  ${fmt(mau)} / 30  =  ${fmt(dau).padStart(10)}  users/day`,
     ``,
-    `━━━  STEP 2 — PEAK HOUR CONVERSION  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `â”â”â”  STEP 2 — PEAK HOUR CONVERSION  â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”`,
     `  Peak Hour %   = ${peakPct.toString().padStart(10)}%  (industry default / BRD)`,
-    `  Peak Users    = DAU × Peak Hour %  =  ${fmt(dau)} × ${peakConc.toFixed(2)}  =  ${fmt(peakUsers).padStart(10)}  users/peak-hour`,
+    `  Peak Users    = DAU * Peak Hour %  =  ${fmt(dau)} * ${peakConc.toFixed(2)}  =  ${fmt(peakUsers).padStart(10)}  users/peak-hour`,
     ``,
-    `━━━  STEP 3 — CONCURRENT USERS  (Little's Law: N = λ × W)  ━━━━━━━━━━━━━━━━━`,
-    `  Arrival Rate  = ${fmt(peakUsers)} ÷ 3600  =  ${arrRate.toFixed(4).padStart(10)}  users/sec`,
+    `â”â”â”  STEP 3 — CONCURRENT USERS  (Little's Law: N = lambda * W)  â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”`,
+    `  Arrival Rate  = ${fmt(peakUsers)} / 3600  =  ${arrRate.toFixed(4).padStart(10)}  users/sec`,
     `  Session Dur.  = ${sessionMin.toString().padStart(10)}  min  =  ${sessionSec} sec`,
-    `  N (CU)        = ${arrRate.toFixed(4)} × ${sessionSec}  =  ${fmt(cu).padStart(10)}  Concurrent Users`,
+    `  N (CU)        = ${arrRate.toFixed(4)} * ${sessionSec}  =  ${fmt(cu).padStart(10)}  Concurrent Users`,
     ``,
-    `━━━  STEP 4 — JOURNEY DISTRIBUTION  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `â”â”â”  STEP 4 — JOURNEY DISTRIBUTION  â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”`,
     `  Total CU = ${fmt(step2.total_system_cu)}  |  Funnel Split = DEFAULT % (industry benchmark)`,
     ``,
-    `  ┌──────────────────────────────────┬──────────┬──────────────┬───────────┐`,
-    `  │ Journey                          │ Funnel % │  Conc. Users │   TPS     │`,
-    `  ├──────────────────────────────────┼──────────┼──────────────┼───────────┤`,
+    `  â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”`,
+    `  â”‚ Journey                          â”‚ Funnel % â”‚  Conc. Users â”‚   TPS     â”‚`,
+    `  â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤`,
     jTable,
-    `  ├──────────────────────────────────┼──────────┼──────────────┼───────────┤`,
-    `  │ ${"TOTAL".padEnd(32)} │  100.0%  │  ${fmt(step2.total_system_cu).padStart(10)}  │  ${totalTps.toFixed(3).padStart(7)}  │`,
-    `  └──────────────────────────────────┴──────────┴──────────────┴───────────┘`,
+    `  â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤`,
+    `  â”‚ ${"TOTAL".padEnd(32)} â”‚  100.0%  â”‚  ${fmt(step2.total_system_cu).padStart(10)}  â”‚  ${totalTps.toFixed(3).padStart(7)}  â”‚`,
+    `  â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜`,
     ``,
-    `━━━  STEP 5 — TOOL-LEVEL TPS (Little's Law)  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `  Formula      : TPS = CU ÷ (RT + Think Time)`,
+    `â”â”â”  STEP 5 — TOOL-LEVEL TPS (Little's Law)  â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”`,
+    `  Formula      : TPS = CU / (RT + Think Time)`,
     `  RT            =    1 sec  |  Think Time = 6 sec  (3–8 sec standard range)`,
-    `  Total TPS     = ${fmt(step2.total_system_cu ?? 0)} ÷ ${LT_DENOM}  =  ${totalTps.toFixed(3)}  req/s`,
+    `  Total TPS     = ${fmt(step2.total_system_cu ?? 0)} / ${LT_DENOM}  =  ${totalTps.toFixed(3)}  req/s`,
     ``,
     ...burstSection,
   ].join("\n") : [
     ...calcLogHeader,
-    `━━━  STEP 1 — APPLICATION THROUGHPUT (Algorithm 3A)  ━━━━━━━━━━━━━━━━━━━━━━━`,
+    `â”â”â”  STEP 1 — APPLICATION THROUGHPUT (Algorithm 3A)  â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”`,
     `  Source          : Applications / Encounters Per Minute (peak)`,
     `  Apps/min (peak) = ${fmt(appsPerMinMid).padStart(10)}  (BRD / industry default)`,
     `  Backend Calls   = ${beCallsPathA.toString().padStart(10)}  calls per application`,
     ``,
-    `━━━  STEP 2 — JOURNEY CONCURRENT USERS (Algorithm 3A)  ━━━━━━━━━━━━━━━━━━━━━`,
-    `  Formula: Journey CU = (Apps/min × Journey Split%) × Session_min / 60`,
+    `â”â”â”  STEP 2 — JOURNEY CONCURRENT USERS (Algorithm 3A)  â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”`,
+    `  Formula: Journey CU = (Apps/min * Journey Split%) * Session_min / 60`,
     `  Total Applicant CU = ${fmt(totalApplicantCU)}`,
     ``,
-    `  ┌──────────────────────────────────┬──────────┬──────────────┬───────────┐`,
-    `  │ Journey                          │ Funnel % │  Conc. Users │   TPS     │`,
-    `  ├──────────────────────────────────┼──────────┼──────────────┼───────────┤`,
+    `  â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”`,
+    `  â”‚ Journey                          â”‚ Funnel % â”‚  Conc. Users â”‚   TPS     â”‚`,
+    `  â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤`,
     jTable,
-    `  ├──────────────────────────────────┼──────────┼──────────────┼───────────┤`,
-    `  │ ${"TOTAL".padEnd(32)} │  100.0%  │  ${fmt(totalApplicantCU).padStart(10)}  │  ${totalTps.toFixed(3).padStart(7)}  │`,
-    `  └──────────────────────────────────┴──────────┴──────────────┴───────────┘`,
+    `  â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤`,
+    `  â”‚ ${"TOTAL".padEnd(32)} â”‚  100.0%  â”‚  ${fmt(totalApplicantCU).padStart(10)}  â”‚  ${totalTps.toFixed(3).padStart(7)}  â”‚`,
+    `  â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜`,
     ``,
-    `━━━  STEP 3 — TOOL-LEVEL TPS (Little's Law)  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `  Formula      : TPS = CU ÷ (RT + Think Time)`,
+    `â”â”â”  STEP 3 — TOOL-LEVEL TPS (Little's Law)  â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”`,
+    `  Formula      : TPS = CU / (RT + Think Time)`,
     `  RT            =    1 sec  |  Think Time = 6 sec  (3–8 sec standard range)`,
-    `  Total TPS     = ${fmt(totalApplicantCU)} ÷ ${LT_DENOM}  =  ${totalTps.toFixed(3)}  req/s`,
+    `  Total TPS     = ${fmt(totalApplicantCU)} / ${LT_DENOM}  =  ${totalTps.toFixed(3)}  req/s`,
     ``,
     ...burstSection,
   ].join("\n");
@@ -1094,7 +1122,7 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
           {/* Input Variables strip */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {(isPathB ? [
-              { label: "DAU",          value: fmt(dau),                sub: `MAU (${fmt(mau)}) ÷ 30` },
+              { label: "DAU",          value: fmt(dau),                sub: `MAU (${fmt(mau)}) / 30` },
               { label: "Peak Hour %",  value: `${peakPct}%`,           sub: `${fmt(peakUsers)} peak-hour users` },
               { label: "Avg Session",  value: `${sessionMin} min`,     sub: `${sessionSec} sec` },
               { label: "Funnel Split", value: `${journeys.length} Journeys`, sub: "DEFAULT %" },
@@ -1112,14 +1140,171 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
             ))}
           </div>
 
-          {/* Section 1 — Calculation Log */}
-          <div>
-            <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-2 font-semibold">
-              Section 1 — Detailed Calculation Log
-            </div>
-            <pre className="bg-[#0d1117] text-[#c9d1d9] text-[11px] font-mono rounded-lg p-4 overflow-x-auto leading-relaxed whitespace-pre">
-              {calcLog}
-            </pre>
+          {/* Calculation Steps */}
+          <div className="space-y-3">
+              <div className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+                Detailed Calculation Log &mdash; {isPathB ? "Path B · Little’s Law" : "Path A · Transactional"}
+              </div>
+
+              {isPathB ? (
+                <div className="space-y-2">
+                  <CalcStep num={1} title="Incoming Traffic">
+                    <CalcRow label="Source" value="Monthly Active Users (MAU)" />
+                    <CalcRow label="MAU" value={fmt(mau)} note="BRD / industry default" />
+                    <CalcRow label="DAU" value={`${fmt(dau)} users/day`} formula={`MAU / 30 = ${fmt(mau)} / 30`} highlight />
+                  </CalcStep>
+
+                  <CalcStep num={2} title="Peak Hour Conversion">
+                    <CalcRow label="Peak Hour %" value={`${peakPct}%`} note="Industry default / BRD" />
+                    <CalcRow label="Peak Users" value={`${fmt(peakUsers)} users/peak-hour`} formula={`DAU x Peak% = ${fmt(dau)} x ${peakConc.toFixed(2)}`} highlight />
+                  </CalcStep>
+
+                  <CalcStep num={3} title="Concurrent Users (Little's Law: N = Arrival Rate x Session Duration)">
+                    <CalcRow label="Arrival Rate" value={`${arrRate.toFixed(4)} users/sec`} formula={`${fmt(peakUsers)} / 3,600`} />
+                    <CalcRow label="Session Duration" value={`${sessionMin} min`} note={`= ${sessionSec} sec`} />
+                    <CalcRow label="N (CU)" value={`${fmt(cu)} Concurrent Users`} formula={`${arrRate.toFixed(4)} x ${sessionSec}`} highlight />
+                  </CalcStep>
+
+                  <CalcStep num={4} title="Journey Distribution">
+                    <div className="text-[10px] text-muted-foreground mb-2">
+                      Total CU = <span className="font-semibold text-foreground">{fmt(step2.total_system_cu)}</span>
+                      {" | "}
+                      Funnel Split = DEFAULT % (industry benchmark)
+                    </div>
+                    <div className="overflow-x-auto rounded border">
+                      <table className="w-full text-[11px] border-collapse">
+                        <thead>
+                          <tr className="bg-muted/40">
+                            <th className="text-left px-3 py-2 font-semibold text-muted-foreground border-b border-r">Journey</th>
+                            <th className="text-right px-3 py-2 font-semibold text-muted-foreground border-b border-r w-20">Funnel %</th>
+                            <th className="text-right px-3 py-2 font-semibold text-muted-foreground border-b border-r w-28">Conc. Users</th>
+                            <th className="text-right px-3 py-2 font-semibold text-muted-foreground border-b w-24">TPS</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {journeys.map((j, i) => (
+                            <tr key={i} className="border-b last:border-b-0 hover:bg-muted/20">
+                              <td className="px-3 py-2 border-r">{j.journey}</td>
+                              <td className="px-3 py-2 text-right font-mono border-r">{(j.split_pct ?? 0).toFixed(1)}%</td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold border-r">{fmt(Math.round(j.concurrent_users))}</td>
+                              <td className="px-3 py-2 text-right font-mono">{(j.concurrent_users / LT_DENOM).toFixed(3)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-pink-500/10 font-bold">
+                            <td className="px-3 py-2 border-t border-r">TOTAL</td>
+                            <td className="px-3 py-2 text-right font-mono border-t border-r">100.0%</td>
+                            <td className="px-3 py-2 text-right font-mono border-t border-r text-pink-700 dark:text-pink-300">{fmt(step2.total_system_cu ?? 0)}</td>
+                            <td className="px-3 py-2 text-right font-mono border-t text-pink-700 dark:text-pink-300">{totalTps.toFixed(3)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </CalcStep>
+
+                  <CalcStep num={5} title="Tool-Level TPS (Little's Law)">
+                    <CalcRow label="Formula" value="TPS = CU / (RT + Think Time)" />
+                    <CalcRow label="RT" value="1 sec" note="| Think Time = 6 sec  (3-8 sec standard range)" />
+                    <CalcRow label="Total TPS" value={`${totalTps.toFixed(3)} req/s`} formula={`${fmt(step2.total_system_cu ?? 0)} / ${LT_DENOM}`} highlight />
+                  </CalcStep>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <CalcStep num={1} title="Application Throughput (Algorithm 3A)">
+                    <CalcRow label="Source" value="Applications / Encounters Per Minute (peak)" />
+                    <CalcRow label="Apps/min (peak)" value={fmt(appsPerMinMid)} note="BRD / industry default" highlight />
+                    <CalcRow label="Backend Calls" value={`${beCallsPathA} calls/application`} />
+                  </CalcStep>
+
+                  <CalcStep num={2} title="Journey Concurrent Users (Algorithm 3A)">
+                    <CalcRow label="Formula" value="Journey CU = (Apps/min x Journey Split%) x Session_min / 60" />
+                    <CalcRow label="Total Applicant CU" value={fmt(totalApplicantCU)} highlight />
+                    <div className="overflow-x-auto rounded border mt-2">
+                      <table className="w-full text-[11px] border-collapse">
+                        <thead>
+                          <tr className="bg-muted/40">
+                            <th className="text-left px-3 py-2 font-semibold text-muted-foreground border-b border-r">Journey</th>
+                            <th className="text-right px-3 py-2 font-semibold text-muted-foreground border-b border-r w-20">Funnel %</th>
+                            <th className="text-right px-3 py-2 font-semibold text-muted-foreground border-b border-r w-28">Conc. Users</th>
+                            <th className="text-right px-3 py-2 font-semibold text-muted-foreground border-b w-24">TPS</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {journeys.map((j, i) => (
+                            <tr key={i} className="border-b last:border-b-0 hover:bg-muted/20">
+                              <td className="px-3 py-2 border-r">{j.journey}</td>
+                              <td className="px-3 py-2 text-right font-mono border-r">{(j.split_pct ?? 0).toFixed(1)}%</td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold border-r">{fmt(Math.round(j.concurrent_users))}</td>
+                              <td className="px-3 py-2 text-right font-mono">{(j.concurrent_users / LT_DENOM).toFixed(3)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-pink-500/10 font-bold">
+                            <td className="px-3 py-2 border-t border-r">TOTAL</td>
+                            <td className="px-3 py-2 text-right font-mono border-t border-r">100.0%</td>
+                            <td className="px-3 py-2 text-right font-mono border-t border-r text-pink-700 dark:text-pink-300">{fmt(totalApplicantCU)}</td>
+                            <td className="px-3 py-2 text-right font-mono border-t text-pink-700 dark:text-pink-300">{totalTps.toFixed(3)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </CalcStep>
+
+                  <CalcStep num={3} title="Tool-Level TPS (Little's Law)">
+                    <CalcRow label="Formula" value="TPS = CU / (RT + Think Time)" />
+                    <CalcRow label="RT" value="1 sec" note="| Think Time = 6 sec  (3-8 sec standard range)" />
+                    <CalcRow label="Total TPS" value={`${totalTps.toFixed(3)} req/s`} formula={`${fmt(totalApplicantCU)} / ${LT_DENOM}`} highlight />
+                  </CalcStep>
+                </div>
+              )}
+
+              {/* Burst / Festive Workload */}
+              {step3 && (
+                <div className="rounded-lg border border-purple-200 bg-purple-50/50 dark:border-purple-800/60 dark:bg-purple-950/20 overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-purple-200 dark:border-purple-800 flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                    <span className="font-semibold text-xs text-purple-800 dark:text-purple-300">Burst / Festive Workload</span>
+                  </div>
+                  <div className="px-4 py-3 space-y-3">
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="rounded border bg-background/60 px-3 py-2">
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Model</div>
+                        <div className="text-xs font-semibold">{burstModel}</div>
+                      </div>
+                      <div className="rounded border bg-background/60 px-3 py-2">
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Trigger</div>
+                        <div className="text-xs font-semibold">{burstTrig}</div>
+                      </div>
+                      <div className="rounded border bg-background/60 px-3 py-2">
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Factor</div>
+                        <div className="text-xs font-semibold">{burstMult}x</div>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Concurrent Users</div>
+                        <div className="flex items-center gap-2 font-mono">
+                          <span>{fmt(steadyCU)}</span>
+                          <span className="text-muted-foreground">-&gt;</span>
+                          <span className="font-bold text-purple-700 dark:text-purple-300">{fmt(burstCU)}</span>
+                          <span className="text-[10px] text-muted-foreground bg-purple-100 dark:bg-purple-900/40 px-1.5 py-0.5 rounded">x{burstAmpCU}</span>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">TPS</div>
+                        <div className="flex items-center gap-2 font-mono">
+                          <span>{steadyTPS.toFixed(3)}</span>
+                          <span className="text-muted-foreground">-&gt;</span>
+                          <span className="font-bold text-purple-700 dark:text-purple-300">{burstTPS.toFixed(3)}</span>
+                          <span className="text-[10px] text-muted-foreground bg-purple-100 dark:bg-purple-900/40 px-1.5 py-0.5 rounded">x{burstAmpTPS}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
           </div>
 
         </div>
@@ -1162,7 +1347,7 @@ function deriveRampSplit(testType: string, durationMin: number) {
   return { rampUp: 10, steady: Math.max(durationMin - 15, 15), rampDown: 5 };
 }
 
-// Little's Law: N = λ × W  →  TPS = CU / (RT + ThinkTime) and CU = TPS × (RT + ThinkTime)
+// Little's Law: N = lambda * W  →  TPS = CU / (RT + ThinkTime) and CU = TPS * (RT + ThinkTime)
 function calcTPS(vu: number, rt: number, thinkTime: number): number {
   const d = rt + thinkTime;
   if (d <= 0 || vu < 0) return 0;
@@ -1518,8 +1703,8 @@ function TestConfigPanel({ cfg, onChangeDraft, onApply, onReset }: {
         `     = ${denom > 0 ? (cfg.vu / denom).toFixed(2) : "—"} req/s`,
       ]
     : [
-        `Users = TPS × (RT + Think Time)`,
-        `      = ${cfg.tps} × (${cfg.rt} + ${cfg.thinkTime})`,
+        `Users = TPS * (RT + Think Time)`,
+        `      = ${cfg.tps} * (${cfg.rt} + ${cfg.thinkTime})`,
         `      = ${Math.round(cfg.tps * denom)} concurrent users`,
       ];
 
@@ -1883,7 +2068,7 @@ function WorkloadModelReport({ result, selectedTestTypes }: { result: Greenfield
   return (
     <div className="space-y-4">
 
-      {/* ── Critical Notices ── */}
+      {/* â”€â”€ Critical Notices â”€â”€ */}
       {(notices.length > 0 || (confScore && confScore.score < 0.70)) && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-700 overflow-hidden">
           <button
@@ -1917,7 +2102,14 @@ function WorkloadModelReport({ result, selectedTestTypes }: { result: Greenfield
         </div>
       )}
 
-      {/* ── KPI Strip ── */}
+      {/* â”€â”€ Objective â”€â”€ */}
+      <CpmSectionCard title="Objective">
+        <p className="text-sm text-foreground leading-relaxed">
+          {generateObjectiveText(result, step0, ssApplicantCU, ssTPS)}
+        </p>
+      </CpmSectionCard>
+
+      {/* â”€â”€ KPI Strip â”€â”€ */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <KpiCard label="SS Concurrent Users"  value={fmt(ssApplicantCU)}    />
         <KpiCard label="SS Backend TPS"        value={ssTPS.toFixed(2)} />
@@ -1925,7 +2117,7 @@ function WorkloadModelReport({ result, selectedTestTypes }: { result: Greenfield
           value={`${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`} />
       </div>
 
-      {/* ── Step 0 — Domain & Location Classification ── */}
+      {/* â”€â”€ Step 0 — Domain & Location Classification â”€â”€ */}
       <CpmSectionCard title="Domain & Location Classification">
         <CpmTable
           headers={["Dimension", "Classification", "Routing / Notes"]}
@@ -1943,10 +2135,10 @@ function WorkloadModelReport({ result, selectedTestTypes }: { result: Greenfield
         />
       </CpmSectionCard>
 
-      {/* ── Workload Calculation Detail — collapsible dropdown ── */}
+      { /* Workload Calculation Detail  collapsible dropdown â”€â”€ */ }
       <WorkloadOutputDropdown result={result} />
 
-      {/* ── Step 2 — Steady-State Workload ── */}
+      {/* Step 2  Steady-State Workload â”€â”€ */}
       {step2 && (step2.journey_workload?.filter(j => (j.split_pct ?? 0) > 0).length ?? 0) > 0 && (
         <CpmSectionCard title={`Steady-State Workload (${step0.routing_path ?? ""})`}>
           <div className="space-y-3">
@@ -1968,7 +2160,7 @@ function WorkloadModelReport({ result, selectedTestTypes }: { result: Greenfield
         </CpmSectionCard>
       )}
 
-      {/* ── Performance Test Targets ── */}
+      {/* â”€â”€ Performance Test Targets â”€â”€ */}
       {(targets?.length ?? 0) > 0 && (
         <PerformanceTestTargetsPanel targets={targets!} scenarios={result.test_scenarios} ssCU={ssApplicantCU} />
       )}
@@ -1981,6 +2173,9 @@ function WorkloadModelReport({ result, selectedTestTypes }: { result: Greenfield
 // ---------------------------------------------------------------------------
 
 function ExecutiveSummary({ result, selectedTestTypes }: { result: GreenfieldResult; selectedTestTypes?: string[] }) {
+  const [downloading, setDownloading] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
   const conf         = result.explainability.confidence_scores?.overall;
   const confSections = result.explainability.confidence_scores?.sections;
   const summary      = result.gap_analysis.summary;
@@ -2026,8 +2221,79 @@ function ExecutiveSummary({ result, selectedTestTypes }: { result: GreenfieldRes
   ];
   const activeScriptingTiers = scriptingTierConfig.filter(t => (scriptingGroups[t.key]?.length ?? 0) > 0);
 
+  // Download handlers
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      const blob = await buildExecutiveSummaryPdfBlob(result, { conf, summary, meta, wl, hasStructuredModel, activeScriptingTiers, scriptingGroups, parsedSecs, selectedTestTypes });
+      const url  = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const modelDate = meta?.generated_at ? new Date(meta.generated_at).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+      const appType = result.application_type?.replace(/\s+/g, "-").toLowerCase() || "app";
+      link.href     = url;
+      link.download = `executive-summary-${appType}-${modelDate}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadDocx = async () => {
+    setDownloading(true);
+    try {
+      const blob = await buildExecutiveSummaryDocxBlob(result, { conf, summary, meta, wl, hasStructuredModel, activeScriptingTiers, scriptingGroups, parsedSecs, selectedTestTypes });
+      const url  = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const modelDate = meta?.generated_at ? new Date(meta.generated_at).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+      const appType = result.application_type?.replace(/\s+/g, "-").toLowerCase() || "app";
+      link.href     = url;
+      link.download = `executive-summary-${appType}-${modelDate}.docx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
+      {/* Header with download buttons */}
+      <div className="rounded-xl border bg-card p-4 flex items-center justify-between gap-4 flex-wrap">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <Sparkles className="w-4 h-4 text-pink-500" />
+            <span className="font-semibold text-sm">Executive Summary</span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {result.application_type || "Application"} | {meta?.generated_at ? new Date(meta.generated_at).toLocaleDateString() : ""}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={downloadingPdf}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold transition-colors disabled:opacity-60"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            {downloadingPdf ? "Generating…" : "Download Report (.pdf)"}
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadDocx}
+            disabled={downloading}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0d1b4b] hover:bg-[#1a2d6b] text-white text-xs font-semibold transition-colors disabled:opacity-60"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {downloading ? "Generating…" : "Download Report (.docx)"}
+          </button>
+        </div>
+      </div>
 
       {/* Confidence + Completeness row */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -2101,10 +2367,10 @@ function ExecutiveSummary({ result, selectedTestTypes }: { result: GreenfieldRes
         </div>
       </div>
 
-      {/* ── Structured CPM report (new dual-path workload model) ── */}
+      {/* â”€â”€ Structured CPM report (new dual-path workload model) â”€â”€ */}
       {hasStructuredModel && <WorkloadModelReport result={result} selectedTestTypes={selectedTestTypes} />}
 
-      {/* ── Legacy sections — only shown when new structured data is absent ── */}
+      {/* â”€â”€ Legacy sections — only shown when new structured data is absent â”€â”€ */}
       {!hasStructuredModel && (wl.tps_bands?.system_tps || wl.concurrency_model || wl.traffic_distribution) && (
         <div className="rounded-xl border bg-card overflow-hidden">
           <div className="px-5 py-3 border-b bg-pink-500/5">
@@ -2214,24 +2480,6 @@ function ExecutiveSummary({ result, selectedTestTypes }: { result: GreenfieldRes
         return <RSectionCard key={i} title={s.title} lines={s.lines} />;
       })}
 
-      {/* Test strategy strip */}
-      {result.test_strategy_summary && (
-        <div className="rounded-xl border bg-card grid grid-cols-3 divide-x">
-          <div className="px-5 py-3">
-            <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Test Scenarios</div>
-            <div className="text-2xl font-bold">{result.test_strategy_summary.total_scenarios}</div>
-          </div>
-          <div className="px-5 py-3">
-            <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Est. Duration</div>
-            <div className="text-2xl font-bold">{result.test_strategy_summary.estimated_total_duration_hours.toFixed(1)}<span className="text-sm font-normal text-muted-foreground ml-1">h</span></div>
-          </div>
-          <div className="px-5 py-3">
-            <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Primary Pattern</div>
-            <div className="text-sm font-semibold">{result.test_strategy_summary.primary_pattern_basis ?? "-"}</div>
-          </div>
-        </div>
-      )}
-
       {/* Scripting Priority Matrix */}
       {activeScriptingTiers.length > 0 && (
         <div className="rounded-xl border bg-card overflow-hidden">
@@ -2270,7 +2518,7 @@ function ExecutiveSummary({ result, selectedTestTypes }: { result: GreenfieldRes
       {/* Metadata footer */}
       {meta && (
         <div className="rounded-xl border bg-muted/20 px-5 py-3 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs text-muted-foreground">
-          {meta.application_type && <span><span className="font-medium text-foreground">Application:</span> {meta.application_type}</span>}
+          {result.application_type && <span><span className="font-medium text-foreground">Application:</span> {result.application_type}</span>}
           {meta.primary_pattern  && <span><span className="font-medium text-foreground">Pattern:</span> {meta.primary_pattern}</span>}
           {meta.llm_model_used   && <span><span className="font-medium text-foreground">Model:</span> {meta.llm_model_used}</span>}
           {meta.generated_at     && <span><span className="font-medium text-foreground">Generated:</span> {new Date(meta.generated_at).toLocaleString()}</span>}
@@ -2789,7 +3037,7 @@ function AssumptionsOverrideView({
                     </span>
                     {hasOverride && (
                       <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium shrink-0">
-                        ✓ overridden
+                        âœ“ overridden
                       </span>
                     )}
                   </div>
@@ -2859,7 +3107,7 @@ function AssumptionsOverrideView({
         </div>
       ) : (
         <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-          No assumptions flagged for review — pipeline confidence is sufficient.
+          No assumptions flagged for review pipeline confidence is sufficient.
         </div>
       )}
 
@@ -2873,7 +3121,7 @@ function AssumptionsOverrideView({
         </div>
         <Textarea
           rows={4}
-          placeholder="e.g. Peak season is Nov–Jan with 3× normal traffic. System targets 99.9% uptime. Primary region is APAC..."
+          placeholder="e.g. Peak season is Nov“Jan with 3* normal traffic. System targets 99.9% uptime. Primary region is APAC..."
           value={additionalAssumptions}
           onChange={(e) => setAdditionalAssumptions(e.target.value)}
           className="resize-y text-sm"
@@ -2945,11 +3193,11 @@ function ExplainabilityView({ result }: { result: GreenfieldResult }) {
 
 function ExplainSection({ title, body, accent }: { title: string; body: string; accent?: boolean }) {
   // Clean up any ASCII-formatted fallback text:
-  // • Strip pure ruler lines (===..., ---...)
-  // • Strip lines that are only spaces / dots
-  // • Treat short ALL-CAPS lines as sub-headings
-  // • Treat indented key: value lines as KV pairs
-  // • Everything else is a paragraph or bullet
+  // * Strip pure ruler lines (===..., ---...)
+  // * Strip lines that are only spaces / dots
+  // * Treat short ALL-CAPS lines as sub-headings
+  // * Treat indented key: value lines as KV pairs
+  // * Everything else is a paragraph or bullet
   const parts = body
     .split(/\n/)
     .map((l) => l.trimEnd())
@@ -3116,3 +3364,933 @@ function fmt(n: number): string {
   if (n >= 1_000)     return `${(n / 1_000).toFixed(1)}k`;
   return n.toFixed(n < 10 ? 1 : 0);
 }
+
+/**
+ * Generate dynamic objective text based on BRD context
+ */
+function generateObjectiveText(
+  result: GreenfieldResult,
+  step0: NonNullable<GreenfieldResult["workload_model"]["step0_domain_classification"]>,
+  concurrentUsers: number,
+  tps: number
+): string {
+  const appType = result.application_type || "Application";
+  const domain = step0.domain ? fmtSTitle(step0.domain.replace(/_/g, " ")) : "Business";
+  const peakConcentration = Math.round((step0.peak_concentration ?? 0.3) * 100);
+  const portalType = step0.portal_type ? fmtSTitle(step0.portal_type.replace(/_/g, " ")) : "Portal";
+  
+  // Customize based on domain
+  const domainContext = getDomainSpecificContext(step0.domain);
+  
+  return `This workload model translates ${appType} business requirements into a predictive performance testing workload. ${domainContext} The analysis models end-to-end workflows from the BRD into concurrent user loads, transaction-per-second (TPS) targets, and workload distribution patterns. By simulating real-world peak conditions (${peakConcentration}% peak concentration, ${fmt(concurrentUsers)} concurrent users, ~${tps.toFixed(1)} TPS), this model ensures the system can maintain scalability, stability, and SLA compliance under anticipated production traffic. The workload targets derived here support performance test scenario design, including baseline, soak, and stress testing, enabling early validation of infrastructure sizing and system capacity.`;
+}
+
+/**
+ * Get domain-specific context for objective
+ */
+function getDomainSpecificContext(domain?: string): string {
+  if (!domain) return "The objective is to understand critical user journeys and translate them into measurable performance targets.";
+  
+  const domainLower = domain.toLowerCase();
+  
+  if (domainLower.includes("logistic") || domainLower.includes("supply")) {
+    return "The objective is to understand end-to-end logistics workflows covering order processing, delivery tracking, returns management, and warehouse operations.";
+  } else if (domainLower.includes("ecommerce") || domainLower.includes("retail")) {
+    return "The objective is to understand customer-facing commerce workflows including product browsing, cart operations, checkout, and order fulfillment.";
+  } else if (domainLower.includes("banking") || domainLower.includes("finance")) {
+    return "The objective is to understand critical financial transaction flows including account operations, payments, transfers, and regulatory compliance workflows.";
+  } else if (domainLower.includes("healthcare") || domainLower.includes("medical")) {
+    return "The objective is to understand patient care workflows including appointments, medical records, prescriptions, and care coordination.";
+  } else if (domainLower.includes("insurance")) {
+    return "The objective is to understand insurance policy lifecycles including quotations, underwriting, claims processing, and policy administration.";
+  } else if (domainLower.includes("telecom")) {
+    return "The objective is to understand subscriber management workflows including activation, billing, service provisioning, and customer support.";
+  } else if (domainLower.includes("travel") || domainLower.includes("hospitality")) {
+    return "The objective is to understand booking and reservation workflows including search, availability, booking, payment, and itinerary management.";
+  } else if (domainLower.includes("hr") || domainLower.includes("human")) {
+    return "The objective is to understand employee lifecycle workflows including recruitment, onboarding, leave management, and performance tracking.";
+  }
+  
+  return "The objective is to understand critical business workflows and translate them into measurable performance targets.";
+}
+
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// Executive Summary Download Helpers — .docx and .pdf generation
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+interface ExecutiveSummaryBuildParams {
+  conf: any;
+  summary: { completeness_score: number; overall_completeness: string; green: number; amber: number; red: number };
+  meta: any;
+  wl: any;
+  hasStructuredModel: boolean;
+  activeScriptingTiers: any[];
+  scriptingGroups: Record<string, string[]>;
+  parsedSecs: any[];
+  selectedTestTypes?: string[];
+}
+
+// â”€â”€ DOCX Builder â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+async function buildExecutiveSummaryDocxBlob(
+  result: GreenfieldResult,
+  params: ExecutiveSummaryBuildParams,
+): Promise<Blob> {
+  const { conf, summary, meta, wl, hasStructuredModel, activeScriptingTiers, scriptingGroups, parsedSecs, selectedTestTypes } = params;
+  
+  const documentXml = buildExecutiveSummaryDocumentXml(result, params);
+  const zip = new JSZip();
+  
+  // Standard DOCX structure with proper styles
+  zip.file("[Content_Types].xml", EXEC_CONTENT_TYPES_XML);
+  zip.file("_rels/.rels", EXEC_PACKAGE_RELS_XML);
+  zip.file("word/document.xml", documentXml);
+  zip.file("word/_rels/document.xml.rels", EXEC_DOCUMENT_RELS_XML);
+  zip.file("word/styles.xml", EXEC_STYLES_XML);
+  zip.file("word/settings.xml", EXEC_SETTINGS_XML);
+  
+  return zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+}
+
+// Helper functions for DOCX generation
+function xmlEsc(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+
+function wParagraphExec(text: string, opts?: { style?: string; bold?: boolean; fontSize?: number; color?: string }): string {
+  const pParts: string[] = [];
+  if (opts?.style) pParts.push(`<w:pStyle w:val="${opts.style}"/>`);
+  const pPr = pParts.length ? `<w:pPr>${pParts.join("")}</w:pPr>` : "";
+
+  const rParts: string[] = [];
+  if (opts?.bold) rParts.push("<w:b/>");
+  if (opts?.fontSize) rParts.push(`<w:sz w:val="${opts.fontSize}"/><w:szCs w:val="${opts.fontSize}"/>`);
+  if (opts?.color) rParts.push(`<w:color w:val="${opts.color}"/>`);
+  const rPr = rParts.length ? `<w:rPr>${rParts.join("")}</w:rPr>` : "";
+
+  if (!text.trim()) return `<w:p>${pPr}</w:p>`;
+
+  const lines = text.split("\n");
+  if (lines.length === 1) {
+    return `<w:p>${pPr}<w:r>${rPr}<w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r></w:p>`;
+  }
+  const runs = lines
+    .map((l, i) =>
+      i === 0
+        ? `<w:r>${rPr}<w:t xml:space="preserve">${xmlEsc(l)}</w:t></w:r>`
+        : `<w:r><w:br/></w:r><w:r>${rPr}<w:t xml:space="preserve">${xmlEsc(l)}</w:t></w:r>`,
+    )
+    .join("");
+  return `<w:p>${pPr}${runs}</w:p>`;
+}
+
+function wTableExec(headers: string[], rows: string[][]): string {
+  const numCols = headers.length;
+  const colW = Math.floor(8640 / numCols);
+
+  const borders = `<w:tblBorders>
+    <w:top w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/>
+    <w:left w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/>
+    <w:bottom w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/>
+    <w:right w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/>
+    <w:insideH w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/>
+    <w:insideV w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/>
+  </w:tblBorders>`;
+
+  const tblPr = `<w:tblPr>
+    <w:tblW w:w="0" w:type="auto"/>
+    ${borders}
+    <w:tblCellMar>
+      <w:top w:w="72" w:type="dxa"/>
+      <w:left w:w="108" w:type="dxa"/>
+      <w:bottom w:w="72" w:type="dxa"/>
+      <w:right w:w="108" w:type="dxa"/>
+    </w:tblCellMar>
+  </w:tblPr>`;
+
+  const tblGrid = Array.from({ length: numCols }, () => `<w:gridCol w:w="${colW}"/>`).join("");
+
+  function cell(txt: string, isHdr: boolean, fill: string): string {
+    const tcPr = `<w:tcPr><w:tcW w:w="${colW}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${fill}"/></w:tcPr>`;
+    const rPr = isHdr
+      ? `<w:rPr><w:b/><w:color w:val="FFFFFF"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>`
+      : `<w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>`;
+    return `<w:tc>${tcPr}<w:p><w:r>${rPr}<w:t xml:space="preserve">${xmlEsc(txt)}</w:t></w:r></w:p></w:tc>`;
+  }
+
+  const headerRow = `<w:tr>${headers.map((h) => cell(h, true, "0D1B4B")).join("")}</w:tr>`;
+  const dataRows = rows.map((row, ri) =>
+    `<w:tr>${row.map((c) => cell(String(c ?? ""), false, ri % 2 === 0 ? "FFFFFF" : "F5F5F5")).join("")}</w:tr>`,
+  ).join("");
+
+  return `<w:tbl>${tblPr}<w:tblGrid>${tblGrid}</w:tblGrid>${headerRow}${dataRows}</w:tbl>`;
+}
+
+function wSpaceExec(): string {
+  return `<w:p><w:pPr><w:spacing w:before="0" w:after="120"/></w:pPr></w:p>`;
+}
+
+function buildExecutiveSummaryDocumentXml(result: GreenfieldResult, params: ExecutiveSummaryBuildParams): string {
+  const { conf, summary, meta, wl, hasStructuredModel, activeScriptingTiers, scriptingGroups, parsedSecs, selectedTestTypes } = params;
+  
+  const elems: string[] = [];
+  const h1 = (t: string) => wParagraphExec(t, { style: "Heading1" });
+  const h2 = (t: string) => wParagraphExec(t, { style: "Heading2" });
+  const body = (t: string) => wParagraphExec(t);
+  const bold = (t: string) => wParagraphExec(t, { bold: true });
+  const code = (t: string) => wParagraphExec(t, { style: "Code" });
+  const sp = () => wSpaceExec();
+  
+  // Cover
+  elems.push(wParagraphExec("Executive Summary Report", { style: "Title" }));
+  elems.push(wParagraphExec(`${result.application_type || "Application"}  |  ${meta?.generated_at ? new Date(meta.generated_at).toLocaleDateString() : ""}`, { style: "Subtitle" }));
+  elems.push(sp());
+  
+  // Model Confidence
+  if (conf) {
+    elems.push(h1("Model Confidence"));
+    const confTable = [
+      ["Metric", "Value"],
+      ["Confidence Score", `${Math.round(conf.score * 100)}%`],
+      ["Label", conf.label || "N/A"],
+      ["BRD Coverage", `${(conf.brd_coverage_pct || 0).toFixed(0)}%`],
+      ["Benchmark Defaults", `${(conf.benchmark_defaults_pct || 0).toFixed(0)}%`],
+    ];
+    if (conf.critical_gap_present) {
+      confTable.push(["Critical Gap Present", "Yes"]);
+    }
+    elems.push(wTableExec(["Metric", "Value"], confTable));
+    elems.push(sp());
+  }
+  
+  // BRD Completeness
+  elems.push(h1("BRD Completeness"));
+  elems.push(wTableExec(
+    ["Metric", "Value"],
+    [
+      ["Completeness Score", `${summary.completeness_score.toFixed(0)}%`],
+      ["Overall Assessment", summary.overall_completeness],
+      ["Green", String(summary.green)],
+      ["Amber", String(summary.amber)],
+      ["Red", String(summary.red)],
+    ],
+  ));
+  elems.push(sp());
+  
+  // Structured Workload Model Section
+  if (hasStructuredModel && wl.step0_domain_classification) {
+    const step0 = wl.step0_domain_classification;
+    const step1 = wl.step1_parameter_block as any;
+    const step2 = wl.step2_steady_state;
+    const step3 = wl.step3_burst_workload;
+    const rawTargets = wl.performance_test_targets;
+    const targets = selectedTestTypes && selectedTestTypes.length > 0
+      ? (rawTargets ?? []).filter((t: any) => {
+          const tl = t.test_type.toLowerCase();
+          return selectedTestTypes.some(st => tl.includes(st.toLowerCase()) || st.toLowerCase().includes(tl));
+        })
+      : rawTargets;
+    const confScore = step1?.confidence_score ?? wl.confidence_score;
+    const ssApplicantCU = Math.round(step2?.total_applicant_cu ?? step2?.total_system_cu ?? 0);
+    const ssTPS = ssApplicantCU > 0 ? Math.round(ssApplicantCU / 7 * 100) / 100 : 0;
+    const burstCU = step3?.burst_applicant_cu ?? step3?.active_burst_cu ?? 0;
+    const burstTPS = step3?.burst_tps ?? 0;
+    const notices = confScore?.validation_priority ?? [];
+    
+    // Critical Notices
+    if (notices.length > 0 || (confScore && confScore.score < 0.70)) {
+      elems.push(h1("Critical Notices — Validate Before Procurement"));
+      notices.forEach((n: string) => {
+        elems.push(body(`⚠ ${n} — parameter sourced from defaults/derived estimate. Validate with business team before infrastructure sizing.`));
+      });
+      if (confScore && confScore.score < 0.70) {
+        elems.push(body(`⚠ Confidence Score = ${confScore.operating_zone} (${confScore.score.toFixed(3)}/1.00) — not recommended for infrastructure procurement without validating flagged parameters.`));
+      }
+      elems.push(sp());
+    }
+    
+    // Objective
+    elems.push(h1("Objective"));
+    const objectiveText = generateObjectiveText(result, step0, ssApplicantCU, ssTPS);
+    elems.push(body(objectiveText));
+    elems.push(sp());
+    
+    // KPI Strip
+    elems.push(h1("Key Performance Indicators"));
+    elems.push(wTableExec(
+      ["Metric", "Value"],
+      [
+        ["SS Concurrent Users", fmt(ssApplicantCU)],
+        ["SS Backend TPS", ssTPS.toFixed(2)],
+        ["Peak Hour Concentration", `${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`],
+      ],
+    ));
+    elems.push(sp());
+    
+    // Domain & Location Classification
+    elems.push(h1("Domain & Location Classification"));
+    const domainRows: string[][] = [
+      ["Portal Application Type", step0.portal_type ? fmtSTitle(step0.portal_type.replace(/_/g, " ")) : "—", `CPM Algorithm ${step0.routing_path?.includes("A") ? "PATH A — Transactional (3A/3B/3C)" : "PATH B — Catalogue / Little's Law"}`],
+      ["Domain", step0.domain ? fmtSTitle(step0.domain.replace(/_/g, " ")) : "—", "Detected from BRD text"],
+      ["Geography / Timezone", step0.geography_display ?? step0.geography ?? "—", step0.geography_tz ?? "UTC"],
+      ["Peak Concentration", `${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`, "Fraction of daily traffic during peak hour"],
+    ];
+    if (step0.operational_users && step0.operational_users.length > 0) {
+      domainRows.push(["Operational Users", step0.operational_users.map((u: any) => `${fmtSTitle(u.role)}: ${u.concurrent} CU`).join(", "), "Background agent/admin tier (Algorithm 3B)"]);
+    }
+    elems.push(wTableExec(["Dimension", "Classification", "Routing / Notes"], domainRows));
+    elems.push(sp());
+    
+    // Workload Calculation (code block)
+    if (step2) {
+      elems.push(h2("Workload Calculation"));
+      const isPathB = !(step0.routing_path?.includes("A") ?? false);
+      const sessionMin = (step1?.session_min as number | undefined) ?? 8;
+      const sessionSec = sessionMin * 60;
+      
+      if (isPathB) {
+        const mauRaw = step1?.mau as { low?: number; mid?: number; high?: number } | number | undefined;
+        const mau = typeof mauRaw === "object" && mauRaw !== null ? (mauRaw.mid ?? 0) : (typeof mauRaw === "number" ? mauRaw : 0);
+        const dau = Math.round(mau / 30);
+        const peakConc = step0.peak_concentration ?? 0.3;
+        const peakPct = Math.round(peakConc * 100);
+        const peakUsersB = Math.round(dau * peakConc);
+        const arrRate = peakUsersB / 3600;
+        const beCalls = (step1?.backend_calls as number | undefined) ?? 5;
+        
+        const calcLines = [
+          "Algorithm : PATH B — Little's Law  N = lambda * W",
+          "",
+          `Given:`,
+          `  MAU (Monthly Active Users) = ${fmt(mau)}`,
+          `  DAU = MAU / 30  = ${fmt(mau)} / 30  = ${fmt(dau)}  users/day`,
+          `  Peak Hour %  = ${peakPct}%  → Peak Users = DAU * ${peakPct}%  = ${fmt(dau)} * ${peakConc.toFixed(2)} = ${fmt(peakUsersB)}`,
+          `  Arrival Rate lambda = Peak Users / 3600  = ${fmt(peakUsersB)} / 3600  = ${arrRate.toFixed(4)} users/sec`,
+          `  Session Duration W = ${sessionMin} min  = ${sessionSec} sec`,
+          ``,
+          `  N (Concurrent Users) = lambda * W`,
+          `                       = ${arrRate.toFixed(4)} * ${sessionSec}`,
+          `                       = ${fmt(ssApplicantCU)}`,
+          ``,
+          `  Backend TPS = Arrival Rate * Backend Calls/Txn`,
+          `              = ${arrRate.toFixed(4)} * ${beCalls}  = ${ssTPS.toFixed(3)} TPS`,
+        ];
+        elems.push(code(calcLines.join("\n")));
+      } else {
+        const appsPerMinDictRaw = step1?.apps_per_min as Record<string, unknown> | undefined;
+        const appsPerMinVals = appsPerMinDictRaw?.apps_per_min as { low?: number; mid?: number; high?: number } | undefined;
+        const appsPerMinMid = appsPerMinVals?.mid ?? 0;
+        const beCallsPathA = (step1?.backend_calls_per_app as number | undefined) ?? 10;
+        
+        const calcLines = [
+          "Algorithm : PATH A — Transactional (3A/3B/3C)",
+          "",
+          "Given:",
+          `  Applications / Encounters per minute (peak) = ${appsPerMinMid}`,
+          `  Backend Calls per Application               = ${beCallsPathA}`,
+          `  Session Duration                            = ${sessionMin} min`,
+          "",
+          "Journey CU Formula:",
+          "  CU  = (Apps/min * Journey_Split%) * Session_min / 60",
+          "  TPS = (Apps/min * Journey_Split%) / 60 * Backend_Calls_per_App",
+          "",
+          "Backend TPS (system total):",
+          `  TPS = (${appsPerMinMid} / 60) * ${beCallsPathA}  = ${ssTPS.toFixed(3)} TPS`,
+        ];
+        elems.push(code(calcLines.join("\n")));
+      }
+      elems.push(sp());
+    }
+    
+    // Steady-State Workload
+    if (step2 && step2.journey_workload && step2.journey_workload.filter((j: any) => (j.split_pct ?? 0) > 0).length > 0) {
+      elems.push(h1(`Steady-State Workload (${step0.routing_path ?? ""})`));
+      if (step2.algorithm) {
+        elems.push(body(`Algorithm: ${step2.algorithm}`));
+      }
+      const journeyRows = step2.journey_workload.filter((j: any) => (j.split_pct ?? 0) > 0).map((j: any) => {
+        const cu = Math.round(j.concurrent_users);
+        const tps = (cu / 7 * 100 / 100).toFixed(2);
+        return [j.journey, `${j.split_pct}%`, String(cu), tps, j.sla_tier ?? "—"];
+      });
+      journeyRows.push(["TOTAL", "100%", String(ssApplicantCU), ssTPS.toFixed(2), "—"]);
+      elems.push(wTableExec(["Journey", "Funnel %", "Concurrent Users", "Target TPS", "SLA"], journeyRows));
+      elems.push(sp());
+    }
+    
+    // Burst Workload
+    if (step3 && burstCU > 0) {
+      elems.push(h1("Burst Workload"));
+      const burstRows: string[][] = [
+        ["Metric", "Value"],
+        ["Burst Concurrent Users", fmt(burstCU)],
+        ["Burst Backend TPS", burstTPS.toFixed(3)],
+      ];
+      if (step3.burst_amplification_cu) {
+        burstRows.push(["Burst Amplification Factor", `${step3.burst_amplification_cu}x`]);
+      }
+      if (step3.model) {
+        burstRows.push(["Burst Model", step3.model]);
+      }
+      if (step3.burst_trigger) {
+        burstRows.push(["Burst Trigger", step3.burst_trigger]);
+      }
+      elems.push(wTableExec(["Metric", "Value"], burstRows));
+      elems.push(sp());
+    }
+    
+    // Performance Test Targets
+    if (targets && targets.length > 0) {
+      elems.push(h1("Performance Test Targets"));
+      targets.forEach((t: any) => {
+        elems.push(h2(t.test_type));
+        const targetRows: string[][] = [
+          ["Metric", "Value"],
+          ["Concurrent Users", String(t.concurrent_users)],
+          ["TPS Target", String(t.tps_target)],
+          ["Duration", `${t.duration_min} min`],
+          ["Acceptance Gate", t.acceptance_gate || "N/A"],
+        ];
+        if (t.formula) {
+          targetRows.push(["Formula", t.formula]);
+        }
+        elems.push(wTableExec(["Metric", "Value"], targetRows));
+        elems.push(sp());
+      });
+    }
+  }
+  
+  // Legacy Workload Metrics
+  if (!hasStructuredModel && (wl.tps_bands?.system_tps || wl.concurrency_model || wl.traffic_distribution)) {
+    elems.push(h1("Key Workload Metrics"));
+    const legacyRows: string[][] = [];
+    if (wl.tps_bands?.system_tps) {
+      legacyRows.push(["TPS Avg", fmt(wl.tps_bands.system_tps.avg)]);
+      legacyRows.push(["TPS Peak", fmt(wl.tps_bands.system_tps.peak)]);
+    }
+    if (wl.concurrency_model?.concurrent_sessions) {
+      legacyRows.push(["Concurrent Sessions", `${fmt(wl.concurrency_model.concurrent_sessions.mid)} (peak ${fmt(wl.concurrency_model.concurrent_sessions.high)})`]);
+    }
+    if (wl.traffic_distribution?.monthly_visitors) {
+      legacyRows.push(["Monthly Visitors", `${fmt(wl.traffic_distribution.monthly_visitors.low)} - ${fmt(wl.traffic_distribution.monthly_visitors.high)}`]);
+    }
+    if (wl.traffic_distribution?.peak_hour_users) {
+      legacyRows.push(["Peak Hour Users", `${fmt(wl.traffic_distribution.peak_hour_users.low)} - ${fmt(wl.traffic_distribution.peak_hour_users.high)}`]);
+    }
+    if (legacyRows.length > 0) {
+      elems.push(wTableExec(["Metric", "Value"], legacyRows));
+      elems.push(sp());
+    }
+  }
+  
+  // Legacy Parsed Sections
+  if (!hasStructuredModel && parsedSecs && parsedSecs.length > 0) {
+    parsedSecs.forEach((s: any) => {
+      if (!s.title.includes("CONFIDENCE SCORE")) {
+        elems.push(h1(fmtSTitle(s.title)));
+        if (s.lines && s.lines.length > 0) {
+          s.lines.forEach((line: string) => {
+            if (line.trim()) {
+              elems.push(body(line));
+            }
+          });
+        }
+        elems.push(sp());
+      }
+    });
+  }
+  
+  // Scripting Priority Matrix
+  if (activeScriptingTiers.length > 0) {
+    elems.push(h1("Scripting Priority Matrix"));
+    activeScriptingTiers.forEach((tier) => {
+      elems.push(h2(`${tier.key} - ${tier.label} (${tier.tagline})`));
+      (scriptingGroups[tier.key] || []).forEach((item) => {
+        elems.push(body(`  * ${item}`));
+      });
+      elems.push(sp());
+    });
+  }
+  
+  // Metadata
+  if (meta) {
+    elems.push(h1("Metadata"));
+    const metaRows: string[][] = [];
+    if (result.application_type) metaRows.push(["Application", result.application_type]);
+    if (meta.primary_pattern) metaRows.push(["Pattern", meta.primary_pattern]);
+    if (meta.llm_model_used) metaRows.push(["Model", meta.llm_model_used]);
+    if (meta.generated_at) metaRows.push(["Generated", new Date(meta.generated_at).toLocaleString()]);
+    if (metaRows.length > 0) {
+      elems.push(wTableExec(["Field", "Value"], metaRows));
+    }
+  }
+  
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body>${elems.join("")}</w:body>
+</w:document>`;
+}
+
+// â”€â”€ PDF Builder â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+async function buildExecutiveSummaryPdfBlob(
+  result: GreenfieldResult,
+  params: ExecutiveSummaryBuildParams,
+): Promise<Blob> {
+  const { default: jsPDF } = await import("jspdf");
+  const { default: autoTable } = await import("jspdf-autotable");
+  const { conf, summary, meta, wl, hasStructuredModel, activeScriptingTiers, scriptingGroups, parsedSecs, selectedTestTypes } = params;
+  
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const marginL = 15;
+  const marginR = 15;
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const usableW = pageW - marginL - marginR;
+  const marginBottom = 20;
+  let y = 20;
+  
+  const NAVY: [number, number, number] = [13, 27, 75];
+  const DARK: [number, number, number] = [30, 30, 30];
+  const GRAY: [number, number, number] = [90, 90, 90];
+  const ALT_ROW: [number, number, number] = [248, 249, 252];
+  
+  const checkPage = (need = 10) => {
+    if (y + need > pageH - marginBottom) { doc.addPage(); y = 20; }
+  };
+  
+  const drawH1 = (text: string) => {
+    y += 4; checkPage(14);
+    doc.setFont("helvetica", "bold").setFontSize(12).setTextColor(...NAVY);
+    doc.text(text, marginL, y);
+    doc.setDrawColor(...NAVY).setLineWidth(0.35).line(marginL, y + 1.5, pageW - marginR, y + 1.5);
+    y += 7;
+  };
+  
+  const drawH2 = (text: string) => {
+    y += 3; checkPage(10);
+    doc.setFont("helvetica", "bold").setFontSize(10).setTextColor(225, 29, 72);
+    doc.text(text, marginL, y);
+    y += 6;
+  };
+  
+  const drawBody = (text: string) => {
+    checkPage(6);
+    doc.setFont("helvetica", "normal").setFontSize(8.5).setTextColor(...DARK);
+    const lines = doc.splitTextToSize(text, usableW);
+    lines.forEach((line: string) => { checkPage(5); doc.text(line, marginL, y); y += 5; });
+    y += 1;
+  };
+  
+  const drawBold = (text: string) => {
+    checkPage(7);
+    doc.setFont("helvetica", "bold").setFontSize(8.5).setTextColor(...DARK);
+    doc.text(text, marginL, y);
+    y += 5;
+  };
+  
+  const drawCode = (text: string) => {
+    const lines = text.split("\n");
+    const bH = lines.length * 4.5 + 5;
+    checkPage(bH);
+    doc.setFillColor(30, 37, 48).rect(marginL, y - 3, usableW, bH, "F");
+    doc.setFont("courier", "normal").setFontSize(7.5).setTextColor(201, 209, 217);
+    lines.forEach((l) => { doc.text(l, marginL + 3, y + 1); y += 4.5; });
+    y += 4;
+    doc.setTextColor(...DARK);
+  };
+  
+  const drawTable = (headers: string[], rows: string[][]) => {
+    checkPage(20);
+    autoTable(doc, {
+      head: [headers],
+      body: rows,
+      startY: y,
+      margin: { left: marginL, right: marginR },
+      styles: { fontSize: 7.5, cellPadding: 2, lineWidth: 0.1, lineColor: [210, 210, 210], textColor: DARK },
+      headStyles: { fillColor: NAVY, textColor: [255, 255, 255] as [number, number, number], fontStyle: "bold", fontSize: 7.5 },
+      alternateRowStyles: { fillColor: ALT_ROW },
+      tableWidth: usableW,
+    });
+    y = (doc as any).lastAutoTable.finalY + 4;
+  };
+  
+  // â”€â”€ Cover â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  doc.setFont("helvetica", "bold").setFontSize(18).setTextColor(...NAVY);
+  doc.text("Executive Summary", marginL, y); y += 10;
+  doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(...GRAY);
+  doc.text(`${result.application_type || "Application"}  |  ${meta?.generated_at ? new Date(meta.generated_at).toLocaleDateString() : ""}`, marginL, y);
+  y += 8;
+  
+  // â”€â”€ Model Confidence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  if (conf) {
+    drawH1("Model Confidence");
+    const confRows: string[][] = [
+      ["Confidence Score", `${Math.round(conf.score * 100)}%`],
+      ["Label", conf.label || "N/A"],
+      ["BRD Coverage", `${(conf.brd_coverage_pct || 0).toFixed(0)}%`],
+      ["Benchmark Defaults", `${(conf.benchmark_defaults_pct || 0).toFixed(0)}%`],
+    ];
+    if (conf.critical_gap_present) {
+      confRows.push(["Critical Gap Present", "Yes"]);
+    }
+    drawTable(["Metric", "Value"], confRows);
+  }
+  
+  // â”€â”€ BRD Completeness â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  drawH1("BRD Completeness");
+  drawTable(
+    ["Metric", "Value"],
+    [
+      ["Completeness Score", `${summary.completeness_score.toFixed(0)}%`],
+      ["Overall Assessment", summary.overall_completeness],
+      ["Green", String(summary.green)],
+      ["Amber", String(summary.amber)],
+      ["Red", String(summary.red)],
+    ],
+  );
+  
+  // â”€â”€ Structured Workload Model â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  if (hasStructuredModel && wl.step0_domain_classification) {
+    const step0 = wl.step0_domain_classification;
+    const step1 = wl.step1_parameter_block as any;
+    const step2 = wl.step2_steady_state;
+    const step3 = wl.step3_burst_workload;
+    const rawTargets = wl.performance_test_targets;
+    const targets = selectedTestTypes && selectedTestTypes.length > 0
+      ? (rawTargets ?? []).filter((t: any) => {
+          const tl = t.test_type.toLowerCase();
+          return selectedTestTypes.some(st => tl.includes(st.toLowerCase()) || st.toLowerCase().includes(tl));
+        })
+      : rawTargets;
+    const confScore = step1?.confidence_score ?? wl.confidence_score;
+    const ssApplicantCU = Math.round(step2?.total_applicant_cu ?? step2?.total_system_cu ?? 0);
+    const ssTPS = ssApplicantCU > 0 ? Math.round(ssApplicantCU / 7 * 100) / 100 : 0;
+    const burstCU = step3?.burst_applicant_cu ?? step3?.active_burst_cu ?? 0;
+    const burstTPS = step3?.burst_tps ?? 0;
+    const notices = confScore?.validation_priority ?? [];
+    
+    // Critical Notices
+    if (notices.length > 0 || (confScore && confScore.score < 0.70)) {
+      drawH1("Critical Notices — Validate Before Procurement");
+      notices.forEach((n: string) => {
+        drawBody(`⚠ ${n} — parameter sourced from defaults/derived estimate. Validate with business team.`);
+      });
+      if (confScore && confScore.score < 0.70) {
+        drawBody(`⚠ Confidence Score = ${confScore.operating_zone} (${confScore.score.toFixed(3)}/1.00) — not recommended for procurement.`);
+      }
+    }
+    
+    // Objective
+    drawH1("Objective");
+    const objectiveText = generateObjectiveText(result, step0, ssApplicantCU, ssTPS);
+    drawBody(objectiveText);
+    
+    // KPI Strip
+    drawH1("Key Performance Indicators");
+    drawTable(
+      ["Metric", "Value"],
+      [
+        ["SS Concurrent Users", fmt(ssApplicantCU)],
+        ["SS Backend TPS", ssTPS.toFixed(2)],
+        ["Peak Hour Concentration", `${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`],
+      ],
+    );
+    
+    // Domain & Location Classification
+    drawH1("Domain & Location Classification");
+    const domainRows: string[][] = [
+      ["Portal Application Type", step0.portal_type ? fmtSTitle(step0.portal_type.replace(/_/g, " ")) : "—", `CPM Algorithm ${step0.routing_path?.includes("A") ? "PATH A" : "PATH B"}`],
+      ["Domain", step0.domain ? fmtSTitle(step0.domain.replace(/_/g, " ")) : "—", "Detected from BRD"],
+      ["Geography / Timezone", step0.geography_display ?? step0.geography ?? "—", step0.geography_tz ?? "UTC"],
+      ["Peak Concentration", `${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`, "Peak hour traffic fraction"],
+    ];
+    if (step0.operational_users && step0.operational_users.length > 0) {
+      domainRows.push(["Operational Users", step0.operational_users.map((u: any) => `${fmtSTitle(u.role)}: ${u.concurrent} CU`).join(", "), "Agent/admin tier"]);
+    }
+    drawTable(["Dimension", "Classification", "Notes"], domainRows);
+    
+    // Workload Calculation
+    if (step2) {
+      drawH2("Workload Calculation");
+      const isPathB = !(step0.routing_path?.includes("A") ?? false);
+      const sessionMin = (step1?.session_min as number | undefined) ?? 8;
+      const sessionSec = sessionMin * 60;
+      
+      if (isPathB) {
+        const mauRaw = step1?.mau as { low?: number; mid?: number; high?: number } | number | undefined;
+        const mau = typeof mauRaw === "object" && mauRaw !== null ? (mauRaw.mid ?? 0) : (typeof mauRaw === "number" ? mauRaw : 0);
+        const dau = Math.round(mau / 30);
+        const peakConc = step0.peak_concentration ?? 0.3;
+        const peakPct = Math.round(peakConc * 100);
+        const peakUsersB = Math.round(dau * peakConc);
+        const arrRate = peakUsersB / 3600;
+        const beCalls = (step1?.backend_calls as number | undefined) ?? 5;
+        
+        const calcLines = [
+          "Algorithm : PATH B — Little's Law  N = lambda * W",
+          "",
+          `Given:`,
+          `  MAU (Monthly Active Users) = ${fmt(mau)}`,
+          `  DAU = MAU / 30  = ${fmt(mau)} / 30  = ${fmt(dau)}  users/day`,
+          `  Peak Hour %  = ${peakPct}%`,
+          `    → Peak Users = DAU * ${peakPct}%  = ${fmt(dau)} * ${peakConc.toFixed(2)} = ${fmt(peakUsersB)}`,
+          `  Arrival Rate lambda = Peak Users / 3600  = ${fmt(peakUsersB)} / 3600`,
+          `                 = ${arrRate.toFixed(4)} users/sec`,
+          `  Session Duration W = ${sessionMin} min  = ${sessionSec} sec`,
+          ``,
+          `  N (Concurrent Users) = lambda * W`,
+          `                       = ${arrRate.toFixed(4)} * ${sessionSec}`,
+          `                       = ${fmt(ssApplicantCU)}`,
+          ``,
+          `  Backend TPS = Arrival Rate * Backend Calls/Txn`,
+          `              = ${arrRate.toFixed(4)} * ${beCalls}  = ${ssTPS.toFixed(3)} TPS`,
+        ];
+        drawCode(calcLines.join("\n"));
+      } else {
+        const appsPerMinDictRaw = step1?.apps_per_min as Record<string, unknown> | undefined;
+        const appsPerMinVals = appsPerMinDictRaw?.apps_per_min as { low?: number; mid?: number; high?: number } | undefined;
+        const appsPerMinMid = appsPerMinVals?.mid ?? 0;
+        const beCallsPathA = (step1?.backend_calls_per_app as number | undefined) ?? 10;
+        
+        const calcLines = [
+          "Algorithm : PATH A — Transactional (3A/3B/3C)",
+          "",
+          "Given:",
+          `  Applications / Encounters per minute (peak) = ${appsPerMinMid}`,
+          `  Backend Calls per Application               = ${beCallsPathA}`,
+          `  Session Duration                            = ${sessionMin} min`,
+          "",
+          "Journey CU Formula:",
+          "  CU  = (Apps/min * Journey_Split%) * Session_min / 60",
+          "  TPS = (Apps/min * Journey_Split%) / 60 * Backend_Calls_per_App",
+          "",
+          "Backend TPS (system total):",
+          `  TPS = (${appsPerMinMid} / 60) * ${beCallsPathA}  = ${ssTPS.toFixed(3)} TPS`,
+        ];
+        drawCode(calcLines.join("\n"));
+      }
+    }
+    
+    // Steady-State Workload
+    if (step2 && step2.journey_workload && step2.journey_workload.filter((j: any) => (j.split_pct ?? 0) > 0).length > 0) {
+      drawH1(`Steady-State Workload (${step0.routing_path ?? ""})`);
+      if (step2.algorithm) {
+        drawBody(`Algorithm: ${step2.algorithm}`);
+      }
+      const journeyRows = step2.journey_workload.filter((j: any) => (j.split_pct ?? 0) > 0).map((j: any) => {
+        const cu = Math.round(j.concurrent_users);
+        const tps = (cu / 7 * 100 / 100).toFixed(2);
+        return [j.journey, `${j.split_pct}%`, String(cu), tps, j.sla_tier ?? "—"];
+      });
+      journeyRows.push(["TOTAL", "100%", String(ssApplicantCU), ssTPS.toFixed(2), "—"]);
+      drawTable(["Journey", "Funnel %", "Concurrent Users", "Target TPS", "SLA"], journeyRows);
+    }
+    
+    // Burst Workload
+    if (step3 && burstCU > 0) {
+      drawH1("Burst Workload");
+      const burstRows: string[][] = [
+        ["Burst Concurrent Users", fmt(burstCU)],
+        ["Burst Backend TPS", burstTPS.toFixed(3)],
+      ];
+      if (step3.burst_amplification_cu) {
+        burstRows.push(["Burst Amplification Factor", `${step3.burst_amplification_cu}x`]);
+      }
+      if (step3.model) {
+        burstRows.push(["Burst Model", step3.model]);
+      }
+      if (step3.burst_trigger) {
+        burstRows.push(["Burst Trigger", step3.burst_trigger]);
+      }
+      drawTable(["Metric", "Value"], burstRows);
+    }
+    
+    // Performance Test Targets
+    if (targets && targets.length > 0) {
+      drawH1("Performance Test Targets");
+      targets.forEach((t: any, idx: number) => {
+        if (idx > 0) y += 2;
+        drawH2(t.test_type);
+        const targetRows: string[][] = [
+          ["Concurrent Users", String(t.concurrent_users)],
+          ["TPS Target", String(t.tps_target)],
+          ["Duration", `${t.duration_min} min`],
+          ["Acceptance Gate", t.acceptance_gate || "N/A"],
+        ];
+        if (t.formula) {
+          targetRows.push(["Formula", t.formula]);
+        }
+        drawTable(["Metric", "Value"], targetRows);
+      });
+    }
+  }
+  
+  // â”€â”€ Legacy Workload Metrics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  if (!hasStructuredModel && (wl.tps_bands?.system_tps || wl.concurrency_model || wl.traffic_distribution)) {
+    drawH1("Key Workload Metrics");
+    const legacyRows: string[][] = [];
+    if (wl.tps_bands?.system_tps) {
+      legacyRows.push(["TPS Avg", fmt(wl.tps_bands.system_tps.avg)]);
+      legacyRows.push(["TPS Peak", fmt(wl.tps_bands.system_tps.peak)]);
+    }
+    if (wl.concurrency_model?.concurrent_sessions) {
+      legacyRows.push(["Concurrent Sessions", `${fmt(wl.concurrency_model.concurrent_sessions.mid)} (peak ${fmt(wl.concurrency_model.concurrent_sessions.high)})`]);
+    }
+    if (wl.traffic_distribution?.monthly_visitors) {
+      legacyRows.push(["Monthly Visitors", `${fmt(wl.traffic_distribution.monthly_visitors.low)} - ${fmt(wl.traffic_distribution.monthly_visitors.high)}`]);
+    }
+    if (wl.traffic_distribution?.peak_hour_users) {
+      legacyRows.push(["Peak Hour Users", `${fmt(wl.traffic_distribution.peak_hour_users.low)} - ${fmt(wl.traffic_distribution.peak_hour_users.high)}`]);
+    }
+    if (legacyRows.length > 0) {
+      drawTable(["Metric", "Value"], legacyRows);
+    }
+  }
+  
+  // â”€â”€ Legacy Parsed Sections â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  if (!hasStructuredModel && parsedSecs && parsedSecs.length > 0) {
+    parsedSecs.forEach((s: any) => {
+      if (!s.title.includes("CONFIDENCE SCORE")) {
+        drawH1(fmtSTitle(s.title));
+        if (s.lines && s.lines.length > 0) {
+          s.lines.forEach((line: string) => {
+            if (line.trim()) {
+              drawBody(line);
+            }
+          });
+        }
+      }
+    });
+  }
+  
+  // â”€â”€ Scripting Priority Matrix â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  if (activeScriptingTiers.length > 0) {
+    drawH1("Scripting Priority Matrix");
+    activeScriptingTiers.forEach((tier, idx) => {
+      if (idx > 0) y += 2;
+      drawH2(`${tier.key} - ${tier.label} (${tier.tagline})`);
+      (scriptingGroups[tier.key] || []).forEach((item) => {
+        drawBody(`  * ${item}`);
+      });
+    });
+  }
+  
+  // â”€â”€ Metadata â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  if (meta) {
+    drawH1("Metadata");
+    const metaRows: string[][] = [];
+    if (result.application_type) metaRows.push(["Application", result.application_type]);
+    if (meta.primary_pattern) metaRows.push(["Pattern", meta.primary_pattern]);
+    if (meta.llm_model_used) metaRows.push(["Model", meta.llm_model_used]);
+    if (meta.generated_at) metaRows.push(["Generated", new Date(meta.generated_at).toLocaleString()]);
+    if (metaRows.length > 0) {
+      drawTable(["Field", "Value"], metaRows);
+    }
+  }
+  
+  return doc.output("blob");
+}
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// DOCX XML Constants for Executive Summary
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+const EXEC_CONTENT_TYPES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>
+</Types>`;
+
+const EXEC_PACKAGE_RELS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+const EXEC_DOCUMENT_RELS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>
+</Relationships>`;
+
+const EXEC_SETTINGS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:defaultTabStop w:val="708"/>
+  <w:compat>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>`;
+
+const EXEC_STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault><w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>
+      <w:sz w:val="22"/><w:szCs w:val="22"/>
+      <w:lang w:val="en-US"/>
+    </w:rPr></w:rPrDefault>
+    <w:pPrDefault><w:pPr>
+      <w:spacing w:after="160" w:line="276" w:lineRule="auto"/>
+    </w:pPr></w:pPrDefault>
+  </w:docDefaults>
+
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/>
+  </w:style>
+
+  <w:style w:type="paragraph" w:styleId="Title">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:pPr><w:spacing w:before="0" w:after="240"/><w:jc w:val="center"/></w:pPr>
+    <w:rPr><w:b/><w:color w:val="0D1B4B"/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr>
+  </w:style>
+
+  <w:style w:type="paragraph" w:styleId="Subtitle">
+    <w:name w:val="Subtitle"/>
+    <w:basedOn w:val="Normal"/>
+    <w:pPr><w:spacing w:before="0" w:after="480"/><w:jc w:val="center"/></w:pPr>
+    <w:rPr><w:color w:val="666666"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>
+  </w:style>
+
+  <w:style w:type="paragraph" w:styleId="Heading1">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:before="480" w:after="160"/>
+      <w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="0D1B4B"/></w:pBdr>
+    </w:pPr>
+    <w:rPr><w:b/><w:color w:val="0D1B4B"/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr>
+  </w:style>
+
+  <w:style w:type="paragraph" w:styleId="Heading2">
+    <w:name w:val="heading 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:pPr><w:keepNext/><w:spacing w:before="320" w:after="80"/></w:pPr>
+    <w:rPr><w:b/><w:color w:val="E11D48"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>
+  </w:style>
+
+  <w:style w:type="paragraph" w:styleId="Code">
+    <w:name w:val="Code"/>
+    <w:basedOn w:val="Normal"/>
+    <w:pPr>
+      <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="auto"/>
+      <w:contextualSpacing w:val="1"/>
+      <w:shd w:val="clear" w:color="auto" w:fill="1E2530"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/>
+      <w:color w:val="C9D1D9"/>
+      <w:sz w:val="18"/><w:szCs w:val="18"/>
+    </w:rPr>
+  </w:style>
+
+  <w:style w:type="paragraph" w:styleId="Note">
+    <w:name w:val="Note"/>
+    <w:basedOn w:val="Normal"/>
+    <w:pPr><w:spacing w:before="120" w:after="120"/></w:pPr>
+    <w:rPr><w:color w:val="D97706"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>
+  </w:style>
+</w:styles>`;

@@ -121,7 +121,7 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
   // Platform Range state
   const [selectedPlatformIdx, setSelectedPlatformIdx] = useState<number | null>(null);
   // Test type selection
-  const [selectedTestTypes, setSelectedTestTypes] = useState<Set<string>>(new Set(ALL_TEST_TYPES));
+  const [selectedTestTypes, setSelectedTestTypes] = useState<Set<string>>(new Set());
   const [testTypeDropdownOpen, setTestTypeDropdownOpen] = useState(false);
   const testTypeDropdownRef = useRef<HTMLDivElement>(null);
   const fileInputRefs = useRef<Map<DocTypeKey, HTMLInputElement | null>>(new Map());
@@ -684,34 +684,13 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
 
         <hr className="border-border" />
 
-        {/* Additional context */}
-        <div className="space-y-2">
-          <Label htmlFor="additional-context" className="text-sm font-medium">
-            Additional context &amp; notes
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            Known constraints, business seasonality, special scenarios, or any free-form notes the
-            pipeline should consider.
-          </p>
-          <Textarea
-            id="additional-context"
-            rows={4}
-            placeholder="e.g. Peak season is Nov-Jan with 3x normal traffic. System targets 99.9% uptime. Primary market is APAC..."
-            value={additionalContext}
-            onChange={(e) => setAdditionalContext(e.target.value)}
-            className="resize-y text-sm"
-          />
-        </div>
-
-        <hr className="border-border" />
-
         {/* Performance Test Types */}
         <div className="space-y-2">
           <Label className="text-sm font-medium">
             Performance Test Types
           </Label>
           <p className="text-xs text-muted-foreground">
-            Select which test types to include in the report. All are selected by default.
+            Select which test types to include in the report.
           </p>
           <div className="relative" ref={testTypeDropdownRef}>
             <button
@@ -781,6 +760,27 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
               ))}
             </div>
           )}
+        </div>
+
+        <hr className="border-border" />
+
+        {/* Additional context */}
+        <div className="space-y-2">
+          <Label htmlFor="additional-context" className="text-sm font-medium">
+            Additional context &amp; notes
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Known constraints, business seasonality, special scenarios, or any free-form notes the
+            pipeline should consider.
+          </p>
+          <Textarea
+            id="additional-context"
+            rows={4}
+            placeholder="e.g. Peak season is Nov-Jan with 3x normal traffic. System targets 99.9% uptime. Primary market is APAC..."
+            value={additionalContext}
+            onChange={(e) => setAdditionalContext(e.target.value)}
+            className="resize-y text-sm"
+          />
         </div>
 
         <hr className="border-border" />

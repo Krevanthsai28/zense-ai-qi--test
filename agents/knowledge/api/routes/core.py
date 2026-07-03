@@ -13,7 +13,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, func, text, delete as sa_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db import get_db, Project, KnowledgeItem, KnowledgeRelationship, RAGFeedback, AgentSource, ContentType
+from db import get_db, Project, KnowledgeItem, KnowledgeRelationship, RAGFeedback, AgentSource, ContentType, DataSource
+from db import ConnectorType as DBConnectorType
+from connectors import AzureSearchConnector, ConnectorConfig, ConnectorType
 from schemas import (
     HealthResponse, IngestRequest, IngestResponse,
     RetrieveRequest, RetrieveResponse, RetrieveItem,
@@ -325,7 +327,24 @@ async def retrieve_content(
                 logger.debug(f"[retrieve] Filtered out '{item.title[:40]}...' (score: {similarity:.4f} < {request.filters.min_score})")
     
     logger.info(f"[retrieve] After min_score filter ({request.filters.min_score}): {len(items)} items returned (filtered_out: {filtered_count})")
-    
+
+    # Also query any azure_search connectors on this project
+    project_ids_to_check = [request.project_id]
+    if request.project_id != "global" and request.include_global:
+        project_ids_to_check.append("global")
+    connector_items = await _fetch_azure_search_connectors(
+        db, request.query,
+        project_external_ids=project_ids_to_check,
+        limit=request.limit,
+    )
+    if connector_items:
+        seen_ids = {str(i.external_id) for i in items if i.external_id}
+        for ci in connector_items:
+            if ci.external_id and ci.external_id not in seen_ids:
+                items.append(ci)
+                seen_ids.add(ci.external_id)
+        logger.info(f"[retrieve] Azure Search connectors added {len(connector_items)} items")
+
     return RetrieveResponse(
         success=True,
         query=request.query,
@@ -333,6 +352,114 @@ async def retrieve_content(
         items=items,
         total_count=len(items),
     )
+
+
+# ── Azure AI Search Live Fetch Helper ──────────────────────────────────────
+# Used by /retrieve and /search to augment pgvector results with live results
+# from any Azure AI Search connectors attached to the requested KB project.
+# These connectors are NOT synced to pgvector — their content lives exclusively
+# in Azure AI Search, so they must be queried directly.
+
+async def _fetch_azure_search_connectors(
+    db: AsyncSession,
+    query: str,
+    project_external_ids: Optional[List[str]] = None,
+    data_source_ids: Optional[List[str]] = None,
+    limit: int = 8,
+) -> List[RetrieveItem]:
+    """Perform a live search against every active azure_search DataSource
+    attached to the given projects (or explicitly listed by UUID).
+
+    ``project_external_ids`` — KB project external IDs (e.g. "global", "theaa")
+    ``data_source_ids``      — explicit DataSource UUIDs (legacy connector:: path)
+
+    Both lists can be supplied simultaneously; results are merged.
+    """
+    from uuid import UUID as _UUID
+
+    conditions = [
+        DataSource.connector_type == DBConnectorType.AZURE_SEARCH,
+        DataSource.is_active.is_(True),
+    ]
+
+    if data_source_ids and project_external_ids:
+        try:
+            uuids = [_UUID(ds_id) for ds_id in data_source_ids]
+        except (ValueError, TypeError):
+            uuids = []
+        # Lookup connectors by UUID OR by project membership
+        proj_res = await db.execute(
+            select(Project).where(Project.external_id.in_(project_external_ids))
+        )
+        proj_pks = [p.id for p in proj_res.scalars().all()]
+        from sqlalchemy import or_
+        conditions.append(
+            or_(DataSource.id.in_(uuids), DataSource.project_id.in_(proj_pks))
+        )
+    elif data_source_ids:
+        try:
+            uuids = [_UUID(ds_id) for ds_id in data_source_ids]
+        except (ValueError, TypeError):
+            return []
+        conditions.append(DataSource.id.in_(uuids))
+    elif project_external_ids:
+        proj_res = await db.execute(
+            select(Project).where(Project.external_id.in_(project_external_ids))
+        )
+        proj_pks = [p.id for p in proj_res.scalars().all()]
+        if not proj_pks:
+            return []
+        conditions.append(DataSource.project_id.in_(proj_pks))
+    else:
+        return []
+
+    ds_result = await db.execute(select(DataSource).where(*conditions))
+    gw_connectors = ds_result.scalars().all()
+    if not gw_connectors:
+        return []
+
+    items: List[RetrieveItem] = []
+    for ds in gw_connectors:
+        try:
+            config_dict = ds.connection_config or {}
+            # Credentials are stored nested under the 'credentials' key
+            credentials = config_dict.get("credentials") or config_dict
+            conn_cfg = ConnectorConfig(
+                connector_type=ConnectorType.AZURE_SEARCH,
+                project_id=str(ds.project_id or ""),
+                credentials=credentials,
+                filters=config_dict.get("filters") or {},
+            )
+            connector = AzureSearchConnector(conn_cfg)
+            await connector.connect()
+            if not connector.is_connected:
+                logger.warning(f"[kb] Azure Search connector '{ds.name}' failed to connect — skipping")
+                continue
+
+            raw_items = await connector.search_by_query(query, limit=limit)
+            await connector.disconnect()
+
+            for ri in raw_items:
+                items.append(RetrieveItem(
+                    id=ds.id,
+                    title=ri.title,
+                    content=ri.content,
+                    content_type=ContentTypeEnum("documentation"),
+                    agent_source=AgentSourceEnum("manual"),
+                    external_id=ri.external_id,
+                    external_url=ri.external_url,
+                    similarity_score=0.75,
+                    metadata={
+                        **ri.metadata,
+                        "connector_source": "azure_search",
+                        "connector_name": ds.name,
+                        "connector_id": str(ds.id),
+                    },
+                ))
+        except Exception as exc:
+            logger.warning(f"[kb] Azure Search connector '{ds.name}' live fetch failed: {exc}")
+
+    return items
 
 
 # ── Search ─────────────────────────────────────────────────────────
@@ -357,7 +484,42 @@ async def search_content(
     try:
         items = []
         min_score = request.filters.min_score if request.filters else 0.3
-        
+
+        # ── Azure AI Search connector fetch ───────────────────────────────────
+        # Azure AI Search connectors are NOT synced to pgvector — their content
+        # must be fetched live.  Two call paths:
+        #   a) Explicit connector UUIDs via data_source_ids  → search those
+        #      connectors; if results found, return immediately (no pgvector).
+        #   b) Project-scoped search (project_id)            → also pull from
+        #      any azure_search connectors on that project and merge below.
+        azure_connector_items: List[RetrieveItem] = []
+
+        if request.filters and request.filters.data_source_ids:
+            azure_connector_items = await _fetch_azure_search_connectors(
+                db, request.query,
+                data_source_ids=request.filters.data_source_ids,
+                limit=request.limit,
+            )
+            if azure_connector_items:
+                # Connector-only search: return live results, skip pgvector
+                return SearchResponse(
+                    success=True,
+                    query=request.query,
+                    search_mode=request.search_mode,
+                    items=azure_connector_items[:request.limit],
+                    total_count=len(azure_connector_items),
+                )
+        elif request.project_id:
+            project_ids_to_check = [request.project_id]
+            if request.project_id != "global":
+                project_ids_to_check.append("global")
+            azure_connector_items = await _fetch_azure_search_connectors(
+                db, request.query,
+                project_external_ids=project_ids_to_check,
+                limit=request.limit,
+            )
+
+        # ── pgvector search ────────────────────────────────────────────────
         # Get feedback scores for this project to boost/penalize results
         feedback_scores = {}
         if request.project_id:
@@ -396,7 +558,15 @@ async def search_content(
         # Apply feedback boost/penalty
         if feedback_scores:
             items = _apply_feedback_boost(items, feedback_scores)
-        
+
+        # Merge azure_search connector results with pgvector results
+        if azure_connector_items:
+            seen_ids = {str(i.external_id) for i in items if i.external_id}
+            for ci in azure_connector_items:
+                if ci.external_id and ci.external_id not in seen_ids:
+                    items.append(ci)
+                    seen_ids.add(ci.external_id)
+
         return SearchResponse(
             success=True,
             query=request.query,
