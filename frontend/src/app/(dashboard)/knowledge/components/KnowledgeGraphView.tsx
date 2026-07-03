@@ -95,6 +95,18 @@ const SEARCH_FILTER_NODE_TYPES = new Set([
   'bug',
 ]);
 
+/**
+ * Rollback switch for Impact Path justification search.
+ *
+ * When enabled, context-only umbrella edges like `IN_PROJECT` stay visible in
+ * the graph but are excluded from the shortest-path search that explains
+ * business capability / business rule impact paths.
+ *
+ * Set to `false` to restore the previous behavior immediately.
+ */
+const EXCLUDE_IN_PROJECT_FROM_IMPACT_PATH = true;
+const IMPACT_PATH_EXCLUDED_RELATIONSHIPS = new Set(['IN_PROJECT']);
+
 function colorForNode(kind: string): string {
   return NODE_COLORS[kind] ?? NODE_COLORS.default;
 }
@@ -702,6 +714,7 @@ function findShortestPathWithDetails(
   endNodeId: string,
   options?: {
     excludeImpactEdges?: boolean;
+    excludedRelationships?: ReadonlySet<string>;
   },
 ): {
   nodeIds: Set<string>;
@@ -736,9 +749,11 @@ function findShortestPathWithDetails(
   }
 
   const excludeImpactEdges = options?.excludeImpactEdges ?? false;
+  const excludedRelationships = options?.excludedRelationships;
   const adjacency = new Map<string, Array<{ nodeId: string; edgeKey: string; relationship: string }>>();
   for (const edge of graph.edges) {
     if (excludeImpactEdges && /^IMPACT_L\d+$/i.test(edge.relationship)) continue;
+    if (excludedRelationships?.has(edge.relationship)) continue;
     const edgeKey = `${edge.source}|${edge.target}|${edge.relationship}`;
     if (!adjacency.has(edge.source)) adjacency.set(edge.source, []);
     if (!adjacency.has(edge.target)) adjacency.set(edge.target, []);
@@ -1220,6 +1235,9 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
     return findShortestPathWithDetails(effectiveGraph, pathStartNodeId, pathEndNodeId, {
       excludeImpactEdges: true,
+      excludedRelationships: EXCLUDE_IN_PROJECT_FROM_IMPACT_PATH
+        ? IMPACT_PATH_EXCLUDED_RELATIONSHIPS
+        : undefined,
     });
   }, [effectiveGraph, pathEndNodeId, pathStartNodeId]);
 
