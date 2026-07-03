@@ -977,7 +977,11 @@ function computePriorityFromGraphSignals(params: {
     `${directTracingBonus > 0 ? "+" : "-"} Path directness ${directTracingBonus > 0 ? "bonus" : "pressure"} based on ${hops} hop${hops === 1 ? "" : "s"}.`,
     `- Longer or inferred paths reduce priority when certainty drops.`,
   ];
-  const excludedFromPrimaryRegression = score < 0.32 || hops >= 4 || averageConfidence < 0.45;
+  const excludedFromPrimaryRegression =
+    score < 0.40 ||
+    hops >= 3 ||
+    averageConfidence < 0.52 ||
+    (hops >= 2 && averageConfidence < 0.6);
   const exclusionReason = excludedFromPrimaryRegression
     ? hops >= 4
       ? "Very indirect trace path; treat as an exclusion candidate unless new evidence appears."
@@ -986,14 +990,19 @@ function computePriorityFromGraphSignals(params: {
         : "Weak linkage to the requested change; keep outside the primary regression set."
     : undefined;
 
-  // Thresholds are calibrated to the updated formula.
-  // 0.80 is achievable for direct (hops=1) connections with user stories,
-  // capabilities, or defects — which is exactly the Mandatory intent.
-  // Reduced High (0.62 vs 0.65) and Medium (0.45 vs 0.48) to restore visibility
-  // for defect-linked paths that have slight hop/confidence penalties but high impact signal.
+  // Thresholds tuned for stronger separation across non-mandatory buckets while
+  // preserving existing Mandatory behavior.
   if (score >= 0.80) return { priority: "Mandatory", score, factors, excludedFromPrimaryRegression: false };
-  if (score >= 0.62) return { priority: "High", score, factors, excludedFromPrimaryRegression: false };
-  if (score >= 0.45) return { priority: "Medium", score, factors, excludedFromPrimaryRegression: false };
+  if (score >= 0.70) return { priority: "High", score, factors, excludedFromPrimaryRegression: false };
+  if (score >= 0.52) {
+    return {
+      priority: "Medium",
+      score,
+      factors,
+      excludedFromPrimaryRegression,
+      exclusionReason,
+    };
+  }
   return { priority: "Low", score, factors, excludedFromPrimaryRegression, exclusionReason };
 }
 
