@@ -7236,8 +7236,8 @@ function appendDefectMappingOnly(
         }
       }
       for (const brId of derivedRuleIds) {
-        const score = calculateRelationScore(0.86, 0.86, 1, false);
-        pushEdgeIfMissing(graph, defectId, brId, 'VIOLATES', 'strong', score, 0.86, 1, false, [
+        const score = calculateRelationScore(0.70, 0.74, 2, true);
+        pushEdgeIfMissing(graph, defectId, brId, 'VIOLATES', 'weak', score, 0.70, 2, true, [
           'defect-mapping-only',
           'resolver:through-story-linkage',
         ]);
@@ -7362,18 +7362,18 @@ function propagateDefectBusinessRuleEdgesFromTestCaseCoverage(
     }
 
     for (const brNodeId of resolvedBrNodeIds) {
-      const score = calculateRelationScore(0.83, 0.86, 1, false);
+      const score = calculateRelationScore(0.65, 0.70, 3, true);
       const beforeCount = graph.edges.length;
       pushEdgeIfMissing(
         graph,
         defectNodeId,
         brNodeId,
         'VIOLATES',
-        'strong',
+        'weak',
         score,
-        0.83,
-        1,
-        false,
+        0.65,
+        3,
+        true,
         [evidenceTag, 'resolver:via-revealed-tc-coverage'],
       );
       if (graph.edges.length > beforeCount) created += 1;
@@ -7554,8 +7554,8 @@ async function appendStructuredDefectLinks(
     if (resolvedUsNodeIds.length > 0) {
       for (const usNodeId of resolvedUsNodeIds) {
         for (const brNodeId of brByStoryId.get(usNodeId) ?? []) {
-          const score = calculateRelationScore(0.88, 0.88, 1, false);
-          pushEdgeIfMissing(graph, defectNodeId, brNodeId, 'VIOLATES', 'strong', score, 0.88, 1, false, [
+          const score = calculateRelationScore(0.72, 0.76, 2, true);
+          pushEdgeIfMissing(graph, defectNodeId, brNodeId, 'VIOLATES', 'weak', score, 0.72, 2, true, [
             'defect-mapping-structured',
             'resolver:through-story',
           ]);
@@ -7606,8 +7606,8 @@ async function appendStructuredDefectLinks(
 
       for (const acNodeId of resolvedDefectAcNodeIds) {
         for (const brNodeId of brByAcIdDefect.get(acNodeId) ?? []) {
-          const score = calculateRelationScore(0.91, 0.90, 1, false);
-          pushEdgeIfMissing(graph, defectNodeId, brNodeId, 'VIOLATES', 'strong', score, 0.91, 1, false, [
+          const score = calculateRelationScore(0.68, 0.72, 3, true);
+          pushEdgeIfMissing(graph, defectNodeId, brNodeId, 'VIOLATES', 'weak', score, 0.68, 3, true, [
             'defect-mapping-structured',
             'resolver:through-ac-binds-to',
           ]);
