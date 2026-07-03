@@ -6820,6 +6820,26 @@ async function appendTestCaseMappingOnly(
     },
   );
 
+  const hasStructuredTestRows = structuredRows.length > 0;
+  const findExistingTestCaseNodeIdByCanonicalId = (canonicalTcId: string | null | undefined): string | null => {
+    const normalizedCanonical = normalizeTestCaseIdForDisplay(canonicalTcId);
+    if (!normalizedCanonical) return null;
+
+    for (const node of graph.nodes) {
+      if (node.type !== 'test_case') continue;
+      const metadata = getGraphNodeMetadataRecord(node);
+      const nodeCanonicalId =
+        normalizeTestCaseIdForDisplay(asString(metadata.testCaseId))
+        ?? normalizeTestCaseIdForDisplay(node.label)
+        ?? normalizeTestCaseIdForDisplay(node.id);
+      if (nodeCanonicalId && nodeCanonicalId === normalizedCanonical) {
+        return node.id;
+      }
+    }
+
+    return null;
+  };
+
   let hasBusinessRuleEdge = deterministic.brEdges > 0;
   const needsLlmPass =
     deterministic.testsEdges === 0 ||
@@ -6863,15 +6883,35 @@ async function appendTestCaseMappingOnly(
       label: row.testCaseLabel,
       fallbackLabel: row.testCaseLabel,
     });
-    const tcId = tcIdentity.nodeId;
-    pushTestCaseNode(graph, item, {
-      id: tcId,
-      label: tcIdentity.displayLabel,
-      testCaseId: tcIdentity.testCaseId,
-      title: tcIdentity.title,
-      score: 0.9,
-      evidence: ['test-case-mapping-llm'],
-    });
+    const llmCanonicalTcId =
+      normalizeTestCaseIdForDisplay(row.testCaseId)
+      ?? normalizeTestCaseIdForDisplay(row.testCaseLabel)
+      ?? null;
+
+    let tcId = tcIdentity.nodeId;
+    let shouldCreateLlmTestCaseNode = true;
+
+    // Safety guard: when structured rows already exist, do not mint additional
+    // test-case nodes from LLM labels. Reuse existing canonical TC-* node only.
+    if (hasStructuredTestRows) {
+      const existingTcNodeId = findExistingTestCaseNodeIdByCanonicalId(llmCanonicalTcId);
+      if (!existingTcNodeId) {
+        continue;
+      }
+      tcId = existingTcNodeId;
+      shouldCreateLlmTestCaseNode = false;
+    }
+
+    if (shouldCreateLlmTestCaseNode) {
+      pushTestCaseNode(graph, item, {
+        id: tcId,
+        label: tcIdentity.displayLabel,
+        testCaseId: tcIdentity.testCaseId,
+        title: tcIdentity.title,
+        score: 0.9,
+        evidence: ['test-case-mapping-llm'],
+      });
+    }
 
     const llmResolvedUsNodeIds: string[] = [];
     for (const mention of row.relations.TESTS) {
@@ -7009,15 +7049,33 @@ async function appendTestCaseMappingOnly(
         label: tcName,
         fallbackLabel: fallbackTestCase,
       });
-      const tcId = tcIdentity.nodeId;
-      pushTestCaseNode(graph, item, {
-        id: tcId,
-        label: tcIdentity.displayLabel,
-        testCaseId: tcIdentity.testCaseId,
-        title: tcIdentity.title,
-        score: 0.86,
-        evidence: ['test-case-mapping-fallback-br'],
-      });
+      const fallbackCanonicalTcId =
+        normalizeTestCaseIdForDisplay(tcIdentity.testCaseId)
+        ?? normalizeTestCaseIdForDisplay(tcName)
+        ?? null;
+      const existingFallbackTcNodeId = hasStructuredTestRows
+        ? findExistingTestCaseNodeIdByCanonicalId(fallbackCanonicalTcId)
+        : null;
+
+      // When structured rows exist, never mint a new node from the BR fallback path.
+      // If we can't resolve to an existing canonical TC node, skip this entry entirely
+      // (both node creation and edge creation) to prevent count inflation.
+      if (hasStructuredTestRows && !existingFallbackTcNodeId) {
+        continue;
+      }
+
+      const tcId = existingFallbackTcNodeId ?? tcIdentity.nodeId;
+
+      if (!existingFallbackTcNodeId) {
+        pushTestCaseNode(graph, item, {
+          id: tcId,
+          label: tcIdentity.displayLabel,
+          testCaseId: tcIdentity.testCaseId,
+          title: tcIdentity.title,
+          score: 0.86,
+          evidence: ['test-case-mapping-fallback-br'],
+        });
+      }
 
       for (const brId of businessRuleIds) {
         const score = calculateRelationScore(0.82, 0.82, 1, false);
@@ -7040,6 +7098,7 @@ async function appendTestCaseMappingOnly(
   console.info('[KG][TC-MAP] relation-resolution-summary', {
     itemId: item.id,
     structuredRows: structuredRows.length,
+    hasStructuredTestRows,
     deterministicTestsEdges: deterministic.testsEdges,
     deterministicValidatesEdges: deterministic.validatesEdges,
     deterministicScopedAcJoinEdges: deterministic.scopedAcJoinEdges,
