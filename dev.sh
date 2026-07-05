@@ -19,7 +19,10 @@ echo "  ZenseAI.QI — Starting All Services"
 echo "========================================"
 echo ""
 echo "  Frontend                  → http://localhost:3000"
-echo "  Common Backend (API)      → http://localhost:3001"  echo "  OWASP ZAP                 → http://localhost:8080  (Podman container)"echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
+echo "  Common Backend (API)      → http://localhost:3001"
+echo "  OWASP ZAP                 → http://localhost:8080  (Podman container)"
+echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
+echo "  Neo4j Graph DB            → bolt://localhost:7687 (Podman: zenseai-neo4j)"
 echo "  DeepSpeci                 → http://localhost:8000"
 echo "  CaseGeni                  → http://localhost:8001"
 echo "  Auto-PlayPilot            → http://localhost:8002"
@@ -48,6 +51,14 @@ cleanup() {
   exit 0
 }
 trap cleanup SIGINT SIGTERM
+
+# ── 0b. Neo4j Graph DB (Podman container: zenseai-neo4j) ─────────────────
+if ! command -v podman &>/dev/null; then
+  echo "[neo4j]        ⚠ Podman not found — Neo4j graph persistence may be unavailable."
+  echo "[neo4j]          Install Podman and re-run to enable Neo4j startup."
+else
+  bash "$ROOT/scripts/neo4j-podman-setup.sh" start 2>&1 | sed 's/^/[neo4j]        /'
+fi
 
 # ── 0a. OWASP ZAP — disabled. Secure-Xi zap_scan capability will be unavailable.
 #         To re-enable, restore the block from git history (commit before this change).

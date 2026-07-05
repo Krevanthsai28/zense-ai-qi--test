@@ -54,7 +54,7 @@ export function AddConnectorDialog({
     if (open && sources.length === 0) {
       setLoading(true);
       try {
-        const connectedSources = getConnectedSources();
+        const connectedSources = await getConnectedSources();
         const jiraSources = connectedSources
           .filter((source) => source.id === "jira" && Boolean(source.email) && Boolean(source.apiTokenMasked))
           .map((source, index) => ({

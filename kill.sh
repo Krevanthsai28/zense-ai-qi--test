@@ -44,12 +44,13 @@ kill_port 8007 "DataGeni"
 # them running. Stop manually with `podman stop <container>` if you need to.
 #   - zenseai-backend-db   → Common Backend DB (port 5432)
 #   - zenseai-knowledge-db → Knowledge Base DB (port 5433, pgvector)
+#   - zenseai-neo4j        → Neo4j Graph DB (ports 7474/7687)
 if command -v podman &> /dev/null; then
-  for c in zenseai-backend-db zenseai-knowledge-db; do
+  for c in zenseai-backend-db zenseai-knowledge-db zenseai-neo4j; do
     if podman ps --format '{{.Names}}' | grep -q "^${c}$"; then
-      echo "  PostgreSQL container '${c}' — left running (persistent)"
+      echo "  Container '${c}' — left running (persistent)"
     else
-      echo "  PostgreSQL container '${c}' — not running"
+      echo "  Container '${c}' — not running"
     fi
   done
 fi

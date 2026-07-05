@@ -4,7 +4,7 @@
  * Client-side service for managing KB connectors
  */
 
-import { apiClient } from "@/lib/apiClient";
+import { apiGet, apiPost, apiPatch, apiDelete } from "@/lib/apiClient";
 
 export interface CreateConnectorInput {
   sourceConfigId: string;
@@ -56,24 +56,21 @@ export const kbConnectorService = {
    * Create a new KB connector
    */
   async create(input: CreateConnectorInput): Promise<KBConnectorDTO> {
-    const res = await apiClient.post("/kb/connectors", input);
-    return res.data;
+    return apiPost<KBConnectorDTO>("/kb/connectors", input);
   },
 
   /**
    * List all KB connectors
    */
   async list(): Promise<KBConnectorDTO[]> {
-    const res = await apiClient.get("/kb/connectors");
-    return res.data;
+    return apiGet<KBConnectorDTO[]>("/kb/connectors");
   },
 
   /**
    * Get a connector by ID
    */
   async getById(connectorId: string): Promise<ConnectorWithIntegrationDTO> {
-    const res = await apiClient.get(`/kb/connectors/${connectorId}`);
-    return res.data;
+    return apiGet<ConnectorWithIntegrationDTO>(`/kb/connectors/${connectorId}`);
   },
 
   /**
@@ -83,25 +80,21 @@ export const kbConnectorService = {
     connectorId: string,
     input: UpdateConnectorInput,
   ): Promise<KBConnectorDTO> {
-    const res = await apiClient.patch(`/kb/connectors/${connectorId}`, input);
-    return res.data;
+    return apiPatch<KBConnectorDTO>(`/kb/connectors/${connectorId}`, input);
   },
 
   /**
    * Delete a connector
    */
   async delete(connectorId: string): Promise<void> {
-    await apiClient.delete(`/kb/connectors/${connectorId}`);
+    await apiDelete(`/kb/connectors/${connectorId}`);
   },
 
   /**
    * Fetch JIRA projects for a source configuration (before creating connector)
    */
   async fetchJiraProjects(sourceConfigId: string): Promise<JiraProjectRef[]> {
-    const res = await apiClient.get("/kb/connectors/jira/projects", {
-      params: { sourceConfigId },
-    });
-    return res.data;
+    return apiGet<JiraProjectRef[]>("/kb/connectors/jira/projects", { sourceConfigId });
   },
 
   /**
@@ -110,9 +103,6 @@ export const kbConnectorService = {
   async fetchJiraProjectsForConnector(
     connectorId: string,
   ): Promise<JiraProjectRef[]> {
-    const res = await apiClient.get(
-      `/kb/connectors/${connectorId}/jira/projects`,
-    );
-    return res.data;
+    return apiGet<JiraProjectRef[]>(`/kb/connectors/${connectorId}/jira/projects`);
   },
 };

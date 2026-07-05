@@ -9,6 +9,7 @@ import {
   agentOutputProjectRoutes,
   agentOutputProjectAgentRoutes,
 } from "../agent-output/agent-output.routes.js";
+import { projectGraphRoutes } from "../project-graph/project-graph.routes.js";
 import { ProjectStatus } from "../../generated/prisma/client.js";
 
 const projectStatusEnum = z.nativeEnum(ProjectStatus);
@@ -46,5 +47,6 @@ router.use("/:projectId/pipelines", pipelineProjectRoutes);
 router.use("/:projectId/pipeline-runs", pipelineRunProjectRoutes);
 router.use("/:projectId/agent-outputs", agentOutputProjectRoutes);
 router.use("/:projectId/agents", agentOutputProjectAgentRoutes);
+router.use("/:projectId/knowledge-graph", projectGraphRoutes);
 
 export const projectRoutes = router;
