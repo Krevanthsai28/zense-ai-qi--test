@@ -52,6 +52,7 @@ const PRIORITY_ORDER: Record<ImpactPriority, number> = {
   High: 1,
   Medium: 2,
   Low: 3,
+  Exclusions: 4,
 };
 const IMPACT_ORDER: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
 
@@ -978,10 +979,11 @@ function computePriorityFromGraphSignals(params: {
     `- Longer or inferred paths reduce priority when certainty drops.`,
   ];
   const excludedFromPrimaryRegression =
-    score < 0.40 ||
-    hops >= 3 ||
-    averageConfidence < 0.52 ||
-    (hops >= 2 && averageConfidence < 0.6);
+    score < 0.42 ||
+    averageConfidence < 0.46 ||
+    (hops >= 3 && averageConfidence < 0.62) ||
+    (hops >= 2 && averageConfidence < 0.5) ||
+    (inferredEdges >= 2 && averageConfidence < 0.58);
   const exclusionReason = excludedFromPrimaryRegression
     ? hops >= 4
       ? "Very indirect trace path; treat as an exclusion candidate unless new evidence appears."
@@ -990,11 +992,21 @@ function computePriorityFromGraphSignals(params: {
         : "Weak linkage to the requested change; keep outside the primary regression set."
     : undefined;
 
-  // Thresholds tuned for stronger separation across non-mandatory buckets while
-  // preserving existing Mandatory behavior.
+  if (excludedFromPrimaryRegression) {
+    return {
+      priority: "Exclusions",
+      score,
+      factors,
+      excludedFromPrimaryRegression: true,
+      exclusionReason,
+    };
+  }
+
+  // Thresholds tuned to keep Mandatory behavior intact, recover practical High
+  // coverage, and avoid over-excluding Medium paths.
   if (score >= 0.80) return { priority: "Mandatory", score, factors, excludedFromPrimaryRegression: false };
-  if (score >= 0.70) return { priority: "High", score, factors, excludedFromPrimaryRegression: false };
-  if (score >= 0.52) {
+  if (score >= 0.64) return { priority: "High", score, factors, excludedFromPrimaryRegression: false };
+  if (score >= 0.50) {
     return {
       priority: "Medium",
       score,
@@ -1098,6 +1110,68 @@ function sortImpactedTests(testCases: ImpactedTestCase[]): ImpactedTestCase[] {
     if (priorityScoreDiff !== 0) return priorityScoreDiff;
     return (right.impact_score ?? 0) - (left.impact_score ?? 0);
   });
+}
+
+function percentile(values: number[], ratio: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.max(0, Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * ratio)));
+  return sorted[index];
+}
+
+function rebalanceBaseResultPriorities(baseResult: AnalysisResult): AnalysisResult {
+  const impacted = baseResult.impacted_test_cases ?? [];
+  if (impacted.length < 3) return baseResult;
+
+  const scoredCases = impacted.filter((tc) => typeof tc.priority_score === "number");
+  if (scoredCases.length < 3) return baseResult;
+
+  const hasHigh = impacted.some((tc) => tc.priority === "High" || tc.priority === "Mandatory");
+  const hasExclusions = impacted.some((tc) => tc.excluded_from_primary_regression);
+  if (hasHigh && hasExclusions) return baseResult;
+
+  const scores = scoredCases.map((tc) => tc.priority_score as number);
+  const dynamicHighFloor = percentile(scores, 0.7);
+  const dynamicExclusionFloor = percentile(scores, 0.25);
+
+  const highThreshold = Math.max(0.58, Math.min(0.66, dynamicHighFloor));
+  const exclusionThreshold = Math.max(0.5, Math.min(0.57, dynamicExclusionFloor));
+
+  const rebalancedCases = sortImpactedTests(
+    impacted.map((tc) => {
+      const score = tc.priority_score;
+      if (typeof score !== "number") return tc;
+
+      const excludedFromPrimaryRegression = score <= exclusionThreshold;
+      if (excludedFromPrimaryRegression) {
+        return {
+          ...tc,
+          priority: "Exclusions",
+          excluded_from_primary_regression: true,
+          exclusion_reason:
+            tc.exclusion_reason ?? "Lower confidence score within this run; keep outside the primary regression set.",
+        };
+      }
+
+      const priority =
+        score >= 0.8 ? "Mandatory"
+        : score >= highThreshold ? "High"
+        : score >= 0.5 ? "Medium"
+        : "Low";
+
+      return {
+        ...tc,
+        priority,
+        excluded_from_primary_regression: false,
+        exclusion_reason: undefined,
+      };
+    }),
+  );
+
+  return {
+    ...baseResult,
+    impacted_test_cases: rebalancedCases,
+  };
 }
 
 function dedupeCoverageGaps(gaps: CoverageGap[]): CoverageGap[] {
@@ -1795,7 +1869,7 @@ export async function enrichAnalysisWithGraphImpact(
     // No graph project to traverse — keep the KB-sourced result unchanged rather than
     // wiping it. This was previously returning impacted_test_cases: [] which caused
     // all test case titles to vanish whenever no explicit project was selected.
-    return baseResult;
+    return rebalanceBaseResultPriorities(baseResult);
   }
 
   const projectCandidates = await Promise.all(
@@ -1809,7 +1883,7 @@ export async function enrichAnalysisWithGraphImpact(
   }
 
   if (byTestCaseId.size === 0) {
-    return baseResult;
+    return rebalanceBaseResultPriorities(baseResult);
   }
 
   const impactedTestCases = sortImpactedTests(

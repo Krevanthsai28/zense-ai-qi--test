@@ -1,7 +1,7 @@
 // ─── Core Types ──────────────────────────────────────────────────────────
 
 export type AnalysisStatus = "idle" | "running" | "complete" | "error" | "cancelled";
-export type ImpactPriority = "Mandatory" | "High" | "Medium" | "Low";
+export type ImpactPriority = "Mandatory" | "High" | "Medium" | "Low" | "Exclusions";
 
 // ─── Request/Response Types ──────────────────────────────────────────────────
 

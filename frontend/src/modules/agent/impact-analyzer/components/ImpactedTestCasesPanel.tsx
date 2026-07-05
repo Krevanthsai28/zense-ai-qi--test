@@ -40,9 +40,16 @@ const priorityStyles: Record<string, { title: string; badge: string; border: str
     panel: "bg-gradient-to-r from-sky-50/90 via-background to-sky-100/40 dark:from-sky-950/20 dark:via-background dark:to-sky-900/10",
     icon: "text-sky-500",
   },
+  Exclusions: {
+    title: "text-slate-700 dark:text-slate-300",
+    badge: "border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-950/20 dark:text-slate-300",
+    border: "border-l-4 border-l-slate-500",
+    panel: "bg-gradient-to-r from-slate-50/90 via-background to-slate-100/40 dark:from-slate-950/20 dark:via-background dark:to-slate-900/10",
+    icon: "text-slate-500",
+  },
 };
 
-const priorityOrder: Record<string, number> = { Mandatory: 0, High: 1, Medium: 2, Low: 3 };
+const priorityOrder: Record<string, number> = { Mandatory: 0, High: 1, Medium: 2, Low: 3, Exclusions: 4 };
 const impactOrder: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
 const priorityLogicFactors = [
   { icon: GitBranch, label: "(1) + direct trace strength", detail: "shorter graph paths and stronger linked relationships move tests upward." },
@@ -125,6 +132,9 @@ function getPriorityRationale(priority: string): string {
   if (priority === "Medium") {
     return "Run for broader confidence. These are related and still materially connected to the change.";
   }
+  if (priority === "Exclusions") {
+    return "Keep outside primary regression. These are weak, indirect, or low-confidence candidates.";
+  }
   return "Defer unless you need wider regression confidence. This band may include exclusion candidates.";
 }
 
@@ -189,8 +199,8 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
     setExpandedPriorities(updated);
   };
 
-  // Sort by priority and impact level
-  const sortedTestCases = [...testCases]
+  // Normalize and sort by priority and impact level
+  const normalizedTestCases = [...testCases]
     .map((testCase) => ({
       ...testCase,
       impact_level: normalizeImpactLevel(testCase.impact_level),
@@ -202,7 +212,10 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
     return (impactOrder[a.impact_level] ?? 999) - (impactOrder[b.impact_level] ?? 999);
   });
 
-  const groupedByPriority = sortedTestCases.reduce<Record<string, ImpactedTestCase[]>>((acc, testCase) => {
+  const exclusionCandidates = normalizedTestCases.filter((testCase) => testCase.excluded_from_primary_regression);
+  const visibleTestCases = normalizedTestCases.filter((testCase) => !testCase.excluded_from_primary_regression);
+
+  const groupedByPriority = visibleTestCases.reduce<Record<string, ImpactedTestCase[]>>((acc, testCase) => {
     if (!acc[testCase.priority]) {
       acc[testCase.priority] = [];
     }
@@ -212,8 +225,6 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
 
   const orderedPriorities = Object.keys(groupedByPriority)
     .sort((left, right) => (priorityOrder[left] ?? 999) - (priorityOrder[right] ?? 999));
-  const exclusionCandidates = sortedTestCases.filter((testCase) => testCase.excluded_from_primary_regression);
-
   return (
     <div className="space-y-4">
       <div className="rounded-xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 px-4 py-2.5">
