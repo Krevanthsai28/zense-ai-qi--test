@@ -7,6 +7,7 @@ export interface ProjectGraphNode {
   score?: number;
   hops?: number;
   evidence?: string[];
+  metadata?: Record<string, unknown>;
 }
 
 export interface ProjectGraphEdge {

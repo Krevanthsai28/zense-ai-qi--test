@@ -49,18 +49,24 @@ PY
 resolve_credentials() {
   NEO4J_USERNAME="neo4j"
   NEO4J_PASSWORD="neo4j_password"
+  NEO4J_TX_TOTAL_MAX="8G"
 
   if command -v python3 &>/dev/null && [ -f "$BACKEND_ENV" ]; then
     local maybe_user
     local maybe_password
+    local maybe_tx_total_max
     maybe_user="$(read_env_var "NEO4J_USERNAME" "$BACKEND_ENV" 2>/dev/null || true)"
     maybe_password="$(read_env_var "NEO4J_PASSWORD" "$BACKEND_ENV" 2>/dev/null || true)"
+    maybe_tx_total_max="$(read_env_var "NEO4J_TX_TOTAL_MAX" "$BACKEND_ENV" 2>/dev/null || true)"
 
     if [ -n "$maybe_user" ]; then
       NEO4J_USERNAME="$maybe_user"
     fi
     if [ -n "$maybe_password" ]; then
       NEO4J_PASSWORD="$maybe_password"
+    fi
+    if [ -n "$maybe_tx_total_max" ]; then
+      NEO4J_TX_TOTAL_MAX="$maybe_tx_total_max"
     fi
   fi
 }
@@ -134,9 +140,12 @@ cmd_start() {
     --tls-verify=false \
     --restart unless-stopped \
     -e NEO4J_AUTH="${NEO4J_USERNAME}/${NEO4J_PASSWORD}" \
+    -e NEO4J_dbms_memory_transaction_total_max="${NEO4J_TX_TOTAL_MAX}" \
     -p "${HTTP_PORT}:7474" \
     -p "${BOLT_PORT}:7687" \
     "$IMAGE" >/dev/null
+
+  log_info "Configured Neo4j transaction memory cap: ${NEO4J_TX_TOTAL_MAX}"
 
   wait_until_ready
 }

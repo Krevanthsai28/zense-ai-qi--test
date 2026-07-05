@@ -11,11 +11,13 @@ interface CytoscapeGraphCanvasProps {
   highlightedNodes: Set<string>;
   highlightedEdges: Set<string>;
   expandedSpacing: boolean;
+  useCircularNodes: boolean;
   onSelectNode: (nodeId: string) => void;
   className?: string;
 }
 
 const NODE_COLORS: Record<string, string> = {
+  project: '#1e293b',
   module: '#7c3aed',
   component: '#0891b2',
   business_capability: '#6d28d9',
@@ -41,12 +43,41 @@ function nodeColor(type: string): string {
   return NODE_COLORS[type] ?? NODE_COLORS.default;
 }
 
+function truncateNodeLabel(label: string, zoom: number, useCircularNodes: boolean): string {
+  const normalized = label.replace(/\s+/g, ' ').trim();
+  if (!normalized) return '';
+
+  const maxChars = useCircularNodes
+    ? zoom >= 1.8
+      ? 26
+      : zoom >= 1.35
+        ? 20
+        : zoom >= 1
+          ? 16
+          : zoom >= 0.75
+            ? 12
+            : 9
+    : zoom >= 1.8
+      ? 48
+      : zoom >= 1.35
+        ? 36
+        : zoom >= 1
+          ? 28
+          : zoom >= 0.75
+            ? 22
+            : 16;
+
+  if (normalized.length <= maxChars) return normalized;
+  return `${normalized.slice(0, Math.max(3, maxChars - 1)).trimEnd()}…`;
+}
+
 export function CytoscapeGraphCanvas({
   graph,
   selectedNodeId,
   highlightedNodes,
   highlightedEdges,
   expandedSpacing,
+  useCircularNodes,
   onSelectNode,
   className,
 }: CytoscapeGraphCanvasProps) {
@@ -95,15 +126,17 @@ export function CytoscapeGraphCanvas({
   }, [graph]);
 
   const elements = useMemo(() => {
+    const hasActiveFocus = selectedNodeId !== null || highlightedNodes.size > 0 || highlightedEdges.size > 0;
+
     const nodes = graph.nodes.map((node) => {
       const isHighlighted = highlightedNodes.has(node.id);
-      const hasSelection = selectedNodeId !== null;
-      const opacity = hasSelection && !isHighlighted ? 0.24 : 1;
+      const opacity = hasActiveFocus && !isHighlighted ? 0.14 : 1;
 
       return {
         data: {
           id: node.id,
           label: node.label || node.id,
+          fullLabel: node.label || node.id,
           type: node.type,
           color: nodeColor(node.type),
           opacity,
@@ -116,7 +149,7 @@ export function CytoscapeGraphCanvas({
     const edges = graph.edges.map((edge, index) => {
       const key = `${edge.source}|${edge.target}|${edge.relationship}`;
       const isHighlighted = highlightedEdges.has(key);
-      const opacity = selectedNodeId && !isHighlighted ? 0.16 : 1;
+      const opacity = hasActiveFocus && !isHighlighted ? 0.08 : 1;
       const lowScore = typeof edge.score === 'number' && edge.score < 0.45;
 
       return {
@@ -134,6 +167,29 @@ export function CytoscapeGraphCanvas({
 
     return [...nodes, ...edges];
   }, [graph, highlightedEdges, highlightedNodes, selectedNodeId]);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+
+    const updateLabels = () => {
+      const zoom = cy.zoom();
+      cy.nodes().forEach((node) => {
+        const fullLabel = String(node.data('fullLabel') ?? node.id());
+        const nextLabel = truncateNodeLabel(fullLabel, zoom, useCircularNodes);
+        if (node.data('label') !== nextLabel) {
+          node.data('label', nextLabel);
+        }
+      });
+    };
+
+    updateLabels();
+    cy.on('zoom', updateLabels);
+
+    return () => {
+      cy.off('zoom', updateLabels);
+    };
+  }, [elements, useCircularNodes]);
 
   // Suppress Cytoscape console warnings about invalid endpoints (overlapping nodes)
   useEffect(() => {
@@ -193,17 +249,33 @@ export function CytoscapeGraphCanvas({
         {
           selector: 'node',
           style: {
-            shape: 'roundrectangle',
+            shape: useCircularNodes ? 'ellipse' : 'roundrectangle',
             label: 'data(label)',
-            width: 150,
-            height: 56,
+            width: (ele: { data: (key: string) => unknown }) => {
+              const type = String(ele.data('type') ?? '');
+              if (type === 'project') return useCircularNodes ? 164 : 214;
+              return useCircularNodes ? 120 : 150;
+            },
+            height: (ele: { data: (key: string) => unknown }) => {
+              const type = String(ele.data('type') ?? '');
+              if (type === 'project') return useCircularNodes ? 164 : 70;
+              return useCircularNodes ? 120 : 56;
+            },
             padding: '10px',
             'background-color': 'data(color)',
             color: '#f8fafc',
-            'font-size': 10,
+            'font-size': (ele: { data: (key: string) => unknown }) => {
+              const type = String(ele.data('type') ?? '');
+              if (type === 'project') return useCircularNodes ? 11 : 12;
+              return useCircularNodes ? 9 : 10;
+            },
             'font-weight': 600,
             'text-wrap': 'wrap',
-            'text-max-width': '120px',
+            'text-max-width': (ele: { data: (key: string) => unknown }) => {
+              const type = String(ele.data('type') ?? '');
+              if (type === 'project') return useCircularNodes ? '124px' : '174px';
+              return useCircularNodes ? '88px' : '120px';
+            },
             'text-valign': 'center',
             'text-halign': 'center',
             'border-width': 1.5,
@@ -214,19 +286,23 @@ export function CytoscapeGraphCanvas({
         {
           selector: 'node[selected = "1"]',
           style: {
-            'border-width': 6,
+            'border-width': 7,
             'border-color': '#f59e0b',
             'underlay-color': '#f59e0b',
-            'underlay-opacity': 0.22,
-            'underlay-padding': 8,
+            'underlay-opacity': 0.34,
+            'underlay-padding': 12,
             'overlay-opacity': 0,
           },
         },
         {
           selector: 'node[highlighted = "1"]',
           style: {
-            'border-width': 2.5,
-            'border-color': '#e2e8f0',
+            'border-width': 4.5,
+            'border-color': '#fde047',
+            'underlay-color': '#facc15',
+            'underlay-opacity': 0.24,
+            'underlay-padding': 10,
+            'overlay-opacity': 0,
           },
         },
         {
@@ -245,7 +321,7 @@ export function CytoscapeGraphCanvas({
         {
           selector: 'edge[highlighted = "1"]',
           style: {
-            width: 4.5,
+            width: 6,
             'line-color': '#f59e0b',
             'target-arrow-color': '#f59e0b',
             'z-index': 999,
@@ -262,7 +338,14 @@ export function CytoscapeGraphCanvas({
 
     cy.on('tap', 'node', (event) => {
       const nodeId = event.target.id();
+      setTooltip(null);
       if (nodeId) onSelectNode(nodeId);
+    });
+
+    cy.on('tap', (event) => {
+      if (event.target === cy) {
+        setTooltip(null);
+      }
     });
 
     cy.on('mouseover', 'node', (event) => {
@@ -277,7 +360,7 @@ export function CytoscapeGraphCanvas({
         x: Math.min(container.clientWidth - 20, renderedPosition.x + 14) + container.getBoundingClientRect().left,
         y: Math.max(16, renderedPosition.y + 14) + container.getBoundingClientRect().top,
         id: nodeId,
-        label: String(event.target.data('label') ?? nodeId),
+        label: String(event.target.data('fullLabel') ?? event.target.data('label') ?? nodeId),
         type: String(event.target.data('type') ?? 'unknown'),
         relations: insight?.relations ?? [],
       });
@@ -312,7 +395,7 @@ export function CytoscapeGraphCanvas({
       cy.destroy();
       cyRef.current = null;
     };
-  }, [elements, expandedSpacing, nodeInsightById, onSelectNode]);
+  }, [elements, expandedSpacing, nodeInsightById, onSelectNode, useCircularNodes]);
 
   return (
     <>

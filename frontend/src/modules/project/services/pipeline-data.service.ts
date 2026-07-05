@@ -811,8 +811,13 @@ export function getPreviousAgentId(currentAgentId: string): string | null {
   return agentFlow[currentAgentId] || null;
 }
 
-export function getAgentInput(projectId: string, agentId: string, previousRunId?: string): AgentOutput | null {
-  const previousAgentId = getPreviousAgentId(agentId);
+export function getAgentInput(
+  projectId: string,
+  agentId: string,
+  previousRunId?: string,
+  explicitPreviousAgentId?: string,
+): AgentOutput | null {
+  const previousAgentId = explicitPreviousAgentId ?? getPreviousAgentId(agentId);
   if (!previousAgentId) {
     console.log(`[getAgentInput] No previous agent for ${agentId}`);
     return null;

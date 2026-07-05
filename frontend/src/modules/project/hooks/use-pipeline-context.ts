@@ -137,9 +137,24 @@ export function usePipelineContext() {
 
   const getInputFromPreviousAgent = useCallback((agentId: string): AgentOutput | null => {
     if (!dataKeyRef.current) return null;
+    const pipelineAgentIds = contextRef.current?.pipelineAgentIds;
+    let explicitPreviousAgentId: string | undefined;
+
+    if (pipelineAgentIds && pipelineAgentIds.length > 0) {
+      let currentIndex = pipelineAgentIds.findIndex((id) => id === agentId);
+      if (currentIndex < 0) {
+        const baseAgentId = agentId.split(":")[0];
+        currentIndex = pipelineAgentIds.findIndex((id) => id.split(":")[0] === baseAgentId);
+      }
+      if (currentIndex <= 0) {
+        return null;
+      }
+      explicitPreviousAgentId = pipelineAgentIds[currentIndex - 1];
+    }
+
     // Check if context has a previousRunId (for historical run viewing)
     const previousRunId = contextRef.current?.previousRunId;
-    return getAgentInput(dataKeyRef.current, agentId, previousRunId);
+    return getAgentInput(dataKeyRef.current, agentId, previousRunId, explicitPreviousAgentId);
   }, []);
 
   /** Save agent output and log activity. Syncs backend output ID into cache. */

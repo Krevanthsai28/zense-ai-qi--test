@@ -1083,6 +1083,7 @@ async def upload_file(
     document_llm_api_key: Optional[str] = Form(None),
     document_llm_endpoint: Optional[str] = Form(None),
     extraction_mode: Optional[str] = Form(None),  # "native" | "llm-assisted"
+    document_domain: Optional[str] = Form(None),  # "payments" | None → generic chunker
     db: AsyncSession = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
@@ -1196,11 +1197,13 @@ async def upload_file(
                 llm_config=doc_llm_cfg,
             )
 
-        # ── Payments domain detection ────────────────────────────────────
-        detection = detect_payments_domain(content_item.content)
-        is_payments_doc = detection.is_payments
+        # ── Domain routing: payments chunker only when user explicitly requests it ──
+        # Auto-detection is intentionally disabled — generic BRDs (policy, insurance,
+        # HR, etc.) contain words like "payment", "transaction", "beneficiary" that
+        # triggered false positives. PaymentsFlowExtractor now requires explicit opt-in.
+        is_payments_doc = (document_domain == "payments")
+        detection = detect_payments_domain(content_item.content) if is_payments_doc else None
         if is_payments_doc:
-            # Override content_type so chunker routes to PaymentsFlowExtractor
             content_item.content_type = "payment_flow"
 
         # Chunk the document for optimal RAG retrieval
@@ -1331,8 +1334,8 @@ async def upload_file(
                 "document_llm_provider": document_llm_provider,
             } if document_llm_provider else {}),
             **({"is_payments_document": True, "payments_detection": {
-                "confidence": detection.confidence,
-                "domains_detected": detection.domains_detected,
+                "confidence": detection.confidence if detection else 1.0,
+                "domains_detected": detection.domains_detected if detection else ["payments"],
             }, "payments_audit": payments_audit} if is_payments_doc else {}),
         }
 

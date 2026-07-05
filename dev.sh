@@ -38,6 +38,7 @@ echo "  DataGeni                  → http://localhost:8007"
 echo "  Payments Rail QE          → http://localhost:8012"
 echo "  Visual Detector           → http://localhost:8013"
 echo "  DocuProof (PDF Validator) → http://localhost:8014"
+echo "  Impact Analyzer           → http://localhost:8015"
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo "========================================"
@@ -154,6 +155,10 @@ $UVICORN main:app --host 0.0.0.0 --port 8013 --reload 2>&1 | sed 's/^/[visual-de
 # ── 17. DocuProof / PDF Validator (Python FastAPI — port 8014) ────────
 cd "$AGENTS/pdf-validator/backend"
 $UVICORN main:app --host 0.0.0.0 --port 8014 --reload 2>&1 | sed 's/^/[pdf-validator] /' &
+
+# ── 18. Impact Analyzer (Python FastAPI — port 8015) ──────────────────
+cd "$AGENTS/impact-analyzer"
+$UVICORN backend.main:app --host 0.0.0.0 --port 8015 --reload 2>&1 | sed 's/^/[impact-analyzer] /' &
 
 # Wait for all background processes
 wait

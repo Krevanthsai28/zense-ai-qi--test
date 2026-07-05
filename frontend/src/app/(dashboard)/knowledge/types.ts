@@ -375,13 +375,15 @@ export interface ImpactAnalysis {
 export interface GraphNode {
   id: string;
   label: string;
-  type: ContentType | 'module' | 'component';
+  type: ContentType | 'module' | 'component' | 'project';
   group?: AgentSource | string;
   size?: number;
   // Scoring & evidence
   score?: number; // 0..1 confidence/strength
   hops?: number; // distance from source/origin
   evidence?: string[]; // list of evidence sources supporting this node
+  // Optional hidden metadata for internal graph consumers (not rendered by FE)
+  metadata?: Record<string, unknown>;
 }
 
 export interface GraphEdge {

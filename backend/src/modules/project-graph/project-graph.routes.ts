@@ -12,6 +12,7 @@ const graphNodeSchema = z.object({
   score: z.number().optional(),
   hops: z.number().optional(),
   evidence: z.array(z.string()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 const graphEdgeSchema = z.object({

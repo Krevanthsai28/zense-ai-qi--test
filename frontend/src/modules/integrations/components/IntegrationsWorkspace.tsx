@@ -120,7 +120,6 @@ export function IntegrationsWorkspace() {
   const [sourceEmail, setSourceEmail] = useState("");
   const [sourceBaseUrl, setSourceBaseUrl] = useState("");
   const [sourceToken, setSourceToken] = useState("");
-  const [sourceBaseUrl, setSourceBaseUrl] = useState("");
   const [sourceSaving, setSourceSaving] = useState(false);
   const [testingConnection, setTestingConnection] = useState<string | null>(null);
   const integrationCtx = useIntegrationContext();

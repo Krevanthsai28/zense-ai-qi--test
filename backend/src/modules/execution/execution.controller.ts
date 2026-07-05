@@ -18,6 +18,7 @@ export const executionController = {
       const agentCode = req.params["agentCode"] as string;
       const { input } = req.body as { input?: unknown };
       const subPath = typeof req.query["subPath"] === "string" ? req.query["subPath"] : undefined;
+      const oneOffProgressKey = req.header("x-progress-key")?.trim() || undefined;
 
       if (!agentCode) {
         throw new BadRequestError("agentCode is required");
@@ -45,6 +46,7 @@ export const executionController = {
       const body = req.body as { input?: unknown };
       if (body.input === undefined) throw new BadRequestError("input is required");
       const subPath = typeof req.query["subPath"] === "string" ? req.query["subPath"] : undefined;
+      const oneOffProgressKey = req.header("x-progress-key")?.trim() || undefined;
 
       const routing = getRouting(agentCode);
       if (!routing) {
@@ -85,6 +87,7 @@ export const executionController = {
         body: merged,
         res,
         label: subPath ? `${agentCode}:${subPath}` : agentCode,
+        ...(oneOffProgressKey ? { progressKey: oneOffProgressKey } : {}),
       });
     } catch (err) {
       if (!res.headersSent) {

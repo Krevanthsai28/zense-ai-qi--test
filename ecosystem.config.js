@@ -136,6 +136,14 @@ module.exports = {
       interpreter: 'none',
       env: { PYTHONUNBUFFERED: '1' },
     },
+    {
+      name: 'impact-analyzer',
+      cwd: `${AGENTS}/impact-analyzer`,
+      script: `${AGENTS}/impact-analyzer/.venv/bin/uvicorn`,
+      args: 'backend.main:app --host 0.0.0.0 --port 8015 --workers 2',
+      interpreter: 'none',
+      env: { PYTHONUNBUFFERED: '1' },
+    },
 
     // ─── Node Agents ────────────────────────────────────────────────────
 

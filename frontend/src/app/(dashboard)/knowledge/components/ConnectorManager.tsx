@@ -973,6 +973,7 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
     defaultPicker ?? { providerId: '', model: '', temperature: 1 },
   );
   const [showLlmSettings, setShowLlmSettings] = useState(false);
+  const [isPaymentsDomain, setIsPaymentsDomain] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -994,11 +995,14 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
 
     for (const file of files) {
       try {
-        const result = await uploadFile(projectId, file, useLlm ? {
-          documentLlmProvider: llmPicker.providerId,
-          documentLlmModel: llmPicker.model,
-          extractionMode: 'llm-assisted',
-        } : { extractionMode: 'native' });
+        const result = await uploadFile(projectId, file, {
+          ...(useLlm ? {
+            documentLlmProvider: llmPicker.providerId,
+            documentLlmModel: llmPicker.model,
+            extractionMode: 'llm-assisted' as const,
+          } : { extractionMode: 'native' as const }),
+          documentDomain: isPaymentsDomain ? 'payments' : 'general',
+        });
         let msg = `Indexed ${result.chunksStored} chunk${result.chunksStored !== 1 ? 's' : ''} for search`;
         if (result.chunksSkipped > 0) msg += ` (${result.chunksSkipped} duplicate${result.chunksSkipped !== 1 ? 's' : ''} skipped)`;
         if (result.documentLlmModel) msg += ` · LLM: ${result.documentLlmModel}`;
@@ -1034,6 +1038,18 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
             <div className="flex items-center justify-between gap-3">
               <CardTitle>Upload Files</CardTitle>
               <div className="flex items-center gap-2 shrink-0">
+                <label
+                  className="text-xs text-muted-foreground cursor-pointer select-none"
+                  title="Enable for Payments & Banking BRDs (ISO 20022, ACH, DebiCheck). Leave OFF for all other document types."
+                  onClick={() => setIsPaymentsDomain((v) => !v)}
+                >
+                  Payments
+                </label>
+                <Switch
+                  checked={isPaymentsDomain}
+                  onCheckedChange={setIsPaymentsDomain}
+                  aria-label="Enable payments domain chunking"
+                />
                 <label className="text-xs text-muted-foreground cursor-pointer select-none" onClick={() => { setUseLlmExtraction((v) => { if (v) setShowLlmSettings(false); return !v; }); }}>
                   AI Understanding
                 </label>
