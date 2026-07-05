@@ -400,9 +400,76 @@ async def retrieve_from_kb(
     except Exception as e:
         logger.debug(f"KB retrieval error: {type(e).__name__}: {e}")
 
+    # ── Azure AI Search connector retrieval ──
+    # Azure AI Search connectors are not mirrored in pgvector.  Query them live
+    # via the KB connectors search API and merge results in.
+    connector_sources = await _retrieve_from_connectors(
+        query, project_id, kb_api_url, limit=strategy.limit
+    )
+    if connector_sources:
+        existing_ids = {s.external_id for s in sources if s.external_id}
+        existing_titles = {s.title for s in sources}
+        for src in connector_sources:
+            if (src.external_id and src.external_id in existing_ids) or src.title in existing_titles:
+                continue  # Deduplicate
+            sources.append(src)
+
     # Sort by similarity descending
     sources.sort(key=lambda s: s.similarity_score, reverse=True)
     return sources[:strategy.limit]
+
+
+# ── Connector Retrieval (Azure AI Search) ────────────────────────────────────
+
+async def _retrieve_from_connectors(
+    query: str,
+    project_id: Optional[str],
+    kb_api_url: str,
+    limit: int = 5,
+) -> list[RAGSource]:
+    """Search active Azure AI Search connectors via the KB connectors search API.
+
+    These connectors hold content that is NOT stored in pgvector — it lives in
+    a remote Azure AI Search index.  The KB exposes a dedicated
+    ``POST /api/connectors/search`` endpoint that handles the live fetch.
+    Returns an empty list on any error so it never blocks the main pipeline.
+    """
+    try:
+        payload: dict = {"query": query, "limit": limit}
+        if project_id:
+            payload["project_id"] = project_id
+
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(f"{kb_api_url}/api/connectors/search", json=payload)
+            if resp.status_code != 200:
+                return []
+            data = resp.json()
+
+        sources: list[RAGSource] = []
+        for item in data.get("items", []):
+            # Use a fixed high score so connector results compete with local
+            # vector results after the final sort.
+            sources.append(RAGSource(
+                title=item.get("title", "Untitled"),
+                content=item.get("content", ""),
+                agent_source="connector",
+                content_type=item.get("content_type", "documentation"),
+                similarity_score=0.75,
+                relevance_score=0.75,
+                external_id=item.get("external_id", ""),
+                external_url=item.get("external_url") or "",
+            ))
+
+        if sources:
+            logger.info(
+                f"Connector search: {len(sources)} result(s) from "
+                f"{data.get('connectors_searched', 0)} Azure Search connector(s)"
+            )
+        return sources
+
+    except Exception as exc:
+        logger.debug(f"Connector search skipped: {type(exc).__name__}: {exc}")
+        return []
 
 
 # ── Re-Ranking ────────────────────────────────────────────────────────────────

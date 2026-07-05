@@ -322,6 +322,12 @@ DEFAULT_ADMIN_NAME="Admin"
 DEFAULT_ADMIN_PASSWORD="<choose-a-strong-password>"          # <-- CHANGE
 
 # ─── Agent URLs (no changes needed — all on same VM) ─────
+# IMPORTANT: every agent the backend proxies needs its *_URL here. The backend
+# both resolves the upstream from this var AND builds its SSRF allowlist from
+# every *_URL value — a missing entry makes that agent fail with a generic
+# "Proxy error" (e.g. DocuProof/pdf-validator). When you add a new agent, add
+# its URL to this list on the VM's existing backend/.env too — deploy.sh never
+# rewrites an existing backend/.env, so new keys do not propagate automatically.
 DEEPSPECI_URL="http://localhost:8000"
 CASEGENI_URL="http://localhost:8001"
 AUTO_PLAYPILOT_URL="http://localhost:8002"
@@ -335,6 +341,8 @@ KNOWLEDGE_BASE_URL="http://localhost:8009"
 RIA_URL="http://localhost:8010"
 DEFECT_INTELLIGENCE_URL="http://localhost:8011"
 PAYMENTS_RAIL_URL="http://localhost:8012"
+VISUAL_DETECTOR_URL="http://localhost:8013"
+PDF_VALIDATOR_URL="http://localhost:8014"
 ```
 
 Quick way to generate all 3 secrets at once:

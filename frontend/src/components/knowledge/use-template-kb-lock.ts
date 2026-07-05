@@ -63,8 +63,10 @@ export function useTemplateKBLock(
           );
           if (match) {
             const connId = `connector::${match.id}`;
-            setKbPreSelectedIds([connId]);
-            setKbLockedIds([connId]);
+            // Lock both the Global KB project (parent) and the specific connector
+            // so the KB list shows Global selected with Guidewire ticked beneath it.
+            setKbPreSelectedIds(["global", connId]);
+            setKbLockedIds(["global", connId]);
             setResolvedConnectorIds([match.id]);
             setKbLockedByTemplate(true);
           } else {
