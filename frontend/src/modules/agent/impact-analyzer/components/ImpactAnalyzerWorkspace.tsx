@@ -185,22 +185,9 @@ export function ImpactAnalyzerWorkspace() {
     }
   }, [status]);
 
-  // Load results from sessionStorage on mount
-  useEffect(() => {
-    const stored = sessionStorage.getItem("impact_analyzer_result");
-    if (stored) {
-      try {
-        setSavedResults(JSON.parse(stored));
-      } catch (e) {
-        console.error("Failed to parse stored results:", e);
-      }
-    }
-  }, []);
-
-  // Save results to sessionStorage when they change
+  // Mirror latest in-memory result for this mounted workspace instance.
   useEffect(() => {
     if (result) {
-      sessionStorage.setItem("impact_analyzer_result", JSON.stringify(result));
       setSavedResults(result);
     }
   }, [result]);
@@ -419,7 +406,6 @@ export function ImpactAnalyzerWorkspace() {
     reset();
     setPreviousResultsVisible(false);
     setSavedResults(null);
-    sessionStorage.removeItem("impact_analyzer_result");
     if (pipelineContext) {
       sessionStorage.setItem("pipelineContext", JSON.stringify({
         ...pipelineContext,
@@ -432,7 +418,6 @@ export function ImpactAnalyzerWorkspace() {
 
   const persistCurrentResult = (payload: AnalysisResult & { test_cases?: unknown[] }) => {
     setSavedResults(payload);
-    sessionStorage.setItem("impact_analyzer_result", JSON.stringify(payload));
     if (selectedRunId) {
       updateOutput("impact-analyzer", payload, selectedRunId);
     }
