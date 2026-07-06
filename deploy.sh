@@ -472,39 +472,65 @@ if [[ ${#RESTART_SERVICES[@]} -gt 0 ]]; then
 
   for svc in "${UNIQUE_SERVICES[@]}"; do
     log "Restarting: $svc"
-    # Try restart first; if process not found, start it from ecosystem config
-    if ! pm2 restart "$svc" --update-env 2>&1 | grep -qi "online\|restarted"; then
+    # NOTE: deliberately NOT using --update-env. Under the GitHub Actions runner,
+    # --update-env copies the job's environment — including the runner's per-job
+    # orphan-tracking variable — into the restarted process. The runner's post-job
+    # "Cleaning up orphan processes" step then kills every process carrying that
+    # variable, i.e. exactly the services we just restarted; PM2's daemon respawns
+    # them, but that causes a needless downtime blip and a false-positive health
+    # check. Each app loads its own .env at boot (backend/.env via `dotenv/config`,
+    # agents/.env via `load_dotenv`) and static vars come from ecosystem's env:
+    # block, so config still propagates without --update-env.
+    if ! pm2 restart "$svc" 2>&1 | grep -qi "online\|restarted"; then
       warn "$svc not found in PM2, starting from ecosystem.config.js..."
-      pm2 start "$APP_DIR/ecosystem.config.js" --only "$svc" --update-env 2>&1 | tail -3
+      pm2 start "$APP_DIR/ecosystem.config.js" --only "$svc" 2>&1 | tail -3
     fi
   done
 
-  # Wait a moment for services to stabilize
-  sleep 3
-
-  # Quick health check
+  # Health check — confirm each service is online AND settled (not crash-looping).
+  # A single immediate 'online' sample is a false positive: a service can report
+  # online for a few seconds before crashing on a bad build/config. We snapshot
+  # each service's restart counter, wait once, then re-check — 'online' with an
+  # unchanged restart count across the window means it is genuinely up; a climbing
+  # count means it is crash-looping and the deploy must fail.
   step "Health Check"
   mkdir -p "$STATE_DIR"
-  for svc in "${UNIQUE_SERVICES[@]}"; do
-    status=$(pm2 jlist 2>/dev/null | python3 -c "
+
+  # Print a pm2_env field for a service, or a sentinel (not_found / unknown).
+  pm2_env_field() {
+    pm2 jlist 2>/dev/null | python3 -c "
 import sys, json
+svc, field = '$1', '$2'
 try:
-    apps = json.load(sys.stdin)
-    for app in apps:
-        if app['name'] == '$svc':
-            print(app['pm2_env']['status'])
+    for app in json.load(sys.stdin):
+        if app['name'] == svc:
+            print(app['pm2_env'].get(field, 'na'))
             break
     else:
         print('not_found')
-except:
+except Exception:
     print('unknown')
-" 2>/dev/null || echo "unknown")
+" 2>/dev/null || echo "unknown"
+  }
 
-    if [[ "$status" == "online" ]]; then
-      log "  ✓ $svc — online"
+  sleep 5  # let just-restarted processes clear their min-uptime window
+  declare -A RESTARTS_BEFORE
+  for svc in "${UNIQUE_SERVICES[@]}"; do
+    RESTARTS_BEFORE["$svc"]=$(pm2_env_field "$svc" restart_time)
+  done
+  sleep 3
+  for svc in "${UNIQUE_SERVICES[@]}"; do
+    status=$(pm2_env_field "$svc" status)
+    restarts_after=$(pm2_env_field "$svc" restart_time)
+
+    if [[ "$status" == "online" && "${RESTARTS_BEFORE[$svc]}" == "$restarts_after" ]]; then
+      log "  ✓ $svc — online (stable)"
       # Advance this service's marker only now that it's confirmed healthy, so a
       # failed/missed restart leaves a stale marker that re-triggers next run.
       echo "$AFTER_COMMIT" > "$STATE_DIR/$svc.commit"
+    elif [[ "$status" == "online" ]]; then
+      err "  ✗ $svc — online but restart count climbing (${RESTARTS_BEFORE[$svc]}→$restarts_after), likely crash-looping"
+      ((ERRORS++)) || true
     else
       err "  ✗ $svc — $status"
       ((ERRORS++)) || true
