@@ -509,6 +509,127 @@ async def sync_connector(
         )
 
 
+class ConnectorSearchRequest(BaseModel):
+    """Request to search active Azure AI Search connectors for relevant content."""
+    query: str = Field(..., min_length=1, description="Search query")
+    project_id: Optional[str] = Field(None, description="Project external ID (searches project + global connectors)")
+    limit: int = Field(default=5, ge=1, le=20, description="Max results per connector")
+
+
+class ConnectorSearchResultItem(BaseModel):
+    """A single result from a connector search."""
+    title: str
+    content: str
+    content_type: str = "documentation"
+    external_id: Optional[str] = None
+    external_url: Optional[str] = None
+    connector_name: str
+    connector_id: str
+
+
+class ConnectorSearchResponse(BaseModel):
+    """Response from connector search."""
+    items: List[ConnectorSearchResultItem]
+    total: int
+    connectors_searched: int
+
+
+@router.post("/search", response_model=ConnectorSearchResponse)
+async def search_connectors(
+    request: ConnectorSearchRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Search active Azure AI Search connectors for relevant content.
+
+    Queries all active ``azure_search`` connectors attached to the given
+    project and the global project. Designed for live-retrieval by ZenRia
+    and other agents — Azure AI Search connectors are not mirrored in
+    pgvector so this is the only way to query their content at inference time.
+    """
+    project_pks: List = []
+
+    if request.project_id:
+        proj_res = await db.execute(
+            select(Project).where(Project.external_id == request.project_id)
+        )
+        proj = proj_res.scalar_one_or_none()
+        if proj:
+            project_pks.append(proj.id)
+
+    # Always include global project connectors
+    global_res = await db.execute(
+        select(Project).where(Project.external_id == "global")
+    )
+    global_proj = global_res.scalar_one_or_none()
+    if global_proj and global_proj.id not in project_pks:
+        project_pks.append(global_proj.id)
+
+    if not project_pks:
+        return ConnectorSearchResponse(items=[], total=0, connectors_searched=0)
+
+    ds_result = await db.execute(
+        select(DataSource).where(
+            DataSource.connector_type == DBConnectorType.AZURE_SEARCH,
+            DataSource.is_active.is_(True),
+            DataSource.project_id.in_(project_pks),
+        )
+    )
+    connector_rows = ds_result.scalars().all()
+
+    if not connector_rows:
+        return ConnectorSearchResponse(items=[], total=0, connectors_searched=0)
+
+    items: List[ConnectorSearchResultItem] = []
+    connectors_searched = 0
+
+    for ds in connector_rows:
+        config_dict = ds.connection_config or {}
+        credentials = config_dict.get("credentials") or config_dict
+        try:
+            conn_cfg = ConnectorConfig(
+                connector_type=ConnectorType.AZURE_SEARCH,
+                project_id=str(ds.project_id or ""),
+                credentials=credentials,
+                filters=config_dict.get("filters") or {},
+            )
+            connector = AzureSearchConnector(conn_cfg)
+            await connector.connect()
+            if not connector.is_connected:
+                logger.warning(
+                    f"[connector-search] Azure Search connector '{ds.name}' ({ds.id}) "
+                    "failed to connect — skipping"
+                )
+                continue
+
+            connectors_searched += 1
+            results = await connector.search_by_query(request.query, limit=request.limit)
+            await connector.disconnect()
+
+            for item in results:
+                items.append(ConnectorSearchResultItem(
+                    title=item.title,
+                    content=item.content,
+                    content_type=item.content_type or "documentation",
+                    external_id=item.external_id,
+                    external_url=item.external_url,
+                    connector_name=ds.name,
+                    connector_id=str(ds.id),
+                ))
+
+        except Exception as exc:
+            logger.warning(f"[connector-search] Connector '{ds.name}' ({ds.id}) search failed: {exc}")
+
+    logger.info(
+        f"[connector-search] query={request.query!r} project={request.project_id!r} "
+        f"connectors_searched={connectors_searched} results={len(items)}"
+    )
+    return ConnectorSearchResponse(
+        items=items,
+        total=len(items),
+        connectors_searched=connectors_searched,
+    )
+
+
 @router.post("/test", response_model=TestConnectionResponse)
 async def test_connection(request: TestConnectionRequest):
     """Test connector credentials without creating it."""

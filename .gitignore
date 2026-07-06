@@ -68,3 +68,6 @@ agents/other-agents/src/data/pipelines/
 .last-deployed-commit
 .last-deploy.log
 .deploy-state/
+
+# Demo credentials (plaintext passwords — never commit)
+DEMO_CREDENTIALS.md
