@@ -2,6 +2,16 @@
 set -e
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+# Git Bash / MSYS report a POSIX path here (e.g. /c/Users/...). Native Windows
+# node & python can't resolve that form, so convert to mixed style (C:/Users/...)
+# which BOTH Git Bash and native tools accept. No-op on macOS/Linux.
+if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
+  if command -v cygpath &>/dev/null; then
+    ROOT="$(cygpath -m "$ROOT")"
+  else
+    ROOT="$(printf '%s' "$ROOT" | sed -E 's#^/([A-Za-z])/#\1:/#')"
+  fi
+fi
 AGENTS="$ROOT/agents"
 
 # ── --tesseract-only flag: install only Tesseract and exit ──────────
@@ -243,7 +253,9 @@ DISCOVERED=$(node -e "
   for (const app of config.apps) {
     if (app.name === 'backend' || app.name === 'frontend') continue;
     const isPython = app.interpreter === 'none' || (app.script || '').endsWith('uvicorn');
-    console.log((isPython ? 'python' : 'node') + '|' + app.name + '|' + app.cwd);
+    // Emit forward slashes so Git Bash 'cd' accepts the cwd on Windows
+    // (node builds app.cwd from __dirname, which uses backslashes there).
+    console.log((isPython ? 'python' : 'node') + '|' + app.name + '|' + app.cwd.replace(/\\\\/g, '/'));
   }
 ")
 if [[ -z "$DISCOVERED" ]]; then
@@ -421,8 +433,7 @@ write_backend_env() {
   if [ -f "$env_file" ]; then
     echo "  ✓ [backend] backend/.env already exists — leaving it alone (delete it first to regenerate)"
     # Read the existing admin password so the final summary can show it.
-    PY_BIN="python3"
-    command -v python3 &>/dev/null || PY_BIN="python"
+    PY_BIN="$SYS_PY"  # never python3 — Windows Store alias stub, see note below
     ADMIN_PASSWORD=$("$PY_BIN" -c "
 import re, sys
 text = open(sys.argv[1]).read()
@@ -455,8 +466,10 @@ if m: print(m.group(1))
 
   # Use python to do the substitution — it handles arbitrary base64 / URL chars
   # without us having to escape sed delimiters. python3 is in `check_prereqs`.
-  PY_BIN="python3"
-  command -v python3 &>/dev/null || PY_BIN="python"
+  # Use $SYS_PY (top of script). On Windows this is `python`; on Windows,
+  # `python3` is a Microsoft Store alias stub that only prints an error, and
+  # `command -v python3` still "finds" it — so never prefer python3 here.
+  PY_BIN="$SYS_PY"
 
   "$PY_BIN" - "$env_file" "$db_url" "$enc_key" "$jwt_access" "$jwt_refresh" "$admin_pass" <<'PY'
 import sys, re, pathlib
@@ -553,8 +566,10 @@ write_visual_detector_env() {
   echo "▶ [visual-detector] Generating .env from backend/.env values..."
   cp "$vd_example" "$vd_env"
 
-  PY_BIN="python3"
-  command -v python3 &>/dev/null || PY_BIN="python"
+  # Use $SYS_PY (top of script). On Windows this is `python`; on Windows,
+  # `python3` is a Microsoft Store alias stub that only prints an error, and
+  # `command -v python3` still "finds" it — so never prefer python3 here.
+  PY_BIN="$SYS_PY"
 
   "$PY_BIN" "$ROOT/scripts/sync-env-secrets.py" "$vd_env" "$backend_env" DATABASE_URL ENCRYPTION_KEY
   echo "  ✓ [visual-detector] .env written (DATABASE_URL + ENCRYPTION_KEY from backend/.env)"
