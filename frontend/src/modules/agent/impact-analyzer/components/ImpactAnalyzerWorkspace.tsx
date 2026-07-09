@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, ListChecks, Sparkles, Download, CheckCircle2, ArrowRight, Send, FileJson, FileSpreadsheet } from "lucide-react";
+import { AlertCircle, ChevronLeft, Loader2, Brain, ChevronDown, ChartColumnBig, ListChecks, Sparkles, Download, CheckCircle2, ArrowRight, Send, FileJson, FileSpreadsheet, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,6 +22,7 @@ import { InputPanel } from "./InputPanel";
 import { ImpactedTestCasesPanel } from "./ImpactedTestCasesPanel";
 import { SummaryPanel } from "./SummaryPanel";
 import { GenerateTestCasesPanel } from "./GenerateTestCasesPanel";
+import { MinimumViableTestPackPanel } from "./MinimumViableTestPackPanel";
 import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
 import { cn } from "@/lib/utils";
 import type { AnalysisResult, CoverageGap, ImpactedTestCase, GeneratedTestCase } from "../types";
@@ -42,8 +43,12 @@ const TAB_CONFIG = {
     icon: ListChecks,
   },
   generate: {
-    label: "Generated New Tests",
+    label: "New Tests",
     icon: Sparkles,
+  },
+  mvp: {
+    label: "Min. Viable Test Pack",
+    icon: Zap,
   },
   export: {
     label: "Export",
@@ -113,8 +118,8 @@ export function ImpactAnalyzerWorkspace() {
   
   // Knowledge Base configuration
   const [config, setConfig] = useState<any>({
-    kb_project_ids: ["global"],
-    kb_enabled: true,
+    kb_project_ids: [],
+    kb_enabled: false,
   });
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
@@ -638,32 +643,41 @@ export function ImpactAnalyzerWorkspace() {
 
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid h-auto w-full grid-cols-1 gap-2 rounded-2xl bg-muted/60 p-2 lg:grid-cols-4">
+          <TabsList className="flex h-auto w-full flex-row items-stretch gap-1 rounded-2xl bg-muted/60 p-1.5">
             {(Object.entries(TAB_CONFIG) as Array<[keyof typeof TAB_CONFIG, (typeof TAB_CONFIG)[keyof typeof TAB_CONFIG]]>).map(([key, tab]) => {
               const Icon = tab.icon;
+              const mvpImpactedCount = (displayResult.impacted_test_cases ?? []).filter(
+                (tc) => (tc.priority === "Mandatory" || tc.priority === "High" || tc.priority === "Medium") && !tc.excluded_from_primary_regression
+              ).length;
+              const impactedVisibleCount = (displayResult.impacted_test_cases ?? []).filter(
+                (tc) => !tc.excluded_from_primary_regression
+              ).length;
               const count = key === "impacted"
-                ? displayResult.impacted_test_cases?.length
+                ? impactedVisibleCount
                 : key === "generate"
                   ? displayResult.generated_test_cases?.length
-                  : undefined;
+                  : key === "mvp"
+                    ? mvpImpactedCount + (displayResult.generated_test_cases?.length ?? 0)
+                    : undefined;
 
               return (
                 <TabsTrigger
                   key={key}
                   value={key}
-                  className="h-auto min-h-14 rounded-xl border border-transparent px-4 py-3 text-left data-[state=active]:border-primary/20"
+                  className={cn(
+                    "flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-transparent px-2 py-1.5 text-center min-w-0 transition-colors",
+                    key === "impacted" && "data-[state=active]:border-amber-200/70 data-[state=active]:bg-amber-50/40 dark:data-[state=active]:border-amber-900/40 dark:data-[state=active]:bg-amber-950/20",
+                    key === "generate" && "data-[state=active]:border-blue-200/70 data-[state=active]:bg-blue-50/40 dark:data-[state=active]:border-blue-900/40 dark:data-[state=active]:bg-blue-950/20",
+                    key !== "impacted" && key !== "generate" && "data-[state=active]:border-primary/20",
+                  )}
                 >
-                  <div className="flex w-full items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <Icon className="h-4 w-4" />
-                      <span className="text-[15px] font-semibold leading-none">{tab.label}</span>
-                    </div>
-                    {typeof count === "number" && (
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                        {count}
-                      </span>
-                    )}
-                  </div>
+                  <Icon className="h-4 w-4 flex-shrink-0" />
+                  <span className="text-sm font-semibold leading-none truncate">{tab.label}</span>
+                  {typeof count === "number" && (
+                    <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary flex-shrink-0">
+                      {count}
+                    </span>
+                  )}
                 </TabsTrigger>
               );
             })}
@@ -677,7 +691,7 @@ export function ImpactAnalyzerWorkspace() {
                   <h2 className="text-xl font-semibold">Test Cases Impacted by Change</h2>
                   <div className="flex items-center gap-2">
                     <Badge variant="outline" className="font-mono text-xs">
-                      {displayResult.impacted_test_cases?.length ?? 0} total
+                      {(displayResult.impacted_test_cases?.filter((tc) => !tc.excluded_from_primary_regression)?.length ?? 0)} impacted tests
                     </Badge>
                     <Badge variant="outline" className="font-mono text-xs">
                       {(displayResult.impacted_test_cases?.filter((tc) => tc.excluded_from_primary_regression)?.length ?? 0)} exclusions
@@ -686,7 +700,17 @@ export function ImpactAnalyzerWorkspace() {
                 </div>
               </div>
               {displayResult.impacted_test_cases ? (
-                <ImpactedTestCasesPanel testCases={displayResult.impacted_test_cases} />
+                <ImpactedTestCasesPanel
+                  testCases={displayResult.impacted_test_cases}
+                  onChange={(updated) => {
+                    const mergedResult: AnalysisResult = {
+                      ...displayResult,
+                      impacted_test_cases: updated,
+                    };
+                    setResult(mergedResult);
+                    persistCurrentResult(mergedResult);
+                  }}
+                />
               ) : (
                 <Card className="p-6 text-center text-muted-foreground">
                   No impacted test cases found.
@@ -715,6 +739,14 @@ export function ImpactAnalyzerWorkspace() {
                 </Card>
               )}
             </div>
+          </TabsContent>
+
+          {/* Tab 2b: Minimum Viable Test Pack */}
+          <TabsContent value="mvp" className="space-y-4 mt-6">
+            <MinimumViableTestPackPanel
+              impactedTestCases={displayResult.impacted_test_cases || []}
+              generatedTestCases={displayResult.generated_test_cases || []}
+            />
           </TabsContent>
 
           {/* Tab 3: Generate New Test Cases */}

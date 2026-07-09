@@ -6,17 +6,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   AlertCircle,
-  ChevronDown,
-  ChevronUp,
   Pencil,
   Copy,
   Check,
+  CheckCircle2,
+  XCircle,
   Search,
   X,
   Plus,
   Trash2,
   Wand2,
-  Layers,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { GeneratedTestCase, ImpactPriority } from "../types";
@@ -55,6 +54,13 @@ const LAYER_COLORS: Record<string, string> = {
   API:      "bg-blue-100 text-blue-700",
   Database: "bg-green-100 text-green-700",
   ETL:      "bg-teal-100 text-teal-700",
+};
+
+const APPROVAL_LABEL: Record<"approved" | "rejected" | "pending" | "unset", { label: string; cls: string }> = {
+  approved: { label: "✓ Approved", cls: "bg-green-100 text-green-700" },
+  rejected: { label: "✕ Rejected", cls: "bg-red-100 text-red-700" },
+  pending: { label: "⏳ Pending", cls: "bg-yellow-100 text-yellow-700" },
+  unset: { label: "• Untouched", cls: "bg-gray-100 text-gray-600" },
 };
 
 // ── Inline edit modal ────────────────────────────────────────────────────────
@@ -318,6 +324,18 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
     });
   };
 
+  const updateApprovalStatus = (testCaseId: string, status: "approved" | "rejected") => {
+    commit(
+      localCases.map((tc) => {
+        if (tc.test_case_id !== testCaseId) return tc;
+        return {
+          ...tc,
+          approval_status: status,
+        };
+      }),
+    );
+  };
+
   const priorities = useMemo(
     () => ["All", ...Array.from(new Set(localCases.map((tc) => tc.priority)))],
     [localCases],
@@ -351,6 +369,8 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
     high: localCases.filter((tc) => tc.priority === "High").length,
     medium: localCases.filter((tc) => tc.priority === "Medium").length,
     low: localCases.filter((tc) => tc.priority === "Low").length,
+    approved: localCases.filter((tc) => tc.approval_status === "approved").length,
+    rejected: localCases.filter((tc) => tc.approval_status === "rejected").length,
   }), [localCases]);
 
   const editingTC = editingId ? localCases.find((tc) => tc.test_case_id === editingId) ?? null : null;
@@ -401,6 +421,9 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
         {counts.high > 0      && <PillCount label="High"      count={counts.high}      cls={PRIORITY_LABEL.High.cls} />}
         {counts.medium > 0    && <PillCount label="Medium"    count={counts.medium}    cls={PRIORITY_LABEL.Medium.cls} />}
         {counts.low > 0       && <PillCount label="Low"       count={counts.low}       cls={PRIORITY_LABEL.Low.cls} />}
+        {(counts.approved > 0 || counts.rejected > 0) && <span className="text-muted-foreground">·</span>}
+        {counts.approved > 0 && <PillCount label="Approved" count={counts.approved} cls={APPROVAL_LABEL.approved.cls} />}
+        {counts.rejected > 0 && <PillCount label="Rejected" count={counts.rejected} cls={APPROVAL_LABEL.rejected.cls} />}
       </div>
 
       {/* Filters */}
@@ -459,13 +482,14 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
                 <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-32">Type</th>
                 <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-28">Source</th>
                 <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Title</th>
-                <th className="px-3 py-2.5 text-right font-medium text-muted-foreground w-24">Actions</th>
+                <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-28">Status</th>
+                <th className="px-3 py-2.5 text-right font-medium text-muted-foreground w-40">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                  <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground text-sm">
                     No test cases match the current filters.
                   </td>
                 </tr>
@@ -516,8 +540,43 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
                       <td className="px-3 py-2.5 min-w-0 max-w-xs">
                         <span className="whitespace-normal break-words">{tc.test_case_title}</span>
                       </td>
+                      <td className="px-3 py-2.5">
+                        {(() => {
+                          const status = tc.approval_status ?? "unset";
+                          const s = APPROVAL_LABEL[status];
+                          return (
+                            <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap", s.cls)}>
+                              {s.label}
+                            </span>
+                          );
+                        })()}
+                      </td>
                       <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-0.5">
+                          <button
+                            onClick={() => updateApprovalStatus(tc.test_case_id, "approved")}
+                            className={cn(
+                              "p-1.5 rounded hover:bg-green-100",
+                              (tc.approval_status ?? "pending") === "approved"
+                                ? "bg-green-100"
+                                : "",
+                            )}
+                            title="Approve"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-green-600" />
+                          </button>
+                          <button
+                            onClick={() => updateApprovalStatus(tc.test_case_id, "rejected")}
+                            className={cn(
+                              "p-1.5 rounded hover:bg-red-100",
+                              (tc.approval_status ?? "pending") === "rejected"
+                                ? "bg-red-100"
+                                : "",
+                            )}
+                            title="Reject"
+                          >
+                            <XCircle className="w-3.5 h-3.5 text-red-600" />
+                          </button>
                           <button
                             onClick={() => setEditingId(tc.test_case_id)}
                             className="p-1.5 rounded hover:bg-muted"
@@ -548,7 +607,7 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
                     {/* Expanded row */}
                     {expandedId === tc.test_case_id && (
                       <tr className="bg-muted/20">
-                        <td colSpan={7} className="px-5 py-4">
+                        <td colSpan={8} className="px-5 py-4">
                           <div className="space-y-3 text-sm max-w-4xl">
                             {tc.preconditions && tc.preconditions.length > 0 && (
                               <div>

@@ -1,15 +1,27 @@
 "use client";
 
-import { Card, CardContent } from "@/components/ui/card";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { AlertCircle, ChevronDown, ChevronRight, CircleOff, GitBranch, Plus, Search, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { ChevronDown, ChevronRight, ShieldAlert, Sparkles, GitBranch, CircleOff } from "lucide-react";
-import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import type { ImpactedTestCase } from "../types";
+import type { ImpactPriority, ImpactedTestCase } from "../types";
 
 interface ImpactedTestCasesPanelProps {
   testCases: ImpactedTestCase[];
+  onChange?: (updated: ImpactedTestCase[]) => void;
 }
+
+const EDITABLE_PRIORITIES: ImpactPriority[] = ["Mandatory", "High", "Medium", "Low"];
 
 const priorityStyles: Record<string, { title: string; badge: string; border: string; panel: string; icon: string }> = {
   Mandatory: {
@@ -58,6 +70,14 @@ const priorityLogicFactors = [
   { icon: CircleOff, label: "(4) - indirect or low-confidence paths", detail: "long, inferred, or weak links push items into Low and exclusion candidates." },
 ];
 
+function PillCount({ label, count, cls }: { label: string; count: number; cls: string }) {
+  return (
+    <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-medium", cls)}>
+      {label}: {count}
+    </span>
+  );
+}
+
 function normalizeImpactLevel(value: string): "High" | "Medium" | "Low" {
   const normalized = value.trim().toLowerCase();
   if (normalized === "high") return "High";
@@ -80,8 +100,13 @@ function isGenericImpactReason(text: string): boolean {
   return /^(high|medium|low)\s+impact\s*:/i.test(text.trim());
 }
 
+function isExpectedResultText(text: string): boolean {
+  return /^expected\s*result\s*:/i.test(text.trim());
+}
+
 function resolveTestCaseTitle(testCase: ImpactedTestCase): string {
   const id = testCase.test_case_id;
+  const expectedResult = testCase.expected_result?.trim().toLowerCase();
   const candidates = [
     testCase.test_case_title,
     testCase.test_case_summary,
@@ -97,6 +122,8 @@ function resolveTestCaseTitle(testCase: ImpactedTestCase): string {
     const normalized = stripTestCaseId(candidate, id);
     if (!normalized) continue;
     if (isGenericImpactReason(normalized)) continue;
+    if (isExpectedResultText(normalized)) continue;
+    if (expectedResult && normalized.toLowerCase() === expectedResult) continue;
     return normalized;
   }
 
@@ -105,12 +132,15 @@ function resolveTestCaseTitle(testCase: ImpactedTestCase): string {
 
 function resolveTestCaseSummary(testCase: ImpactedTestCase): string | null {
   const title = resolveTestCaseTitle(testCase);
+  const expectedResult = testCase.expected_result?.trim().toLowerCase();
   const candidates = [testCase.test_case_summary, testCase.test_case_scenario, testCase.test_case_description];
 
   for (const rawCandidate of candidates) {
     const candidate = rawCandidate?.trim();
     if (!candidate) continue;
     if (candidate === title) continue;
+    if (isExpectedResultText(candidate)) continue;
+    if (expectedResult && candidate.toLowerCase() === expectedResult) continue;
     return candidate;
   }
 
@@ -120,22 +150,6 @@ function resolveTestCaseSummary(testCase: ImpactedTestCase): string | null {
 function resolveTestCaseDescription(testCase: ImpactedTestCase): string | null {
   const description = testCase.test_case_description?.trim();
   return description ? description : null;
-}
-
-function getPriorityRationale(priority: string): string {
-  if (priority === "Mandatory") {
-    return "Run first. These are the most direct regression guards for the requested change.";
-  }
-  if (priority === "High") {
-    return "Run next. These keep strong graph evidence but are slightly less direct than Mandatory.";
-  }
-  if (priority === "Medium") {
-    return "Run for broader confidence. These are related and still materially connected to the change.";
-  }
-  if (priority === "Exclusions") {
-    return "Keep outside primary regression. These are weak, indirect, or low-confidence candidates.";
-  }
-  return "Defer unless you need wider regression confidence. This band may include exclusion candidates.";
 }
 
 function formatRelationship(value: string): string {
@@ -174,57 +188,196 @@ function renderLinkedList(title: string, values: string[] | undefined, variant: 
   );
 }
 
-export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProps) {
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [expandedPriorities, setExpandedPriorities] = useState<Set<string>>(new Set());
-  const [exclusionsExpanded, setExclusionsExpanded] = useState(false);
+function priorityChip(priority: string): string {
+  return priority;
+}
 
-  const toggleExpand = (id: string) => {
-    const newExpanded = new Set(expandedIds);
-    if (newExpanded.has(id)) {
-      newExpanded.delete(id);
-    } else {
-      newExpanded.add(id);
-    }
-    setExpandedIds(newExpanded);
-  };
+function getSuggestedPriority(testCase: ImpactedTestCase): ImpactPriority {
+  if (EDITABLE_PRIORITIES.includes(testCase.priority)) {
+    return testCase.priority;
+  }
+  if (testCase.impact_level === "High") return "High";
+  if (testCase.impact_level === "Low") return "Low";
+  return "Medium";
+}
 
-  const togglePriorityExpand = (priority: string) => {
-    const updated = new Set(expandedPriorities);
-    if (updated.has(priority)) {
-      updated.delete(priority);
-    } else {
-      updated.add(priority);
-    }
-    setExpandedPriorities(updated);
-  };
-
-  // Normalize and sort by priority and impact level
-  const normalizedTestCases = [...testCases]
-    .map((testCase) => ({
-      ...testCase,
-      impact_level: normalizeImpactLevel(testCase.impact_level),
-    }))
-    .sort((a, b) => {
+function sortTestCases(testCases: ImpactedTestCase[]): ImpactedTestCase[] {
+  return [...testCases].sort((a, b) => {
     const priorityDiff = (priorityOrder[a.priority] ?? 999) - (priorityOrder[b.priority] ?? 999);
     if (priorityDiff !== 0) return priorityDiff;
 
-    return (impactOrder[a.impact_level] ?? 999) - (impactOrder[b.impact_level] ?? 999);
+    const impactDiff = (impactOrder[a.impact_level] ?? 999) - (impactOrder[b.impact_level] ?? 999);
+    if (impactDiff !== 0) return impactDiff;
+
+    const leftScore = typeof a.priority_score === "number" ? a.priority_score : -1;
+    const rightScore = typeof b.priority_score === "number" ? b.priority_score : -1;
+    if (leftScore !== rightScore) return rightScore - leftScore;
+
+    return a.test_case_id.localeCompare(b.test_case_id);
   });
+}
 
-  const exclusionCandidates = normalizedTestCases.filter((testCase) => testCase.excluded_from_primary_regression);
-  const visibleTestCases = normalizedTestCases.filter((testCase) => !testCase.excluded_from_primary_regression);
+function buildPrioritySignalDetails(testCase: ImpactedTestCase): Array<{ label: string; value: string }> {
+  const details: Array<{ label: string; value: string }> = [];
 
-  const groupedByPriority = visibleTestCases.reduce<Record<string, ImpactedTestCase[]>>((acc, testCase) => {
-    if (!acc[testCase.priority]) {
-      acc[testCase.priority] = [];
+  if (typeof testCase.priority_score === "number") {
+    details.push({ label: "Priority score", value: testCase.priority_score.toFixed(2) });
+  }
+  if (typeof testCase.impact_score === "number") {
+    details.push({ label: "Impact score", value: testCase.impact_score.toFixed(2) });
+  }
+  if (testCase.source_project_id) {
+    details.push({ label: "Source project", value: testCase.source_project_id });
+  }
+  if (testCase.trace_path?.length) {
+    details.push({ label: "Trace links", value: String(testCase.trace_path.length) });
+  }
+  if (testCase.linked_user_story_ids?.length) {
+    details.push({ label: "User stories", value: String(testCase.linked_user_story_ids.length) });
+  }
+  if (testCase.linked_acceptance_criteria_ids?.length) {
+    details.push({ label: "Acceptance criteria", value: String(testCase.linked_acceptance_criteria_ids.length) });
+  }
+  if (testCase.linked_defect_ids?.length) {
+    details.push({ label: "Defects", value: String(testCase.linked_defect_ids.length) });
+  }
+
+  return details;
+}
+
+export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCasesPanelProps) {
+  const [search, setSearch] = useState("");
+  const [filterPriority, setFilterPriority] = useState<string>("All");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [localCases, setLocalCases] = useState<ImpactedTestCase[]>(testCases);
+  const [isExcludedDialogOpen, setIsExcludedDialogOpen] = useState(false);
+  const [pendingAddCase, setPendingAddCase] = useState<ImpactedTestCase | null>(null);
+  const [selectedImpact, setSelectedImpact] = useState<ImpactPriority>("Medium");
+  const [excludedPrecedencePercent, setExcludedPrecedencePercent] = useState(60);
+  const [excludedSearch, setExcludedSearch] = useState("");
+
+  useEffect(() => {
+    setLocalCases(testCases);
+  }, [testCases]);
+
+  const commit = (next: ImpactedTestCase[]) => {
+    setLocalCases(next);
+    onChange?.(next);
+  };
+
+  const normalizedTestCases = useMemo(
+    () => sortTestCases(localCases.map((testCase) => ({
+      ...testCase,
+      impact_level: normalizeImpactLevel(testCase.impact_level),
+    }))),
+    [localCases],
+  );
+
+  const exclusionCandidates = useMemo(
+    () => [...normalizedTestCases]
+      .filter((testCase) => testCase.excluded_from_primary_regression)
+      .sort((a, b) => {
+        const leftPriority = typeof a.priority_score === "number" ? a.priority_score : -1;
+        const rightPriority = typeof b.priority_score === "number" ? b.priority_score : -1;
+        if (leftPriority !== rightPriority) return rightPriority - leftPriority;
+        const leftImpact = typeof a.impact_score === "number" ? a.impact_score : -1;
+        const rightImpact = typeof b.impact_score === "number" ? b.impact_score : -1;
+        if (leftImpact !== rightImpact) return rightImpact - leftImpact;
+        return a.test_case_id.localeCompare(b.test_case_id);
+      }),
+    [normalizedTestCases],
+  );
+
+  useEffect(() => {
+    if (exclusionCandidates.length === 0) {
+      setExcludedPrecedencePercent(60);
+      return;
     }
-    acc[testCase.priority].push(testCase);
-    return acc;
-  }, {});
+    setExcludedPrecedencePercent((current) => Math.min(Math.max(current, 0), 100));
+  }, [exclusionCandidates.length]);
 
-  const orderedPriorities = Object.keys(groupedByPriority)
-    .sort((left, right) => (priorityOrder[left] ?? 999) - (priorityOrder[right] ?? 999));
+  const filteredExclusionCandidates = useMemo(() => {
+    if (!excludedSearch.trim()) return exclusionCandidates;
+    const query = excludedSearch.toLowerCase();
+    return exclusionCandidates.filter((testCase) => {
+      const title = resolveTestCaseTitle(testCase).toLowerCase();
+      const reason = (testCase.exclusion_reason ?? "").toLowerCase();
+      return (
+        testCase.test_case_id.toLowerCase().includes(query) ||
+        title.includes(query) ||
+        reason.includes(query)
+      );
+    });
+  }, [excludedSearch, exclusionCandidates]);
+
+  const visibleTestCases = useMemo(
+    () => normalizedTestCases.filter((testCase) => !testCase.excluded_from_primary_regression),
+    [normalizedTestCases],
+  );
+
+  const filteredVisibleTestCases = useMemo(() => {
+    return visibleTestCases.filter((testCase) => {
+      if (filterPriority !== "All" && testCase.priority !== filterPriority) return false;
+      if (!search) return true;
+      const title = resolveTestCaseTitle(testCase).toLowerCase();
+      const query = search.toLowerCase();
+      return (
+        testCase.test_case_id.toLowerCase().includes(query) ||
+        title.includes(query) ||
+        testCase.impact_reason.toLowerCase().includes(query)
+      );
+    });
+  }, [filterPriority, search, visibleTestCases]);
+
+  const visibleCounts = useMemo(() => ({
+    mandatory: visibleTestCases.filter((tc) => tc.priority === "Mandatory").length,
+    high: visibleTestCases.filter((tc) => tc.priority === "High").length,
+    medium: visibleTestCases.filter((tc) => tc.priority === "Medium").length,
+    low: visibleTestCases.filter((tc) => tc.priority === "Low").length,
+  }), [visibleTestCases]);
+
+  const shownExclusionCount = filteredExclusionCandidates.length === 0
+    ? 0
+    : Math.max(1, Math.ceil((excludedPrecedencePercent / 100) * filteredExclusionCandidates.length));
+
+  const visibleExcludedCandidates = filteredExclusionCandidates.slice(0, shownExclusionCount);
+
+  const handleRemoveCase = (testCaseId: string) => {
+    const next = localCases.map((testCase) => {
+      if (testCase.test_case_id !== testCaseId) return testCase;
+      return {
+        ...testCase,
+        excluded_from_primary_regression: true,
+        exclusion_reason: testCase.exclusion_reason || "Moved from impacted list by reviewer.",
+      };
+    });
+    commit(next);
+    if (expandedId === testCaseId) {
+      setExpandedId(null);
+    }
+  };
+
+  const handlePromptAddExcluded = (testCase: ImpactedTestCase) => {
+    setPendingAddCase(testCase);
+    setSelectedImpact(getSuggestedPriority(testCase));
+  };
+
+  const handleConfirmAddExcluded = () => {
+    if (!pendingAddCase) return;
+    const next = localCases.map((testCase) => {
+      if (testCase.test_case_id !== pendingAddCase.test_case_id) return testCase;
+      return {
+        ...testCase,
+        priority: selectedImpact,
+        excluded_from_primary_regression: false,
+        exclusion_reason: undefined,
+      };
+    });
+    commit(next);
+    setPendingAddCase(null);
+    setIsExcludedDialogOpen(false);
+  };
+
   return (
     <div className="space-y-4">
       <div className="rounded-xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 px-4 py-2.5">
@@ -245,228 +398,391 @@ export function ImpactedTestCasesPanel({ testCases }: ImpactedTestCasesPanelProp
         </div>
       </div>
 
-      <div className="space-y-3">
-        {orderedPriorities.map((priority) => {
-          const tests = groupedByPriority[priority] ?? [];
-          const priorityExpanded = expandedPriorities.has(priority);
-          const styles = priorityStyles[priority] ?? priorityStyles.Low;
+      <div className="rounded-xl border border-border bg-card p-3 flex flex-wrap items-center gap-3 text-xs">
+        <span className="font-semibold text-sm">
+          {visibleTestCases.length} impacted test case{visibleTestCases.length !== 1 ? "s" : ""}
+        </span>
+        <span className="text-muted-foreground">·</span>
+        {visibleCounts.mandatory > 0 && <PillCount label="Mandatory" count={visibleCounts.mandatory} cls={priorityStyles.Mandatory.badge} />}
+        {visibleCounts.high > 0 && <PillCount label="High" count={visibleCounts.high} cls={priorityStyles.High.badge} />}
+        {visibleCounts.medium > 0 && <PillCount label="Medium" count={visibleCounts.medium} cls={priorityStyles.Medium.badge} />}
+        {visibleCounts.low > 0 && <PillCount label="Low" count={visibleCounts.low} cls={priorityStyles.Low.badge} />}
+      </div>
 
-          return (
-            <Card key={priority} className={cn("overflow-hidden", styles.border)}>
-              <button
-                onClick={() => togglePriorityExpand(priority)}
-                className={cn("w-full text-left transition-colors hover:bg-muted/40", styles.panel)}
-              >
-                <div className="p-4 flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0">
-                    {priorityExpanded ? (
-                      <ChevronDown className="w-5 h-5 text-muted-foreground" />
-                    ) : (
-                      <ChevronRight className="w-5 h-5 text-muted-foreground" />
-                    )}
+      <div className="flex flex-wrap gap-3 items-center">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search impacted test cases…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 rounded-lg border border-border bg-card text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+          />
+        </div>
+        <select
+          value={filterPriority}
+          onChange={(e) => setFilterPriority(e.target.value)}
+          className="rounded-lg border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+        >
+          <option value="All">All impacted priorities</option>
+          {EDITABLE_PRIORITIES.map((priority) => (
+            <option key={priority} value={priority}>{priority}</option>
+          ))}
+        </select>
+        {(search || filterPriority !== "All") && (
+          <Button variant="ghost" size="sm" onClick={() => { setSearch(""); setFilterPriority("All"); }}>
+            Clear filters
+          </Button>
+        )}
+        <Button size="sm" onClick={() => setIsExcludedDialogOpen(true)} className="gap-2">
+          <Plus className="w-3.5 h-3.5" />
+          Excluded TestCases
+          <Badge variant="secondary" className="font-mono text-[10px]">{exclusionCandidates.length}</Badge>
+        </Button>
+        <span className="text-xs text-muted-foreground ml-auto">{filteredVisibleTestCases.length} shown</span>
+      </div>
 
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className={cn("text-lg font-bold leading-none", styles.title)}>{priority}</span>
-                        <Badge variant="outline" className={cn("font-medium", styles.badge)}>
-                          Test Cases
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {getPriorityRationale(priority)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <Badge variant="outline" className="font-mono shrink-0">{tests.length}</Badge>
-                </div>
-              </button>
-
-              {priorityExpanded && (
-                <CardContent className="space-y-2 border-t bg-muted/10 px-3 pb-4 pt-3">
-                  {tests.map((testCase) => {
+      {visibleTestCases.length === 0 ? (
+        <Card className="border-dashed">
+          <CardContent className="pt-6 text-center py-12">
+            <AlertCircle className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+            <p className="text-sm text-muted-foreground">No impacted test cases are currently in the active regression set.</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="rounded-xl border border-border overflow-hidden">
+          <div className="max-h-[720px] overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 z-10 bg-muted/90 backdrop-blur-sm border-b border-border">
+                <tr>
+                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-28">TC ID</th>
+                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Title</th>
+                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-36">Impact</th>
+                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-28">Score</th>
+                  <th className="px-3 py-2.5 text-right font-medium text-muted-foreground w-24">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {filteredVisibleTestCases.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                      No impacted test cases match the current filters.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredVisibleTestCases.map((testCase) => {
                     const title = resolveTestCaseTitle(testCase);
                     const summary = resolveTestCaseSummary(testCase);
                     const description = resolveTestCaseDescription(testCase);
+                    const styles = priorityStyles[testCase.priority] ?? priorityStyles.Low;
+                    const signalDetails = buildPrioritySignalDetails(testCase);
 
                     return (
-                      <Card key={testCase.test_case_id} className="overflow-hidden border-border/80 bg-background/90 shadow-sm">
-                        <button
-                          onClick={() => toggleExpand(testCase.test_case_id)}
-                          className="w-full text-left hover:bg-muted/50 transition-colors"
+                      <Fragment key={testCase.test_case_id}>
+                        <tr
+                          className="hover:bg-muted/30 cursor-pointer transition-colors"
+                          onClick={() => setExpandedId(expandedId === testCase.test_case_id ? null : testCase.test_case_id)}
                         >
-                          <div className="p-4 flex items-start gap-3">
-                            <div className="mt-0.5">
-                              {expandedIds.has(testCase.test_case_id) ? (
-                                <ChevronDown className="w-5 h-5 text-muted-foreground" />
+                          <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground align-top">
+                            <div className="flex items-center gap-2">
+                              {expandedId === testCase.test_case_id ? (
+                                <ChevronDown className="w-4 h-4 text-muted-foreground" />
                               ) : (
-                                <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                                <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                              )}
+                              <span>{testCase.test_case_id}</span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 min-w-0">
+                            <div className="space-y-1">
+                              <p className="font-medium text-foreground break-words">{title}</p>
+                              {summary && (
+                                <p className="text-xs text-muted-foreground line-clamp-2">{summary}</p>
                               )}
                             </div>
-
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-start justify-between gap-3 mb-1">
-                                <div className="min-w-0 space-y-1">
-                                  <div className="min-w-0 flex items-start gap-2">
-                                    <span className="text-xs font-mono text-muted-foreground shrink-0">{testCase.test_case_id}</span>
-                                    <span className="font-semibold text-foreground truncate">
-                                      {title}
-                                    </span>
-                                  </div>
-                                  {summary && (
-                                    <p className="text-sm text-muted-foreground line-clamp-2 pl-[4.5rem]">
-                                      {summary}
-                                    </p>
-                                  )}
-                                </div>
-                                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                                  <Badge variant="outline" className={cn("text-xs font-medium", styles.badge)}>
-                                    {testCase.impact_level} impact
-                                  </Badge>
-                                  {typeof testCase.priority_score === "number" && (
-                                    <Badge variant="outline" className="text-xs font-mono shrink-0">Score {testCase.priority_score.toFixed(2)}</Badge>
-                                  )}
-                                </div>
-                              </div>
+                          </td>
+                          <td className="px-3 py-2.5 align-top">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap", styles.badge)}>
+                                {priorityChip(testCase.priority)}
+                              </span>
                             </div>
-                          </div>
-                        </button>
+                          </td>
+                          <td className="px-3 py-2.5 align-top">
+                            {typeof testCase.priority_score === "number" ? (
+                              <Badge variant="outline" className="text-xs font-mono">
+                                {testCase.priority_score.toFixed(2)}
+                              </Badge>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
+                          </td>
+                          <td className="px-2 py-2.5 align-top" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                onClick={() => handleRemoveCase(testCase.test_case_id)}
+                                className="p-1.5 rounded hover:bg-destructive/10 hover:text-destructive"
+                                title="Remove from impacted list"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
 
-                        {expandedIds.has(testCase.test_case_id) && (
-                          <CardContent className="pt-0 pb-4 px-4 bg-muted/20 border-t">
-                            <div className="space-y-3 text-sm">
-                              <div className={cn("rounded-xl border p-3", styles.badge)}>
-                                <h4 className="mb-1 font-semibold">Why this priority</h4>
-                                <p className="text-sm text-foreground/90">{testCase.impact_reason}</p>
-                                {testCase.excluded_from_primary_regression && testCase.exclusion_reason && (
-                                  <p className="mt-2 text-xs text-foreground/80">
-                                    Exclusion note: {testCase.exclusion_reason}
-                                  </p>
+                        {expandedId === testCase.test_case_id && (
+                          <tr className="bg-muted/20">
+                            <td colSpan={5} className="px-5 py-4">
+                              <div className="space-y-4 text-sm max-w-6xl">
+                                <div className="space-y-3">
+                                  <div className={cn("rounded-xl border p-3", styles.badge)}>
+                                    <h4 className="mb-1 font-semibold">Why this priority</h4>
+                                    <p className="text-sm text-foreground/90">{testCase.impact_reason}</p>
+                                  </div>
+
+                                  <div className="rounded-xl border bg-background p-3">
+                                    <h4 className="mb-2 font-semibold text-muted-foreground">Priority Factors</h4>
+                                    {testCase.priority_factors && testCase.priority_factors.length > 0 ? (
+                                      <ul className="space-y-1 text-foreground/90 mb-3">
+                                        {testCase.priority_factors.map((factor) => (
+                                          <li key={factor} className="flex gap-2">
+                                            <span className="text-muted-foreground">•</span>
+                                            <span>{factor}</span>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    ) : null}
+
+                                    <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                                      {signalDetails.length > 0 ? signalDetails.map((detail) => (
+                                        <div key={detail.label} className="rounded-lg border bg-muted/40 px-3 py-2">
+                                          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{detail.label}</p>
+                                          <p className="text-sm font-medium text-foreground break-words">{detail.value}</p>
+                                        </div>
+                                      )) : (
+                                        <div className="rounded-lg border border-dashed bg-muted/30 px-3 py-4 text-xs text-muted-foreground">
+                                          No additional graph signals available.
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {testCase.test_case_scenario && (
+                                  <div>
+                                    <h4 className="font-semibold text-muted-foreground mb-1">Scenario</h4>
+                                    <p className="text-foreground">{testCase.test_case_scenario}</p>
+                                  </div>
+                                )}
+
+                                {description && (
+                                  <div>
+                                    <h4 className="font-semibold text-muted-foreground mb-1">Description</h4>
+                                    <p className="text-foreground whitespace-pre-wrap line-clamp-6">{description}</p>
+                                  </div>
+                                )}
+
+                                {testCase.linked_requirement_id && (
+                                  <div>
+                                    <h4 className="font-semibold text-muted-foreground mb-1">Requirement Link</h4>
+                                    <div className="text-foreground">
+                                      <Badge variant="outline" className="mr-2 font-mono text-xs">
+                                        {testCase.linked_requirement_id}
+                                      </Badge>
+                                      <span>{testCase.linked_requirement_title}</span>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {renderLinkedList("User Story Links", testCase.linked_user_story_ids)}
+                                {renderLinkedList("Business Capability Links", testCase.linked_business_capabilities)}
+                                {renderLinkedList("Acceptance Criteria Links", testCase.linked_acceptance_criteria_ids)}
+                                {renderLinkedList("Defect Links", testCase.linked_defect_ids, "destructive")}
+                                {renderLinkedList("System Operation Links", testCase.linked_system_operation_ids)}
+                                {renderLinkedList("Business Rule Links", testCase.linked_business_rules, "secondary")}
+
+                                {testCase.trace_path && testCase.trace_path.length > 0 && (
+                                  <div>
+                                    <h4 className="font-semibold text-muted-foreground mb-1">
+                                      Trace Links ({testCase.trace_path.length})
+                                    </h4>
+                                    <div className="space-y-1">
+                                      {testCase.trace_path.map((segment, index) => (
+                                        <div
+                                          key={`${segment.fromId}-${segment.toId}-${segment.relationship}-${index}`}
+                                          className="text-xs text-foreground/90"
+                                        >
+                                          {index + 1}. <span className="font-medium">{segment.fromLabel}</span>
+                                          <span className="mx-1 text-muted-foreground">→</span>
+                                          <span className="font-medium">{segment.toLabel}</span>
+                                          <span className="ml-2 text-muted-foreground">({formatRelationship(segment.relationship)})</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
                                 )}
                               </div>
-
-                              {testCase.priority_factors && testCase.priority_factors.length > 0 && (
-                                <div>
-                                  <h4 className="font-semibold text-muted-foreground mb-1">Priority Factors</h4>
-                                  <ul className="space-y-1 text-foreground/90">
-                                    {testCase.priority_factors.map((factor) => (
-                                      <li key={factor} className="flex gap-2">
-                                        <span className="text-muted-foreground">•</span>
-                                        <span>{factor}</span>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              )}
-
-                              {testCase.test_case_scenario && (
-                                <div>
-                                  <h4 className="font-semibold text-muted-foreground mb-1">Scenario</h4>
-                                  <p className="text-foreground">{testCase.test_case_scenario}</p>
-                                </div>
-                              )}
-
-                              {description && (
-                                <div>
-                                  <h4 className="font-semibold text-muted-foreground mb-1">Description</h4>
-                                  <p className="text-foreground whitespace-pre-wrap line-clamp-6">{description}</p>
-                                </div>
-                              )}
-
-                            {testCase.linked_requirement_id && (
-                              <div>
-                                <h4 className="font-semibold text-muted-foreground mb-1">Requirement Link</h4>
-                                <div className="text-foreground">
-                                  <Badge variant="outline" className="mr-2 font-mono text-xs">
-                                    {testCase.linked_requirement_id}
-                                  </Badge>
-                                  <span>{testCase.linked_requirement_title}</span>
-                                </div>
-                              </div>
-                            )}
-
-                            {renderLinkedList("User Story Links", testCase.linked_user_story_ids)}
-                            {renderLinkedList("Business Capability Links", testCase.linked_business_capabilities)}
-                            {renderLinkedList("Acceptance Criteria Links", testCase.linked_acceptance_criteria_ids)}
-                            {renderLinkedList("Defect Links", testCase.linked_defect_ids, "destructive")}
-                            {renderLinkedList("System Operation Links", testCase.linked_system_operation_ids)}
-                            {renderLinkedList("Business Rule Links", testCase.linked_business_rules, "secondary")}
-
-                            {testCase.trace_path && testCase.trace_path.length > 0 && (
-                              <div>
-                                <h4 className="font-semibold text-muted-foreground mb-1">
-                                  Trace Links ({testCase.trace_path.length})
-                                </h4>
-                                <div className="space-y-1">
-                                  {testCase.trace_path.map((segment, index) => (
-                                    <div
-                                      key={`${segment.fromId}-${segment.toId}-${segment.relationship}-${index}`}
-                                      className="text-xs text-foreground/90"
-                                    >
-                                      {index + 1}. <span className="font-medium">{segment.fromLabel}</span>
-                                      <span className="mx-1 text-muted-foreground">→</span>
-                                      <span className="font-medium">{segment.toLabel}</span>
-                                      <span className="ml-2 text-muted-foreground">({formatRelationship(segment.relationship)})</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                          </CardContent>
+                            </td>
+                          </tr>
                         )}
-                      </Card>
+                      </Fragment>
                     );
-                  })}
-                </CardContent>
-              )}
-            </Card>
-          );
-        })}
-      </div>
-
-      {exclusionCandidates.length > 0 && (
-        <Card className="overflow-hidden border-dashed border-slate-300 dark:border-slate-700">
-          <button
-            onClick={() => setExclusionsExpanded((value) => !value)}
-            className="w-full bg-slate-50/70 px-4 py-3 text-left transition-colors hover:bg-slate-100/80 dark:bg-slate-950/20 dark:hover:bg-slate-900/30"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                {exclusionsExpanded ? (
-                  <ChevronDown className="h-5 w-5 text-muted-foreground" />
-                ) : (
-                  <ChevronRight className="h-5 w-5 text-muted-foreground" />
+                  })
                 )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <Dialog open={isExcludedDialogOpen} onOpenChange={setIsExcludedDialogOpen}>
+        <DialogContent className="max-w-4xl max-h-[85vh] overflow-hidden">
+          <DialogHeader>
+            <DialogTitle>Excluded TestCases</DialogTitle>
+            <DialogDescription>
+              Review excluded candidates and add them back to the impacted regression set with the impact level you choose.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 overflow-hidden">
+            <div className="rounded-xl border bg-muted/20 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">Exclusions / unrelated candidates</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Weak, indirect, or low-confidence traces kept outside the main regression run.
+                  <p className="text-sm font-semibold">Default precedence</p>
+                  <p className="text-xs text-muted-foreground">
+                    Show the highest-ranked excluded candidates first. Move the slider to vary how many excluded test cases appear.
                   </p>
                 </div>
+                <Badge variant="outline" className="font-mono text-xs">
+                  {excludedPrecedencePercent}%
+                </Badge>
               </div>
-              <Badge variant="outline" className="shrink-0 font-mono text-xs">
-                {exclusionCandidates.length}
-              </Badge>
-            </div>
-          </button>
 
-          {exclusionsExpanded && (
-            <CardContent className="space-y-2 border-t bg-slate-50/50 px-4 py-3 text-xs text-slate-600 dark:bg-slate-950/10 dark:text-slate-300">
-              {exclusionCandidates.map((testCase) => (
-                <div key={`exclusion-${testCase.test_case_id}`}>
-                  <span className="font-mono">{testCase.test_case_id}</span>
-                  <span className="mx-2">—</span>
-                  <span>{resolveTestCaseTitle(testCase)}</span>
-                  {testCase.exclusion_reason && (
-                    <span className="text-slate-500 dark:text-slate-400"> ({testCase.exclusion_reason})</span>
-                  )}
-                </div>
-              ))}
-            </CardContent>
-          )}
-        </Card>
-      )}
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <input
+                  type="text"
+                  placeholder="Search excluded test cases…"
+                  value={excludedSearch}
+                  onChange={(e) => setExcludedSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 rounded-lg border border-border bg-card text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                />
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>{shownExclusionCount}/{filteredExclusionCandidates.length} shown</span>
+                {excludedSearch.trim() && <span>Filtered from {exclusionCandidates.length}</span>}
+              </div>
+
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={excludedPrecedencePercent}
+                disabled={filteredExclusionCandidates.length === 0}
+                onChange={(e) => setExcludedPrecedencePercent(Number(e.target.value))}
+                className="w-full accent-primary"
+              />
+            </div>
+
+            <div className="rounded-xl border overflow-hidden">
+              <div className="max-h-[420px] overflow-y-auto">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 z-10 bg-muted/90 backdrop-blur-sm border-b border-border">
+                    <tr>
+                      <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-28">TC ID</th>
+                      <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Title</th>
+                      <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-40">Suggested impact</th>
+                      <th className="px-3 py-2.5 text-right font-medium text-muted-foreground w-24">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {visibleExcludedCandidates.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-10 text-center text-muted-foreground text-sm">
+                          No excluded test cases available.
+                        </td>
+                      </tr>
+                    ) : (
+                      visibleExcludedCandidates.map((testCase) => (
+                        <tr key={`excluded-${testCase.test_case_id}`} className="hover:bg-muted/20 transition-colors">
+                          <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground align-top">{testCase.test_case_id}</td>
+                          <td className="px-3 py-2.5 align-top">
+                            <div className="space-y-1">
+                              <p className="font-medium text-foreground break-words">{resolveTestCaseTitle(testCase)}</p>
+                              {testCase.exclusion_reason && (
+                                <p className="text-xs text-muted-foreground">{testCase.exclusion_reason}</p>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 align-top">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={cn(
+                                "px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap",
+                                (priorityStyles[getSuggestedPriority(testCase)] ?? priorityStyles.Medium).badge,
+                              )}>
+                                {priorityChip(getSuggestedPriority(testCase))}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right align-top">
+                            <Button size="sm" variant="outline" onClick={() => handlePromptAddExcluded(testCase)} className="gap-1.5">
+                              <Plus className="w-3.5 h-3.5" />
+                              Add
+                            </Button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setIsExcludedDialogOpen(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(pendingAddCase)} onOpenChange={(open) => { if (!open) setPendingAddCase(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Select Impact</DialogTitle>
+            <DialogDescription>
+              Choose the impact level for {pendingAddCase?.test_case_id} before adding it back to the impacted test cases table.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div className="rounded-lg border bg-muted/20 px-3 py-2">
+              <p className="text-xs font-mono text-muted-foreground">{pendingAddCase?.test_case_id}</p>
+              <p className="text-sm font-medium text-foreground">{pendingAddCase ? resolveTestCaseTitle(pendingAddCase) : ""}</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Impact</label>
+              <select
+                value={selectedImpact}
+                onChange={(e) => setSelectedImpact(e.target.value as ImpactPriority)}
+                className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+              >
+                {EDITABLE_PRIORITIES.map((priority) => (
+                  <option key={priority} value={priority}>{priority}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPendingAddCase(null)}>Cancel</Button>
+            <Button onClick={handleConfirmAddExcluded}>Add to impacted tests</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

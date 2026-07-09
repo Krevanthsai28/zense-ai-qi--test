@@ -19,7 +19,12 @@ import {
   X,
   Plus,
   Trash2,
+  ListChecks,
+  ShieldAlert,
+  Timer,
+  CalendarClock,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useState } from "react";
 import type { CoverageGap, ImpactedTestCase, SummaryStats } from "../types";
 
@@ -213,6 +218,9 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
     0,
     stats.total_impacted_test_cases - stats.high_impact_count - stats.medium_impact_count,
   );
+  const explicitExclusionCount = testCases.filter((testCase) => testCase.excluded_from_primary_regression).length;
+  const exclusionCount = testCases.length > 0 ? explicitExclusionCount : exclusionsEstimate;
+  const impactedCount = Math.max(0, stats.total_impacted_test_cases - exclusionCount);
   const lowCount = testCases.filter((testCase) => testCase.priority === "Low").length || exclusionsEstimate;
   const keyFindings = (stats.key_findings ?? [])
     .map((finding) => finding.trim())
@@ -226,58 +234,72 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
   const findingPoints = keyFindings.length > 0 ? keyFindings : fallbackFindings;
   const showCrSpecificScenarios = false;
 
+  const kpiTiles = [
+    {
+      label: "Total / Impacted",
+      value: `${stats.total_impacted_test_cases} / ${impactedCount}`,
+      sub: `Total test cases / impacted (excluding ${exclusionCount} exclusions)`,
+      icon: ListChecks,
+      tone: { grad: "from-indigo-500/15 to-blue-500/5", ring: "ring-indigo-500/20", icon: "text-indigo-600", value: "text-indigo-700" },
+    },
+    {
+      label: "Mandatory + High",
+      value: stats.high_impact_count,
+      sub: `${impactPercentage.toFixed(0)}% of total · run immediately`,
+      icon: ShieldAlert,
+      tone: { grad: "from-red-500/15 to-rose-500/5", ring: "ring-red-500/20", icon: "text-red-600", value: "text-red-700" },
+      progress: impactPercentage,
+      bar: "bg-red-500",
+    },
+    {
+      label: "Medium Impact",
+      value: stats.medium_impact_count,
+      sub: "re-testing needed",
+      icon: Timer,
+      tone: { grad: "from-amber-500/15 to-orange-500/5", ring: "ring-amber-500/20", icon: "text-amber-600", value: "text-amber-700" },
+    },
+    {
+      label: "Low / Deferred",
+      value: lowCount,
+      sub: "run later · review separately",
+      icon: CalendarClock,
+      tone: { grad: "from-sky-500/15 to-cyan-500/5", ring: "ring-sky-500/20", icon: "text-sky-600", value: "text-sky-700" },
+    },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Key Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-6">
-            <div className="text-center space-y-2">
-              <p className="text-sm font-medium text-muted-foreground">Total Impacted</p>
-              <p className="text-3xl font-bold text-foreground">{stats.total_impacted_test_cases}</p>
-              <p className="text-xs text-muted-foreground">test cases</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-red-200/50 bg-red-50/30 dark:bg-red-900/10">
-          <CardContent className="pt-6">
-            <div className="text-center space-y-2">
-              <div className="flex justify-center mb-1">
-                <AlertTriangle className="w-5 h-5 text-red-600" />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {kpiTiles.map(({ label, value, sub, icon: Icon, tone, progress, bar }) => (
+          <div
+            key={label}
+            className={cn(
+              "relative overflow-hidden rounded-xl border border-border bg-gradient-to-br p-4 ring-1 transition-shadow hover:shadow-md",
+              tone.grad,
+              tone.ring,
+            )}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+                <p className={cn("mt-1 text-3xl font-bold leading-none", tone.value)}>{value}</p>
+                {sub && <p className="mt-2 text-xs text-muted-foreground">{sub}</p>}
               </div>
-              <p className="text-sm font-medium text-muted-foreground">Mandatory + High</p>
-              <p className="text-3xl font-bold text-red-600">{stats.high_impact_count}</p>
-              <p className="text-xs text-muted-foreground">{impactPercentage.toFixed(0)}%</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-amber-200/50 bg-amber-50/30 dark:bg-amber-900/10">
-          <CardContent className="pt-6">
-            <div className="text-center space-y-2">
-              <div className="flex justify-center mb-1">
-                <TrendingUp className="w-5 h-5 text-amber-600" />
+              <div className={cn("shrink-0 rounded-lg bg-white/70 p-2 shadow-sm", tone.icon)}>
+                <Icon className="w-4 h-4" />
               </div>
-              <p className="text-sm font-medium text-muted-foreground">Medium Impact</p>
-              <p className="text-3xl font-bold text-amber-600">{stats.medium_impact_count}</p>
-              <p className="text-xs text-muted-foreground">(re-testing needed)</p>
             </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-sky-200/50 bg-sky-50/30 dark:bg-sky-900/10">
-          <CardContent className="pt-6">
-            <div className="text-center space-y-2">
-              <div className="flex justify-center mb-1">
-                <Layers3 className="w-5 h-5 text-sky-600" />
+            {typeof progress === "number" && (
+              <div className="mt-3 h-1.5 rounded-full bg-white/60 overflow-hidden">
+                <div
+                  className={cn("h-full rounded-full transition-all", bar ?? "bg-primary")}
+                  style={{ width: `${Math.min(progress, 100)}%` }}
+                />
               </div>
-              <p className="text-sm font-medium text-muted-foreground">Low / Deferred</p>
-              <p className="text-3xl font-bold text-sky-600">{lowCount}</p>
-              <p className="text-xs text-muted-foreground">run later / review separately</p>
-            </div>
-          </CardContent>
-        </Card>
+            )}
+          </div>
+        ))}
       </div>
 
       <Card>

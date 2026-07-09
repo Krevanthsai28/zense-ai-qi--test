@@ -123,6 +123,7 @@ export interface GeneratedTestCase {
   source?: "bdd_generated" | "coverage_gap";
   scenario_type?: string;
   layer?: string;
+  approval_status?: "approved" | "rejected" | "pending";
 }
 
 export interface TestCaseTreeNode {
