@@ -73,6 +73,9 @@ Return STRICT JSON of the form:
 
 Rules:
 - Always include a primary "id" field (uuid) for every entity if not already present.
+- The `data=` entries are EXPLICIT field hints ("Transfer Amount: 125.50", "Receiver Account Number: ACCT-TEST-90001") — treat each key as evidence of a field, derive its entity, type, and format from the sample value, and cover every distinct key across all test cases.
+- Also mine `steps=` and `pre=` text for entities the data hints imply (e.g. transfers/transactions, accounts, recipients) — model EVERY distinct entity the tests exercise, not just the actor.
+- Link related entities via the "relationships" array (child FK → parent id).
 - Pick `format` based on field semantics. Use "free_text" for unbounded prose fields. Use null for plain primitives.
 - Mark `pii=true` when the field is a person identifier, contact detail, government id, or financial card.
 - For BFSI domains include reasonable PCI fields when relevant (card numbers, CVV, etc).
@@ -106,6 +109,9 @@ def _heuristic_schema(test_cases: list[dict], prose: str, sector_hint: str | Non
          "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Last name"},
     ]
 
+    entities: list[dict[str, Any]] = []
+    relationships: list[dict[str, str]] = []
+
     # Sector-aware extras
     sector = (sector_hint or "").lower()
     if sector == "bfsi" or "card" in blob or "loan" in blob or "account" in blob:
@@ -134,12 +140,39 @@ def _heuristic_schema(test_cases: list[dict], prose: str, sector_hint: str | Non
              "constraints": {}, "nullable_pct": 0, "enum": None, "description": "City"},
         ]
 
-    return {
-        "entities": [
-            {"name": "Customer", "description": "Inferred customer entity (heuristic fallback)", "fields": fields}
-        ],
-        "relationships": [],
-    }
+    entities.append(
+        {"name": "Customer", "description": "Inferred customer entity (heuristic fallback)", "fields": fields}
+    )
+
+    # Transaction-shaped tests (transfers, payments) get a second entity so the
+    # fallback isn't customer-only for the most common BFSI suites.
+    if any(kw in blob for kw in ("transaction", "transfer", "payment", "debit", "credit", "recipient")):
+        entities.append({
+            "name": "Transaction",
+            "description": "Inferred transaction entity (heuristic fallback)",
+            "fields": [
+                {"name": "id", "type": "uuid", "format": None, "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Primary key"},
+                {"name": "customer_id", "type": "uuid", "format": None, "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "FK to Customer"},
+                {"name": "source_account", "type": "string", "format": "iban", "pii": True, "sensitivity": "PII",
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Source account"},
+                {"name": "receiver_account", "type": "string", "format": "iban", "pii": True, "sensitivity": "PII",
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Receiver account"},
+                {"name": "amount", "type": "decimal", "format": "amount", "pii": False, "sensitivity": None,
+                 "constraints": {"min": 1, "max": 100_000}, "nullable_pct": 0, "enum": None, "description": "Amount"},
+                {"name": "currency", "type": "string", "format": "currency", "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "ISO 4217 currency"},
+                {"name": "status", "type": "string", "format": None, "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0,
+                 "enum": ["submitted", "completed", "declined", "rejected"], "description": "Transaction status"},
+                {"name": "created_at", "type": "datetime", "format": None, "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Created timestamp"},
+            ],
+        })
+        relationships.append({"from": "Transaction.customer_id", "to": "Customer.id"})
+
+    return {"entities": entities, "relationships": relationships}
 
 
 def infer_schema_from_test_cases(
@@ -153,22 +186,48 @@ def infer_schema_from_test_cases(
     llm_endpoint: str | None,
     llm_temperature: float,
     sector_hint: str | None,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], str]:
+    """Returns (schema, source) where source is "llm", "heuristic", or
+    "deterministic" — so callers can surface silent LLM fallbacks."""
     if not use_llm:
-        return _heuristic_schema(test_cases, prose, sector_hint)
+        return _heuristic_schema(test_cases, prose, sector_hint), "deterministic"
 
-    # Build a compact prompt body
+    # Build a compact prompt body. Full excerpts of every test case blow the
+    # context and make inference slow enough to trip stream timeouts, so:
+    # 1) aggregate the distinct "Key: value" data hints across ALL test cases
+    #    (the strongest schema signal, and tiny), and
+    # 2) sample a representative subset of clipped excerpts for entity context.
+    def _clip(s: Any, n: int) -> str:
+        s = str(s)
+        return s if len(s) <= n else s[: n - 1] + "…"
+
+    def _clip_list(items: list | None, max_items: int, each: int) -> list[str]:
+        return [_clip(x, each) for x in (items or [])[:max_items]]
+
+    hint_samples: dict[str, str] = {}
+    for tc in test_cases:
+        for hint in tc.get("test_data") or []:
+            if ":" in str(hint):
+                k, v = str(hint).split(":", 1)
+                hint_samples.setdefault(k.strip(), v.strip())
+    hints_block = "\n".join(f"- {k}: {_clip(v, 80)}" for k, v in list(hint_samples.items())[:120])
+
+    max_excerpts = 20
+    stride = max(1, len(test_cases) // max_excerpts)
+    sampled = test_cases[::stride][:max_excerpts]
     excerpts: list[str] = []
-    for tc in test_cases[:80]:  # cap to avoid blowing context
+    for tc in sampled:
         excerpts.append(
-            f"- {tc.get('title') or tc.get('test_case_id') or 'Test case'}: "
-            f"data={tc.get('test_data') or []}; "
-            f"pre={tc.get('preconditions') or []}; "
-            f"expects={tc.get('expected_result') or ''}"
+            f"- {_clip(tc.get('title') or tc.get('test_case_id') or 'Test case', 140)}: "
+            f"data={_clip_list(tc.get('test_data'), 10, 100)}; "
+            f"pre={_clip_list(tc.get('preconditions'), 3, 100)}; "
+            f"steps={_clip_list(tc.get('steps'), 5, 120)}; "
+            f"expects={_clip(tc.get('expected_result') or '', 160)}"
         )
     body = (
         f"Sector hint: {sector_hint or 'general'}\n"
-        f"Test cases ({len(test_cases)}):\n" + "\n".join(excerpts) + "\n\n"
+        + (f"Distinct data fields observed across all {len(test_cases)} test cases:\n{hints_block}\n\n" if hints_block else "")
+        + f"Representative test cases ({len(sampled)} of {len(test_cases)}):\n" + "\n".join(excerpts) + "\n\n"
         f"Prose description: {prose or '(none)'}\n"
     )
 
@@ -181,15 +240,16 @@ def infer_schema_from_test_cases(
             api_key=llm_api_key,
             endpoint=llm_endpoint,
             temperature=llm_temperature,
-            max_tokens=4096,
+            max_tokens=8192,
         )
         parsed = _parse_json(raw)
         if parsed and parsed.get("entities"):
-            return parsed
+            return parsed, "llm"
+        print("[datageni] schema LLM inference returned no parsable entities — falling back to heuristic")
     except Exception as exc:  # noqa: BLE001
         print(f"[datageni] schema LLM inference failed: {exc} — falling back to heuristic")
 
-    return _heuristic_schema(test_cases, prose, sector_hint)
+    return _heuristic_schema(test_cases, prose, sector_hint), "heuristic"
 
 
 def _parse_json(raw: str) -> dict[str, Any] | None:
@@ -233,6 +293,13 @@ def _faker_for(seed: int) -> Any:
     f = Faker()
     Faker.seed(seed)
     return f
+
+
+def _constraint(constraints: dict[str, Any], key: str, default: Any) -> Any:
+    # LLM-inferred schemas may carry explicit nulls ({"min": null}), which
+    # .get(key, default) does not fall back on.
+    val = constraints.get(key)
+    return default if val is None else val
 
 
 def _generate_value(field: dict[str, Any], rng: random.Random, fk: Any) -> Any:
@@ -284,20 +351,20 @@ def _generate_value(field: dict[str, Any], rng: random.Random, fk: Any) -> Any:
     if fmt == "currency":
         return rng.choice(["USD", "EUR", "GBP", "INR", "AUD"])
     if fmt == "amount":
-        lo = constraints.get("min", 0)
-        hi = constraints.get("max", 10_000)
-        return round(rng.uniform(float(lo), float(hi)), 2)
+        lo = float(_constraint(constraints, "min", 0))
+        hi = float(_constraint(constraints, "max", 10_000))
+        return round(rng.uniform(lo, hi), 2)
     if fmt == "free_text":
         return fk.sentence(nb_words=12) if fk else "Synthetic free-text content."
 
     # Fall through by type
     if ftype == "int":
-        lo = int(constraints.get("min", 0))
-        hi = int(constraints.get("max", 1_000))
-        return rng.randint(lo, hi)
+        lo = int(_constraint(constraints, "min", 0))
+        hi = int(_constraint(constraints, "max", 1_000))
+        return rng.randint(lo, max(lo, hi))
     if ftype == "decimal":
-        lo = float(constraints.get("min", 0))
-        hi = float(constraints.get("max", 1_000))
+        lo = float(_constraint(constraints, "min", 0))
+        hi = float(_constraint(constraints, "max", 1_000))
         return round(rng.uniform(lo, hi), 2)
     if ftype == "date":
         return (fk.date() if fk else "2024-01-01")
@@ -305,8 +372,8 @@ def _generate_value(field: dict[str, Any], rng: random.Random, fk: Any) -> Any:
         return (fk.iso8601() if fk else "2024-01-01T00:00:00Z")
 
     # default string
-    min_len = int(constraints.get("min_length", 4))
-    max_len = int(constraints.get("max_length", 16))
+    min_len = int(_constraint(constraints, "min_length", 4))
+    max_len = int(_constraint(constraints, "max_length", 16))
     n = rng.randint(min_len, max(min_len, max_len))
     return "".join(rng.choices("abcdefghijklmnopqrstuvwxyz", k=n))
 
@@ -316,35 +383,49 @@ def generate_dataset(
     schema: dict[str, Any],
     test_cases: list[dict],
     config: GenerationConfig,
+    progress_cb: Any = None,  # cb(frac: float, message: str) — frac ∈ [0, 1]
 ) -> tuple[dict[str, list[dict]], dict[str, list[dict]]]:
     rng = random.Random(config.seed)
     fk = _faker_for(config.seed or 0)
 
     records: dict[str, list[dict]] = {}
     use_llm_engine = config.engine == "llm"
+    entities = schema.get("entities", [])
+    ent_total = max(len(entities), 1)
 
-    for entity in schema.get("entities", []):
+    def _notify(ent_idx: int, batch_frac: float, message: str) -> None:
+        if progress_cb:
+            progress_cb(min((ent_idx + batch_frac) / ent_total, 1.0), message)
+
+    for ent_idx, entity in enumerate(entities):
         ent_name = entity["name"]
         rows: list[dict] = []
+        _notify(ent_idx, 0.0, f"Generating rows: {ent_name} ({ent_idx + 1}/{ent_total})")
 
         if use_llm_engine:
             try:
-                rows = _llm_generate_rows(entity, config)
+                rows = _llm_generate_rows(
+                    entity, config,
+                    on_batch=lambda done, total, n=ent_name, i=ent_idx: _notify(
+                        i, done / max(total, 1), f"{n}: LLM batch {done}/{total}"
+                    ),
+                )
             except Exception as exc:  # pragma: no cover — fall back to faker if LLM fails
                 print(f"[datageni] LLM row generation failed for {ent_name}: {exc}; falling back to faker")
                 rows = []
 
-        # Faker fallback (also default path when engine="faker")
-        if not rows:
-            for _ in range(config.rows_per_entity):
-                row: dict[str, Any] = {}
-                for field in entity.get("fields", []):
-                    np = float(field.get("nullable_pct") or 0.0)
-                    if np > 0 and rng.random() < np:
-                        row[field["name"]] = None
-                        continue
-                    row[field["name"]] = _generate_value(field, rng, fk)
-                rows.append(row)
+        # Faker fallback / top-up — also the default path when engine="faker".
+        # A partial LLM result (some batches failed) keeps what it produced and
+        # fills the shortfall instead of discarding it.
+        while len(rows) < config.rows_per_entity:
+            row: dict[str, Any] = {}
+            for field in entity.get("fields", []):
+                np = float(field.get("nullable_pct") or 0.0)
+                if np > 0 and rng.random() < np:
+                    row[field["name"]] = None
+                    continue
+                row[field["name"]] = _generate_value(field, rng, fk)
+            rows.append(row)
 
         # Compliance masking is always applied (post-generation), regardless of engine
         for row in rows:
@@ -354,6 +435,15 @@ def generate_dataset(
                     row[fname] = apply_compliance_to_value(row[fname], field, config.compliance_packs)
 
         records[ent_name] = rows[: config.rows_per_entity]
+
+    # ── Referential integrity ────────────────────────────────────────────
+    # Entities are generated independently (separate LLM batches / faker
+    # streams), so foreign keys never line up on their own — and compliance
+    # masking can rewrite the child side but not the parent. Fix both by
+    # deduping primary keys, then rewiring every FK to a real parent key
+    # AFTER masking so the copied values are final.
+    _dedupe_primary_keys(schema, records)
+    _enforce_relationships(schema, records, rng)
 
     # Test-case → data map: for each test case, pick a random row index from
     # each entity referenced. Phase-1 keeps this simple — every test case maps
@@ -372,6 +462,113 @@ def generate_dataset(
         test_case_to_data_map[tc_id] = mappings
 
     return records, test_case_to_data_map
+
+
+# ─── Referential integrity ───────────────────────────────────────────────────
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+def _primary_key_field(entity: dict[str, Any]) -> str:
+    fields = entity.get("fields", [])
+    names = [f["name"] for f in fields]
+    ent_snake = _snake(entity.get("name", ""))
+    for candidate in ("id", f"{ent_snake}_id"):
+        if candidate in names:
+            return candidate
+    for f in fields:
+        if f.get("type") == "uuid":
+            return f["name"]
+    return names[0] if names else "id"
+
+
+def _relationship_pairs(schema: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+    """(child_entity, fk_field, parent_entity, pk_field) pairs from the
+    declared relationships, plus a <parent>_id naming-convention fallback for
+    relationships the schema-inference LLM omitted."""
+    entities = {e["name"]: e for e in schema.get("entities", [])}
+    pairs: list[tuple[str, str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    for rel in schema.get("relationships") or []:
+        frm, to = str(rel.get("from", "")), str(rel.get("to", ""))
+        if "." not in frm or "." not in to:
+            continue
+        child_ent, fk_field = frm.split(".", 1)
+        parent_ent, pk_field = to.split(".", 1)
+        if child_ent in entities and parent_ent in entities and child_ent != parent_ent:
+            pairs.append((child_ent, fk_field, parent_ent, pk_field))
+            seen.add((child_ent, fk_field))
+
+    for ent in entities.values():
+        for f in ent.get("fields", []):
+            fname = f["name"]
+            if not fname.endswith("_id") or (ent["name"], fname) in seen:
+                continue
+            parent = next(
+                (n for n in entities if n != ent["name"] and _snake(n) == fname[:-3]),
+                None,
+            )
+            if parent:
+                pairs.append((ent["name"], fname, parent, _primary_key_field(entities[parent])))
+                seen.add((ent["name"], fname))
+    return pairs
+
+
+def _dedupe_primary_keys(schema: dict[str, Any], records: dict[str, list[dict]]) -> None:
+    """LLM batches occasionally repeat primary keys; replace duplicates with
+    fresh uuids so parent keys are unique before FKs are wired to them."""
+    from uuid import uuid4
+
+    for ent in schema.get("entities", []):
+        rows = records.get(ent["name"]) or []
+        pk = _primary_key_field(ent)
+        if not rows or pk not in rows[0]:
+            continue
+        seen: set[Any] = set()
+        for row in rows:
+            v = row.get(pk)
+            if v is None or v in seen:
+                row[pk] = str(uuid4())
+            seen.add(row[pk])
+
+
+def _enforce_relationships(
+    schema: dict[str, Any],
+    records: dict[str, list[dict]],
+    rng: random.Random,
+) -> None:
+    """Overwrite each child FK with a key sampled from the parent's generated
+    rows. FKs that came out None stay None only when the field is declared
+    nullable — otherwise the LLM simply omitted the value and we fill it."""
+    entities = {e["name"]: e for e in schema.get("entities", [])}
+    for child_ent, fk_field, parent_ent, pk_field in _relationship_pairs(schema):
+        child_rows = records.get(child_ent) or []
+        parent_rows = records.get(parent_ent) or []
+        if not child_rows or not parent_rows:
+            continue
+        # The declared pk may not survive schema normalisation (e.g. the LLM
+        # declares Customer.customer_id but emits the column as "id").
+        if pk_field not in parent_rows[0]:
+            pk_field = _primary_key_field(entities[parent_ent])
+            if pk_field not in parent_rows[0]:
+                continue
+        keys = [r[pk_field] for r in parent_rows if r.get(pk_field) is not None]
+        if not keys:
+            continue
+        fk_spec = next(
+            (f for f in entities[child_ent].get("fields", []) if f["name"] == fk_field),
+            None,
+        )
+        fk_nullable = bool(float((fk_spec or {}).get("nullable_pct") or 0.0))
+        for row in child_rows:
+            if fk_field not in row:
+                continue
+            if row[fk_field] is None and fk_nullable:
+                continue
+            row[fk_field] = rng.choice(keys)
 
 
 # ─── LLM row generation ──────────────────────────────────────────────────────
@@ -393,8 +590,14 @@ Rules:
 - Use ISO 8601 for dates (YYYY-MM-DD) and datetimes (YYYY-MM-DDTHH:MM:SSZ)."""
 
 
-def _llm_generate_rows(entity: dict[str, Any], config: GenerationConfig) -> list[dict]:
-    """Generate every row for `entity` via the configured LLM, batched."""
+def _llm_generate_rows(
+    entity: dict[str, Any],
+    config: GenerationConfig,
+    on_batch: Any = None,  # cb(batches_done: int, batches_total: int)
+) -> list[dict]:
+    """Generate every row for `entity` via the configured LLM, batched.
+    A failing batch keeps the rows collected so far (caller tops up with
+    faker) instead of throwing the whole entity away."""
     fields = entity.get("fields", [])
     if not fields:
         return []
@@ -407,6 +610,8 @@ def _llm_generate_rows(entity: dict[str, Any], config: GenerationConfig) -> list
     # Batch to keep prompts within reasonable token limits. ~30 rows/call is a
     # safe ceiling for most models; tune via env if needed.
     batch_size = int(os.getenv("DATAGENI_LLM_BATCH_SIZE", "30"))
+    batches_total = -(-config.rows_per_entity // batch_size)  # ceil div
+    batches_done = 0
     remaining = config.rows_per_entity
     collected: list[dict] = []
 
@@ -416,16 +621,25 @@ def _llm_generate_rows(entity: dict[str, Any], config: GenerationConfig) -> list
             "{schema_block}", schema_block
         )
 
-        raw = call_llm(
-            system=prompt,
-            user=f"Generate {ask} rows for entity '{entity.get('name')}'. Return ONLY a JSON array.",
-            provider=config.llm_provider,
-            model=config.llm_model,
-            api_key=config.llm_api_key,
-            endpoint=config.llm_endpoint,
-            temperature=max(config.llm_temperature, 0.7),  # row generation benefits from variety
-            max_tokens=8192,
-        )
+        try:
+            raw = call_llm(
+                system=prompt,
+                user=f"Generate {ask} rows for entity '{entity.get('name')}'. Return ONLY a JSON array.",
+                provider=config.llm_provider,
+                model=config.llm_model,
+                api_key=config.llm_api_key,
+                endpoint=config.llm_endpoint,
+                temperature=max(config.llm_temperature, 0.7),  # row generation benefits from variety
+                max_tokens=8192,
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[datageni] LLM batch failed for {entity.get('name')}: {exc}; "
+                  f"keeping {len(collected)} rows, topping up with faker")
+            break
+
+        batches_done += 1
+        if on_batch:
+            on_batch(batches_done, batches_total)
 
         rows = _parse_llm_rows(raw, fields)
         if not rows:

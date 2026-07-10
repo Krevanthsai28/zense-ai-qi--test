@@ -1,8 +1,10 @@
 import { Router, json } from "express";
+import type { RequestHandler } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { kbController } from "./kb.controller.js";
 import { validate } from "../../middlewares/validate.middleware.js";
+import { AppError, BadRequestError } from "../../core/errors/index.js";
 
 const createProjectSchema = z.object({
   external_id: z.string().min(1),
@@ -45,14 +47,36 @@ const ALLOWED_UPLOAD_MIME = new Set([
   "image/webp",
 ]);
 
+// Browsers report a generic MIME (application/octet-stream) for Office files
+// on machines without the matching file association, so the extension is
+// checked as a fallback before rejecting.
+const ALLOWED_UPLOAD_EXT = new Set([
+  ".pdf", ".txt", ".md", ".markdown", ".csv", ".json",
+  ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt",
+  ".png", ".jpg", ".jpeg", ".gif", ".webp",
+]);
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024, files: 10 },
   fileFilter: (_req, file, cb) => {
-    if (ALLOWED_UPLOAD_MIME.has(file.mimetype)) cb(null, true);
-    else cb(new Error(`Unsupported file type: ${file.mimetype}`));
+    const dot = file.originalname.lastIndexOf(".");
+    const ext = dot >= 0 ? file.originalname.slice(dot).toLowerCase() : "";
+    if (ALLOWED_UPLOAD_MIME.has(file.mimetype) || ALLOWED_UPLOAD_EXT.has(ext)) cb(null, true);
+    else cb(new BadRequestError(`Unsupported file type: ${file.originalname} (${file.mimetype})`));
   },
 });
+
+// Run multer and convert its failures (unsupported type, size/count limits)
+// into 400s — otherwise they fall through to the generic 500 handler.
+const uploadAny: RequestHandler = (req, res, next) => {
+  upload.any()(req, res, (err?: unknown) => {
+    if (!err) return next();
+    if (err instanceof AppError) return next(err);
+    const message = err instanceof Error ? err.message : String(err);
+    next(new BadRequestError(`Upload rejected: ${message}`));
+  });
+};
 
 const router = Router();
 
@@ -69,6 +93,6 @@ router.post("/enrich-with-web-context", json(), kbController.enrichWithWebContex
 router.all(/^\/proxy\/(.*)$/, kbController.proxyJson);
 
 // ── Multipart upload proxy ──
-router.post(/^\/upload-proxy\/(.*)$/, upload.any(), kbController.proxyMultipart);
+router.post(/^\/upload-proxy\/(.*)$/, uploadAny, kbController.proxyMultipart);
 
 export const kbRoutes = router;

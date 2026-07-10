@@ -17,6 +17,7 @@ import os
 import queue
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -174,12 +175,22 @@ def create_app() -> FastAPI:
 
         def stream():
             yield _sse({"event": "started", "task_id": task_id})
+            # Hard ceiling kept below the Common Backend's 20-min SSE proxy
+            # timeout so the user gets our error, not a severed connection.
+            deadline = time.monotonic() + 15 * 60
             while True:
                 try:
-                    msg = q.get(timeout=300)
+                    msg = q.get(timeout=20)
                 except queue.Empty:
-                    yield _sse({"event": "error", "detail": "DataGeni pipeline timed out"})
-                    break
+                    if time.monotonic() > deadline:
+                        yield _sse({"event": "error",
+                                    "detail": "DataGeni pipeline timed out after 15 minutes"})
+                        cancel_event.set()
+                        break
+                    # SSE comment — ignored by parsers, keeps proxies from
+                    # idling out while a slow LLM call is in flight.
+                    yield ": keepalive\n\n"
+                    continue
                 if msg is None:
                     break
                 yield msg
@@ -245,7 +256,7 @@ def _run_pipeline(req: GenerateRequest, q: queue.Queue, cancel: threading.Event)
         else:
             tcs = [tc.model_dump() for tc in (req.test_cases or [])]
             prose = req.prose_description or ""
-            schema = infer_schema_from_test_cases(
+            schema, schema_source = infer_schema_from_test_cases(
                 test_cases=tcs,
                 prose=prose,
                 use_llm=req.use_llm,
@@ -256,14 +267,18 @@ def _run_pipeline(req: GenerateRequest, q: queue.Queue, cancel: threading.Event)
                 llm_temperature=req.llm_temperature,
                 sector_hint=req.sector_hint,
             )
-            schema_source = "llm" if req.use_llm else "deterministic"
 
         if not schema.get("entities"):
             q.put(_sse({"event": "error",
                         "detail": "No entities could be inferred. Provide test cases, a prose description, or a schema override."}))
             q.put(None); return
 
-        _emit(q, "infer", 35, f"Schema ready: {len(schema['entities'])} entities", schema=schema, source=schema_source)
+        schema_detail = f"Schema ready: {len(schema['entities'])} entities"
+        if schema_source == "heuristic":
+            # The LLM call failed or returned garbage — the user should know the
+            # schema is a generic fallback, not one derived from their input.
+            schema_detail += " (⚠ LLM inference failed — generic fallback schema used; check LLM settings)"
+        _emit(q, "infer", 35, schema_detail, schema=schema, source=schema_source)
 
         if cancel.is_set():
             q.put(_sse({"event": "cancelled"})); q.put(None); return
@@ -293,6 +308,12 @@ def _run_pipeline(req: GenerateRequest, q: queue.Queue, cancel: threading.Event)
             schema=schema,
             test_cases=[tc.model_dump() for tc in (req.test_cases or [])],
             config=config,
+            # Per-entity/per-batch progress (55% → 78%) — LLM-engine runs over
+            # multiple entities are slow, and a silent generate phase reads as
+            # a hang in the UI.
+            progress_cb=lambda frac, message: _emit(
+                q, "generate", 55 + frac * 23, message
+            ),
         )
 
         if cancel.is_set():
