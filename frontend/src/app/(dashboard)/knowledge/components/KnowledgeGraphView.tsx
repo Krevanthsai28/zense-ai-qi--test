@@ -1306,9 +1306,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     for (const node of baseDisplayedGraph?.nodes ?? []) {
       if (!isSearchFilterEligibleType(node.type)) continue;
       const label = formatTypedNodeLabel(node).trim();
-      const id = (node.id ?? '').trim();
       if (label) suggestions.add(label);
-      if (id) suggestions.add(id);
       if (suggestions.size >= 120) break;
     }
     return Array.from(suggestions)
