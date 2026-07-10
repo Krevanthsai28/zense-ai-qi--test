@@ -88,6 +88,15 @@ type LLMExtractionResponse = {
   }>;
 };
 
+type LLMBusinessCapabilityDedupResponse = {
+  mappings?: Array<{
+    label?: string;
+    canonical?: string;
+    confidence?: number;
+    reason?: string;
+  }>;
+};
+
 type ProjectGraphSnapshotResponse = {
   enabled: boolean;
   found: boolean;
@@ -1763,6 +1772,7 @@ function parseLLMNormalizationPayload(raw: string): LLMNormalizationResult | nul
 
 const llmNormalizationCache = new Map<string, Map<string, LabelNormalization>>();
 const llmExtractionCache = new Map<string, LLMExtractionResult[]>();
+const llmCapabilityDedupCache = new Map<string, Map<string, { canonical: string; confidence: number }>>();
 const graphBuildCache = new Map<string, KnowledgeGraph>();
 const buildInProgress = new Map<string, Promise<KnowledgeGraph>>();
 const persistedSnapshotFingerprints = new Set<string>();
@@ -3586,6 +3596,7 @@ export function invalidateKnowledgeGraphCaches(projectId?: string): void {
   if (!projectId) {
     llmNormalizationCache.clear();
     llmExtractionCache.clear();
+    llmCapabilityDedupCache.clear();
     graphBuildCache.clear();
     buildInProgress.clear();
     persistedSnapshotFingerprints.clear();
@@ -3598,6 +3609,9 @@ export function invalidateKnowledgeGraphCaches(projectId?: string): void {
   }
   for (const key of Array.from(llmExtractionCache.keys())) {
     if (key.startsWith(`${projectId}::`)) llmExtractionCache.delete(key);
+  }
+  for (const key of Array.from(llmCapabilityDedupCache.keys())) {
+    if (key.startsWith(`${projectId}::`)) llmCapabilityDedupCache.delete(key);
   }
   for (const key of Array.from(graphBuildCache.keys())) {
     if (key.startsWith(`${projectId}::`)) graphBuildCache.delete(key);
@@ -3618,6 +3632,7 @@ export function invalidateKnowledgeGraphCaches(projectId?: string): void {
  */
 export function invalidateGraphBuildOnly(projectId?: string): void {
   if (!projectId) {
+    llmCapabilityDedupCache.clear();
     graphBuildCache.clear();
     buildInProgress.clear();
     persistedSnapshotFingerprints.clear();
@@ -3629,6 +3644,9 @@ export function invalidateGraphBuildOnly(projectId?: string): void {
   }
   for (const key of Array.from(buildInProgress.keys())) {
     if (key.startsWith(`${projectId}::`)) buildInProgress.delete(key);
+  }
+  for (const key of Array.from(llmCapabilityDedupCache.keys())) {
+    if (key.startsWith(`${projectId}::`)) llmCapabilityDedupCache.delete(key);
   }
   for (const key of Array.from(persistedSnapshotFingerprints.values())) {
     if (key.startsWith(`${projectId}::`)) persistedSnapshotFingerprints.delete(key);
@@ -3934,6 +3952,228 @@ function areBusinessCapabilityLabelsEquivalent(a: string, b: string): boolean {
   const leftTokens = businessCapabilityTokenSet(left);
   const rightTokens = businessCapabilityTokenSet(right);
   return jaccardSimilarity(leftTokens, rightTokens) >= 0.8;
+}
+
+function isLLMCapabilityDedupEnabled(): boolean {
+  const raw = String(process.env.NEXT_PUBLIC_KG_LLM_CAP_DEDUP ?? 'true').trim().toLowerCase();
+  return !['false', '0', 'no', 'off'].includes(raw);
+}
+
+function capabilityActionClass(value: string): 'create' | 'search' | 'view' | 'quote' | 'manage' | 'other' {
+  const normalized = normalizeToken(value).toLowerCase();
+  if (/\b(create|creation|new|register|onboard)\b/.test(normalized)) return 'create';
+  if (/\b(search|find|lookup|discover|query)\b/.test(normalized)) return 'search';
+  if (/\b(view|display|overview|summary|read|show)\b/.test(normalized)) return 'view';
+  if (/\b(quote|quotation|quoting)\b/.test(normalized)) return 'quote';
+  if (/\b(manage|update|edit|modify|maintain|administer)\b/.test(normalized)) return 'manage';
+  return 'other';
+}
+
+function hasConflictingCapabilityQualifiers(left: string, right: string): boolean {
+  const lhs = normalizeToken(left).toLowerCase();
+  const rhs = normalizeToken(right).toLowerCase();
+
+  const lhsNew = /\bnew\b/.test(lhs);
+  const rhsNew = /\bnew\b/.test(rhs);
+  const lhsExisting = /\bexisting\b/.test(lhs);
+  const rhsExisting = /\bexisting\b/.test(rhs);
+  if ((lhsNew && rhsExisting) || (rhsNew && lhsExisting)) return true;
+
+  const lhsQuote = /\bquote|quotation\b/.test(lhs);
+  const rhsQuote = /\bquote|quotation\b/.test(rhs);
+  const lhsPolicy = /\bpolicy\b/.test(lhs);
+  const rhsPolicy = /\bpolicy\b/.test(rhs);
+  if (lhsPolicy && rhsPolicy && lhsQuote !== rhsQuote) return true;
+
+  const leftClass = capabilityActionClass(lhs);
+  const rightClass = capabilityActionClass(rhs);
+  if (leftClass !== 'other' && rightClass !== 'other' && leftClass !== rightClass) {
+    return true;
+  }
+
+  return false;
+}
+
+function buildCapabilityDedupFingerprint(labels: string[]): string {
+  return labels
+    .map((label) => titleCase(normalizeToken(label)))
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b))
+    .join('||');
+}
+
+async function getLLMCapabilityCanonicalMap(
+  projectId: string,
+  graph: KnowledgeGraph,
+): Promise<Map<string, { canonical: string; confidence: number }>> {
+  if (!isLLMCapabilityDedupEnabled()) return new Map();
+
+  const labels = Array.from(
+    new Set(
+      graph.nodes
+        .filter((node) => node.type === 'business_capability')
+        .map((node) => titleCase(normalizeToken(node.label ?? '')))
+        .filter((label) => Boolean(label)),
+    ),
+  );
+
+  if (labels.length < 2) return new Map();
+
+  const boundedLabels = labels.slice(0, 120);
+  const fingerprint = buildCapabilityDedupFingerprint(boundedLabels);
+  const cacheKey = `${projectId}::cap-dedup::${GRAPH_BUILD_VERSION}::${EXTRACTION_PROMPT_VERSION}::${fingerprint}`;
+  const cached = llmCapabilityDedupCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const response = await apiPost<{ content: string }>('/llm/complete', {
+      temperature: 0,
+      maxTokens: 2800,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Return STRICT JSON only. No markdown. No prose. '
+            + 'You are deduplicating BUSINESS CAPABILITY labels only. '
+            + 'Output schema: {"mappings":[{"label":"string","canonical":"string","confidence":0.0,"reason":"string"}]}. '
+            + 'Rules: map only true semantic duplicates; preserve distinct intent; do not merge if action differs (e.g., create vs search vs view), '
+            + 'or qualifiers conflict (new vs existing, quote vs non-quote policy). '
+            + 'canonical must be one of the input labels.',
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({ labels: boundedLabels }),
+        },
+      ],
+    });
+
+    const parsed = parseJsonObjectFromText(response.content) as LLMBusinessCapabilityDedupResponse | null;
+    const result = new Map<string, { canonical: string; confidence: number }>();
+    const allowed = new Set(boundedLabels.map((label) => titleCase(normalizeToken(label))));
+
+    for (const row of parsed?.mappings ?? []) {
+      const label = titleCase(normalizeToken(asString(row.label) ?? ''));
+      const canonical = titleCase(normalizeToken(asString(row.canonical) ?? ''));
+      const confidenceRaw = typeof row.confidence === 'number' ? row.confidence : 0;
+      const confidence = Math.max(0, Math.min(1, confidenceRaw));
+      if (!label || !canonical) continue;
+      if (!allowed.has(label) || !allowed.has(canonical)) continue;
+      if (confidence < 0.88) continue;
+      if (label === canonical) continue;
+      result.set(label, { canonical, confidence });
+    }
+
+    llmCapabilityDedupCache.set(cacheKey, result);
+    return result;
+  } catch (error) {
+    console.warn('[Knowledge Graph] capability dedup LLM pass failed; using rule-only dedup.', {
+      projectId,
+      error,
+    });
+    return new Map();
+  }
+}
+
+function applyLLMCapabilityDedupMappings(
+  graph: KnowledgeGraph,
+  mappings: Map<string, { canonical: string; confidence: number }>,
+): number {
+  if (mappings.size === 0) return 0;
+
+  const capabilityNodes = graph.nodes.filter((node) => node.type === 'business_capability');
+  if (capabilityNodes.length < 2) return 0;
+
+  const normalizedToNode = new Map<string, string>();
+  for (const node of capabilityNodes) {
+    const normalized = titleCase(normalizeToken(node.label ?? ''));
+    if (!normalized) continue;
+    if (!normalizedToNode.has(normalized)) {
+      normalizedToNode.set(normalized, node.id);
+    }
+  }
+
+  const mergeTargetByNodeId = new Map<string, string>();
+  const canonicalLabelByTargetId = new Map<string, string>();
+
+  for (const [label, instruction] of mappings.entries()) {
+    const sourceNodeId = normalizedToNode.get(label);
+    const targetNodeId = normalizedToNode.get(instruction.canonical);
+    if (!sourceNodeId || !targetNodeId || sourceNodeId === targetNodeId) continue;
+
+    const sourceNode = graph.nodes.find((node) => node.id === sourceNodeId);
+    const targetNode = graph.nodes.find((node) => node.id === targetNodeId);
+    if (!sourceNode || !targetNode) continue;
+
+    if (hasConflictingCapabilityQualifiers(sourceNode.label, targetNode.label)) continue;
+
+    const semanticScore = businessCapabilitySemanticSimilarity(sourceNode.label, targetNode.label);
+    if (semanticScore < 0.45 && !areBusinessCapabilityLabelsEquivalent(sourceNode.label, targetNode.label)) continue;
+
+    mergeTargetByNodeId.set(sourceNodeId, targetNodeId);
+    canonicalLabelByTargetId.set(targetNodeId, instruction.canonical);
+  }
+
+  if (mergeTargetByNodeId.size === 0) return 0;
+
+  const resolve = (nodeId: string): string => {
+    let current = nodeId;
+    const visited = new Set<string>();
+    while (mergeTargetByNodeId.has(current) && !visited.has(current)) {
+      visited.add(current);
+      current = mergeTargetByNodeId.get(current) ?? current;
+    }
+    return current;
+  };
+
+  graph.edges = graph.edges
+    .map((edge) => ({
+      ...edge,
+      source: resolve(edge.source),
+      target: resolve(edge.target),
+    }))
+    .filter((edge) => edge.source !== edge.target);
+
+  const dedupedEdges = new Map<string, KnowledgeGraph['edges'][number]>();
+  for (const edge of graph.edges) {
+    const key = `${edge.source}|${edge.target}|${edge.relationship}`;
+    const existing = dedupedEdges.get(key);
+    if (!existing) {
+      dedupedEdges.set(key, edge);
+      continue;
+    }
+    if ((edge.score ?? 0) > (existing.score ?? 0)) {
+      dedupedEdges.set(key, {
+        ...edge,
+        evidence: Array.from(new Set([...(existing.evidence ?? []), ...(edge.evidence ?? [])])),
+      });
+    } else {
+      existing.evidence = Array.from(new Set([...(existing.evidence ?? []), ...(edge.evidence ?? [])]));
+      dedupedEdges.set(key, existing);
+    }
+  }
+  graph.edges = Array.from(dedupedEdges.values());
+
+  const removedNodeIds = new Set<string>();
+  graph.nodes = graph.nodes.filter((node) => {
+    const resolved = resolve(node.id);
+    if (resolved !== node.id) {
+      removedNodeIds.add(node.id);
+      return false;
+    }
+    return true;
+  });
+
+  for (const node of graph.nodes) {
+    if (node.type !== 'business_capability') continue;
+    const canonical = canonicalLabelByTargetId.get(node.id);
+    if (!canonical) continue;
+    const normalizedCanonical = titleCase(normalizeToken(canonical));
+    if (!normalizedCanonical) continue;
+    if (hasConflictingCapabilityQualifiers(node.label, normalizedCanonical)) continue;
+    node.label = normalizedCanonical;
+  }
+
+  return removedNodeIds.size;
 }
 
 function normalizeBusinessRuleToken(value: string): string {
@@ -8768,6 +9008,16 @@ export async function getKnowledgeGraph(
   appendImpactHopRelations(graph);
   attachProjectUmbrellaNode(graph, projectId);
 
+  const capabilityCanonicalMap = await getLLMCapabilityCanonicalMap(projectId, graph);
+  const mergedCapabilityCount = applyLLMCapabilityDedupMappings(graph, capabilityCanonicalMap);
+  if (mergedCapabilityCount > 0) {
+    console.info('[KnowledgeGraph] applied llm-assisted capability dedup', {
+      projectId,
+      mergedCapabilityCount,
+      mappingCount: capabilityCanonicalMap.size,
+    });
+  }
+
   const postPassTcBrEdges = propagateTestCaseBusinessRuleEdgesFromAcBindings(
     graph,
     'post-assembly-global-pass',
@@ -8817,6 +9067,7 @@ export async function getKnowledgeGraph(
     affects: relationCounts.AFFECTS ?? 0,
     totalNodes: graph.nodes.length,
     totalEdges: graph.edges.length,
+    mergedCapabilityCount,
     debugSummary,
   });
 
