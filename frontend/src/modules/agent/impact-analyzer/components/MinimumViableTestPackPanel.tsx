@@ -16,6 +16,8 @@ interface TreeNode {
   testCaseId: string;
   title: string;
   priority: string;
+  planPriorityRank?: number;
+  planPriorityScore?: number;
   impactLevel?: string;
   summary?: string;
 }
@@ -28,6 +30,61 @@ const PRIORITY_COLORS = {
 } as const;
 
 const IMPACTED_PRIORITY_ORDER = ["Mandatory", "High", "Medium"] as const;
+
+const ORIGINAL_PRIORITY_SIGNAL: Record<string, number> = {
+  Mandatory: 1,
+  High: 0.75,
+  Medium: 0.5,
+};
+
+function deriveDefectSignal(defectCount: number): number {
+  if (defectCount <= 0) return 0;
+  if (defectCount === 1) return 0.5;
+  if (defectCount <= 3) return 0.8;
+  return 1;
+}
+
+function deriveImpactClosenessSignal(testCase: ImpactedTestCase): number {
+  if (typeof testCase.impact_score === "number" && Number.isFinite(testCase.impact_score)) {
+    return Math.max(0, Math.min(1, testCase.impact_score));
+  }
+  if (testCase.impact_level === "High") return 0.85;
+  if (testCase.impact_level === "Medium") return 0.6;
+  return 0.35;
+}
+
+function computePlanPriorityScore(testCase: ImpactedTestCase): number {
+  const originalPrioritySignal = ORIGINAL_PRIORITY_SIGNAL[testCase.priority] ?? 0;
+  const defectSignal = deriveDefectSignal(testCase.linked_defect_ids?.length ?? 0);
+  const impactClosenessSignal = deriveImpactClosenessSignal(testCase);
+
+  const score =
+    originalPrioritySignal * 0.55 +
+    defectSignal * 0.2 +
+    impactClosenessSignal * 0.25;
+
+  return Number(score.toFixed(3));
+}
+
+function sortPrioritizedPlanCases(testCases: ImpactedTestCase[]): ImpactedTestCase[] {
+  const priorityRank = new Map<string, number>(IMPACTED_PRIORITY_ORDER.map((value, index) => [value, index]));
+
+  return [...testCases].sort((a, b) => {
+    const tierDiff = (priorityRank.get(a.priority) ?? 999) - (priorityRank.get(b.priority) ?? 999);
+    if (tierDiff !== 0) return tierDiff;
+
+    const planPriorityScoreDiff = computePlanPriorityScore(b) - computePlanPriorityScore(a);
+    if (planPriorityScoreDiff !== 0) return planPriorityScoreDiff;
+
+    const priorityScoreDiff = (b.priority_score ?? 0) - (a.priority_score ?? 0);
+    if (priorityScoreDiff !== 0) return priorityScoreDiff;
+
+    const impactScoreDiff = (b.impact_score ?? 0) - (a.impact_score ?? 0);
+    if (impactScoreDiff !== 0) return impactScoreDiff;
+
+    return a.test_case_id.localeCompare(b.test_case_id);
+  });
+}
 
 function groupByPriority(prefix: string, nodes: TreeNode[], order: readonly string[]) {
   const map = new Map<string, TreeNode[]>();
@@ -57,6 +114,11 @@ function TestRow({ node }: { node: TreeNode }) {
       <span className={cn("inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-mono font-semibold flex-shrink-0 mt-0.5", colors.badge)}>
         {node.testCaseId}
       </span>
+      {typeof node.planPriorityRank === "number" && (
+        <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold flex-shrink-0 mt-0.5 border border-primary/30 bg-primary/10 text-primary">
+          #{node.planPriorityRank}
+        </span>
+      )}
       <span
         className="text-xs text-foreground truncate flex-1 min-w-0"
         title={node.summary ? `${node.title}\n\n${node.summary}` : node.title}
@@ -133,27 +195,31 @@ export function MinimumViableTestPackPanel({
     });
   };
 
-  const mvpImpacted = useMemo(
+  const prioritizedPlanCases = useMemo(
     () =>
-      impactedTestCases.filter(
+      sortPrioritizedPlanCases(
+        impactedTestCases.filter(
         (tc) =>
           (tc.priority === "Mandatory" || tc.priority === "High" || tc.priority === "Medium") &&
           !tc.excluded_from_primary_regression
+        )
       ),
     [impactedTestCases]
   );
 
   const impactedNodes = useMemo<TreeNode[]>(
     () =>
-      mvpImpacted.map((tc) => ({
+      prioritizedPlanCases.map((tc, index) => ({
         nodeKey: `impacted:${tc.test_case_id}`,
         testCaseId: tc.test_case_id,
         title: tc.test_case_title,
         priority: tc.priority,
+        planPriorityRank: index + 1,
+        planPriorityScore: computePlanPriorityScore(tc),
         impactLevel: tc.impact_level,
         summary: tc.test_case_summary || tc.test_case_scenario || tc.test_case_description || tc.impact_reason,
       })),
-    [mvpImpacted]
+    [prioritizedPlanCases]
   );
 
   const generatedNodes = useMemo<TreeNode[]>(
@@ -193,7 +259,7 @@ export function MinimumViableTestPackPanel({
         <div className="flex justify-center">
           <div className="flex items-center gap-2 px-5 py-2.5 rounded-xl border-2 border-primary/30 bg-gradient-to-r from-primary/5 to-violet-500/5 shadow-sm">
             <Zap className="w-4 h-4 text-primary" />
-            <span className="font-bold text-sm text-foreground">Minimum Viable Test Pack</span>
+            <span className="font-bold text-sm text-foreground">Prioritized Test Plan</span>
             <Badge variant="secondary" className="text-xs ml-1">{totalTests} tests</Badge>
           </div>
         </div>
@@ -233,7 +299,7 @@ export function MinimumViableTestPackPanel({
                   />
                 ))
               ) : (
-                <p className="text-xs text-muted-foreground text-center py-8">No impacted tests in MVP range</p>
+                <p className="text-xs text-muted-foreground text-center py-8">No impacted tests in prioritized range</p>
               )}
             </div>
           </div>
@@ -261,7 +327,7 @@ export function MinimumViableTestPackPanel({
 
         {/* Total Pack */}
         <div className="rounded-lg border bg-gradient-to-b from-purple-50 to-indigo-50/50 p-3 text-center">
-          <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">Total Pack</p>
+          <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">Total Plan</p>
           <p className="text-2xl font-bold text-purple-700 mt-0.5">{totalTests}</p>
           <p className="text-[10px] text-muted-foreground">tests</p>
         </div>
@@ -294,7 +360,7 @@ export function MinimumViableTestPackPanel({
         {/* Tip */}
         <div className="rounded-lg border bg-blue-50/60 p-3">
           <p className="text-[10px] text-blue-700 leading-relaxed">
-            Run this pack for quick regression after your change.
+            Run this plan in ranked order for focused regression after your change.
           </p>
         </div>
       </div>

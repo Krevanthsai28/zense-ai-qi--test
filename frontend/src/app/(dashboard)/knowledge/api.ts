@@ -2328,6 +2328,26 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
     return { stories: [], acceptanceCriteria: [], hasAcPairs: [] };
   }
 
+  const metadataRecord = (item.metadata ?? {}) as Record<string, unknown>;
+  const metadataStoryIds = (() => {
+    const keys = ['detectedUserStoryIds', 'detected_user_story_ids', 'userStoryIds', 'user_story_ids'];
+    const out: string[] = [];
+    for (const key of keys) {
+      const value = metadataRecord[key];
+      if (!Array.isArray(value)) continue;
+      for (const token of value) {
+        const raw = asString(token);
+        if (!raw) continue;
+        const normalized = raw.toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
+        const digits = normalized.match(/(?:US|STORY)-?(\d{1,8})/)?.[1];
+        if (!digits) continue;
+        const canonical = `US-${digits}`;
+        if (!out.includes(canonical)) out.push(canonical);
+      }
+    }
+    return out.slice(0, 40);
+  })();
+
   try {
     const makeChunks = (text: string): string[] => {
       const MAX_CHUNK = 7000;
@@ -2365,7 +2385,9 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
               + 'Extract ALL distinct User Stories and ALL Acceptance Criteria from the provided chunk.\n'
               + 'Do not stop at the first story — extract every user story present.\n'
               + 'Schema: {"stories":[{"id":"US1","story":"string","acceptanceCriteria":["string"]}]}.\n'
-              + 'Rules for the "id" field: if the document contains explicit story identifiers like "US1:", "US-1:", "US 1:", capture that identifier (e.g. "US1") in the "id" field. Otherwise omit "id".\n'
+              + 'Rules for the "id" field: if the document contains explicit story identifiers like "US1:", "US-1:", "US 1:", "Story 1", capture that identifier (e.g. "US-1") in the "id" field.\n'
+              + 'If candidate IDs are provided in metadata.candidateStoryIds, use the matching one for each extracted story whenever possible.\n'
+              + 'Do not renumber story IDs. Preserve source IDs exactly.\n'
               + 'The "story" field should be the full user story text ("As a..., I want...") or the story title if no sentence is present.\n'
               + 'Every acceptance criterion must be attached to its parent story.\n'
               + 'Do not invent content not present in input.',
@@ -2377,6 +2399,9 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
               title: item.title ?? '',
               chunkIndex: idx + 1,
               totalChunks: chunkPayloads.length,
+              metadata: {
+                candidateStoryIds: metadataStoryIds,
+              },
               content: chunkPayloads[idx],
             }),
           },
@@ -2384,7 +2409,7 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
       });
 
       const parsed = parseJsonObjectFromText(response.content) as {
-        stories?: Array<{ story?: string; acceptanceCriteria?: string[] }>;
+        stories?: Array<{ id?: string; storyId?: string; story_id?: string; story?: string; acceptanceCriteria?: string[] }>;
       } | null;
 
       if (!parsed || !Array.isArray(parsed.stories)) continue;
@@ -2398,7 +2423,13 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
 
       for (const row of parsed.stories) {
         // Prefer explicit id (e.g. "US1") returned by LLM when document has US\ IDs.
-        const storyIdRaw = asString((row as Record<string, unknown>).id)?.trim() ?? '';
+        const rowRecord = row as Record<string, unknown>;
+        const storyIdRaw = (
+          asString(rowRecord.id)
+          ?? asString(rowRecord.storyId)
+          ?? asString(rowRecord.story_id)
+          ?? ''
+        ).trim();
         const storyTextRaw = sanitizeLabelCandidate(asString(row?.story));
         // Combine id + text so normalizeUserStoryId can reliably extract the US number downstream.
         const combinedRaw = storyIdRaw && storyTextRaw
@@ -3364,7 +3395,25 @@ function mergeUserStoryChunkItems(items: KnowledgeItem[]): KnowledgeItem[] {
     return /\buser\s*story\b|\bus[-_\s]?\d+\b|\bstory[-_\s]?\d+\b/i.test(blob);
   };
 
-  for (const item of items) {
+  const parseChunkOrder = (item: KnowledgeItem): number => {
+    const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+    const metadataValue = metadata.chunkIndex ?? metadata.chunk_index;
+    if (typeof metadataValue === 'number' && Number.isFinite(metadataValue)) return metadataValue;
+    if (typeof metadataValue === 'string') {
+      const parsed = Number.parseInt(metadataValue, 10);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    const titleMatch = (item.title ?? '').match(/\[(\d+)\s*\/\s*(\d+)\]\s*$/);
+    if (titleMatch) {
+      const parsed = Number.parseInt(titleMatch[1], 10);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed - 1;
+    }
+    return Number.MAX_SAFE_INTEGER;
+  };
+
+  const orderedItems = [...items].sort((a, b) => parseChunkOrder(a) - parseChunkOrder(b));
+
+  for (const item of orderedItems) {
     const shouldMerge = looksLikeUserStoryDoc(item) || isChunkedTitle(item.title);
     if (!shouldMerge) {
       passthrough.push(item);
@@ -6154,6 +6203,31 @@ async function appendUserStoryMappingOnly(
 
   const storySeedsRaw = storyNames;
 
+  const metadataRecord = (item.metadata ?? {}) as Record<string, unknown>;
+  const metadataStoryIds = (() => {
+    const keys = ['detectedUserStoryIds', 'detected_user_story_ids', 'userStoryIds', 'user_story_ids'];
+    const out: string[] = [];
+    for (const key of keys) {
+      const value = metadataRecord[key];
+      if (!Array.isArray(value)) continue;
+      for (const token of value) {
+        const canonical = normalizeUserStoryId(asString(token));
+        if (canonical && !out.includes(canonical)) out.push(canonical);
+      }
+    }
+    return out;
+  })();
+
+  const chunkIndexFromMetadata = (() => {
+    const raw = metadataRecord.chunkIndex ?? metadataRecord.chunk_index;
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    if (typeof raw === 'string') {
+      const parsed = Number.parseInt(raw, 10);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return null;
+  })();
+
   const storySeeds: string[] = [];
   const seenStorySeedKeys = new Set<string>();
   for (const seed of storySeedsRaw) {
@@ -6175,7 +6249,10 @@ async function appendUserStoryMappingOnly(
   };
 
   const rawStoryRecords: StoryRecord[] = storySeeds.map((seed, index) => {
-    const canonicalExternalId = normalizeUserStoryId(seed) ?? normalizeUserStoryId(item.externalId);
+    const metadataCandidate = metadataStoryIds[chunkIndexFromMetadata ?? index] ?? null;
+    const canonicalExternalId = normalizeUserStoryId(seed)
+      ?? metadataCandidate
+      ?? normalizeUserStoryId(item.externalId);
     const ordinalId = canonicalExternalId ?? `US${index + 1}`;
     const summary = toShortStorySummary(
       seed,

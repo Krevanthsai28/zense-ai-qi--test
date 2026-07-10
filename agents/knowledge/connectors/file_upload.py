@@ -15,7 +15,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, BinaryIO
 from uuid import uuid4
-import re
 
 import fitz  # PyMuPDF
 from docx import Document as DocxDocument
@@ -147,20 +146,49 @@ class FileUploadHandler(BaseConnector):
                 content_type,
             )
 
+            resolved_content_type = self._determine_content_type(filename, extracted_content)
+
+            detected_story_ids: List[str] = []
+            if resolved_content_type == "user_story":
+                detected_story_ids.extend(self._extract_user_story_ids_from_text(extracted_content))
+
+            xlsx_meta = extraction_metadata.get("xlsx")
+            if isinstance(xlsx_meta, dict):
+                structured_rows = xlsx_meta.get("structuredRows")
+                if isinstance(structured_rows, list):
+                    for row in structured_rows:
+                        if not isinstance(row, dict):
+                            continue
+                        refs = row.get("refs")
+                        if not isinstance(refs, dict):
+                            continue
+                        for key in ("usIds", "storyIds", "userStoryIds"):
+                            values = refs.get(key)
+                            if not isinstance(values, list):
+                                continue
+                            for value in values:
+                                normalized = self._normalize_story_id_token(value)
+                                if normalized and normalized not in detected_story_ids:
+                                    detected_story_ids.append(normalized)
+
+            metadata: Dict[str, Any] = {
+                "filename": filename,
+                "mime_type": content_type,
+                "file_size": len(file_content),
+                "file_hash": file_hash,
+                "uploaded_at": datetime.utcnow().isoformat(),
+                **extraction_metadata,
+            }
+            if detected_story_ids:
+                metadata["detected_user_story_ids"] = detected_story_ids
+
             # Create content item
             item = ContentItem(
                 external_id=f"file:{file_hash[:16]}",
                 title=filename,
                 content=extracted_content,
-                content_type=self._determine_content_type(filename, extracted_content),
-                metadata={
-                    "filename": filename,
-                    "mime_type": content_type,
-                    "file_size": len(file_content),
-                    "file_hash": file_hash,
-                    "uploaded_at": datetime.utcnow().isoformat(),
-                    **extraction_metadata,
-                },
+                content_type=resolved_content_type,
+                metadata=metadata,
             )
 
             self.uploaded_files.append(item)
@@ -246,6 +274,29 @@ class FileUploadHandler(BaseConnector):
             if text:
                 return text
         return None
+
+    def _normalize_story_id_token(self, value: Any) -> Optional[str]:
+        text = str(value or "").strip().upper()
+        if not text:
+            return None
+        match = re.search(r"\b(?:US|STORY)\s*[-_:]?\s*(\d{1,8})\b", text)
+        if not match:
+            return None
+        return f"US-{match.group(1)}"
+
+    def _extract_user_story_ids_from_text(self, text: str) -> List[str]:
+        if not text:
+            return []
+        found = re.findall(r"\b(?:US|STORY)\s*[-_:]?\s*(\d{1,8})\b", text, flags=re.IGNORECASE)
+        ids: List[str] = []
+        seen = set()
+        for digits in found:
+            token = f"US-{digits}"
+            if token in seen:
+                continue
+            seen.add(token)
+            ids.append(token)
+        return ids
 
     def _extract_xlsx_structured(self, file_path: Path) -> tuple[str, Dict[str, Any]]:
         """Extract text from Excel and preserve structured rows for deterministic mapping."""

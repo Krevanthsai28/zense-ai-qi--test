@@ -117,9 +117,9 @@ class ContentChunker:
         """
         # Common requirement patterns
         patterns = [
-            r'(?=\n*(?:US-|REQ-|FR-|NFR-)\d+)',  # Requirement IDs
-            r'(?=\n*(?:As a|Given|When|Then|And)\s)',  # User story patterns
-            r'(?=\n*\d+\.\s)',  # Numbered items
+            r'(?=\n*\s*(?:US|STORY|REQ|FR|NFR)\s*[-_:]?\s*\d{1,8}\b)',  # IDs: US1, US-1, STORY 1, REQ_12
+            r'(?=\n*\s*(?:#+\s+|user\s*story\s*[:\-]))',  # Section/header boundaries
+            r'(?=\n*\s*\d+\.\s)',  # Numbered items
             r'(?=\n*[-•]\s)',  # Bullet points
         ]
         

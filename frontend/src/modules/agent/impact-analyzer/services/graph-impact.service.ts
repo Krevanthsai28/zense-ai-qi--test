@@ -142,6 +142,7 @@ type GraphImpactCandidate = {
   excludedFromPrimaryRegression: boolean;
   exclusionReason?: string;
   coverageType: string;
+  determinedImpactScore?: number;
 };
 
 type NodeMatch = {
@@ -820,6 +821,12 @@ function inferCoverageType(pathNodes: TraceNodeRef[], tracePath: GraphTraceSegme
   return "Regression";
 }
 
+function inferImpactLevelFromScore(impactScore: number): ImpactedTestCase["impact_level"] {
+  if (impactScore >= 0.70) return "High";
+  if (impactScore >= 0.45) return "Medium";
+  return "Low";
+}
+
 function inferImpactLevel(hops: number, pathNodes: TraceNodeRef[]): ImpactedTestCase["impact_level"] {
   const includesBug = pathNodes.some((node) => node.type === "bug");
   const includesRule = pathNodes.some((node) => node.type === "business_rule");
@@ -879,6 +886,17 @@ function countInferredEdges(tracePath: GraphTraceSegment[]): number {
   return tracePath.filter((segment) => segment.isInferred).length;
 }
 
+function computeImpactScoreDeterministic(
+  relationshipStrength: number,
+  hops: number,
+  averageConfidence: number,
+): number {
+  const hopPenalty = Math.min(0.4, Math.max(0, hops - 1) * 0.12);
+  const confidencePenalty = (1 - averageConfidence) * 0.1;
+  const baseScore = relationshipStrength - hopPenalty - confidencePenalty;
+  return Math.max(0, Math.min(1, Number(baseScore.toFixed(3))));
+}
+
 function deriveTestCaseCriticality(
   impactLevel: ImpactedTestCase["impact_level"],
   pathNodes: TraceNodeRef[],
@@ -912,6 +930,56 @@ function deriveDefectSignal(linkedDefectIds: string[], pathNodes: TraceNodeRef[]
   return 0.88;
 }
 
+function computePriorityWithGuardrails(params: {
+  originalPriority: ImpactPriority;
+  impactScore: number;
+  defectCount: number;
+  averageConfidence: number;
+  hops: number;
+}): { priority: ImpactPriority; score: number; factors: string[] } {
+  const { originalPriority, impactScore, defectCount, averageConfidence, hops } = params;
+
+  const basePriorityScore = {
+    Mandatory: 0.95,
+    High: 0.70,
+    Medium: 0.45,
+    Low: 0.15,
+    Exclusions: 0,
+  }[originalPriority] ?? 0.15;
+
+  const defectBonus = defectCount >= 3 ? 0.15 : defectCount >= 1 ? 0.08 : 0;
+  const closenessBonus = impactScore >= 0.85 ? 0.15 : impactScore >= 0.70 ? 0.08 : 0;
+  const confidencePenalty = averageConfidence < 0.50 ? 0.12 : averageConfidence < 0.65 ? 0.05 : 0;
+  const hopPenalty = hops >= 4 ? 0.10 : hops >= 3 ? 0.05 : 0;
+
+  const executionScore = basePriorityScore + defectBonus + closenessBonus - confidencePenalty - hopPenalty;
+  const score = Math.max(0, Math.min(1, Number(executionScore.toFixed(3))));
+
+  let priority: ImpactPriority = "Low";
+  const factors: string[] = [];
+
+  if (originalPriority === "Mandatory" && score >= 0.65) {
+    priority = "Mandatory";
+    factors.push(`Mandatory priority preserved (base ${(basePriorityScore * 100).toFixed(0)}%)`);
+  } else if (score >= 0.75 || (originalPriority === "High" && score >= 0.65 && defectCount > 0)) {
+    priority = "High";
+    factors.push(`High execution urgency (score ${(score * 100).toFixed(0)}%)`);
+  } else if (score >= 0.50 || (originalPriority === "Medium" && score >= 0.40)) {
+    priority = "Medium";
+    factors.push(`Medium execution priority (score ${(score * 100).toFixed(0)}%)`);
+  } else {
+    priority = "Low";
+    factors.push(`Low execution priority (score ${(score * 100).toFixed(0)}%)`);
+  }
+
+  if (defectCount > 0) factors.push(`${defectCount} linked defect(s) (+risk)`);
+  if (impactScore >= 0.85) factors.push(`Very high change closeness (${(impactScore * 100).toFixed(0)}%)`);
+  if (averageConfidence < 0.60) factors.push(`Low graph confidence (-${((1 - averageConfidence) * 100).toFixed(0)}%)`);
+  if (hops >= 4) factors.push(`Indirect path (${hops} hops, distance penalty)`);
+
+  return { priority, score, factors };
+}
+
 function computePriorityFromGraphSignals(params: {
   matchConfidence: number;
   relationshipStrength: number;
@@ -935,14 +1003,14 @@ function computePriorityFromGraphSignals(params: {
   const inferredEdges = countInferredEdges(tracePath);
   const includesRule = pathNodes.some((node) => node.type === "business_rule");
   const includesCapability = pathNodes.some((node) => node.type === "business_capability");
-  // User stories are first-class change targets: a direct user_story→test_case path
-  // should not be penalised by the same 0.25 floor as a completely unrelated link.
   const includesUserStory = pathNodes.some((node) => node.type === "user_story");
+  const defectCount = new Set(linkedDefectIds).size;
+
   const coverageAlignment =
     includesRule && includesCapability ? 1
     : includesRule ? 0.84
     : includesCapability ? 0.62
-    : includesUserStory ? 0.55   // direct user-story traceability
+    : includesUserStory ? 0.55
     : 0.25;
   const defectSignal = deriveDefectSignal(linkedDefectIds, pathNodes);
   const testCriticality = deriveTestCaseCriticality(impactLevel, pathNodes, tracePath);
@@ -951,8 +1019,6 @@ function computePriorityFromGraphSignals(params: {
   const hopPenalty = Math.min(0.34, Math.max(0, hops - 1) * 0.06);
   const inferredPenalty = Math.min(0.22, inferredEdges * 0.06 + (averageConfidence < 0.6 ? 0.05 : 0));
   const indirectPathPenalty = hops >= 3 ? Math.min(0.2, 0.08 + (hops - 3) * 0.05) : 0;
-  // Bonus for short, high-confidence trace paths: a 1-hop direct link between
-  // the changed artefact and the test is the strongest possible evidence.
   const directTracingBonus = hops <= 1 ? 0.18 : hops === 2 ? 0.08 : 0;
 
   const rawScore =
@@ -974,7 +1040,7 @@ function computePriorityFromGraphSignals(params: {
     `+ Relationship strength (${Math.round(relationshipStrength * 100)}%) across linked graph entities.`,
     `+ Graph confidence (${Math.round(averageConfidence * 100)}%) for the traversed links.`,
     `+ Coverage alignment from ${includesRule ? "business rules" : includesCapability ? "business capabilities" : includesUserStory ? "user stories" : "nearby graph context"}.`,
-    `+ Regression criticality signal from ${linkedDefectIds.length > 0 ? `${linkedDefectIds.length} linked defect(s)` : "the impacted flow classification"}.`,
+    `+ Regression criticality signal from ${defectCount > 0 ? `${defectCount} linked defect(s)` : "the impacted flow classification"}.`,
     `${directTracingBonus > 0 ? "+" : "-"} Path directness ${directTracingBonus > 0 ? "bonus" : "pressure"} based on ${hops} hop${hops === 1 ? "" : "s"}.`,
     `- Longer or inferred paths reduce priority when certainty drops.`,
   ];
@@ -1002,8 +1068,6 @@ function computePriorityFromGraphSignals(params: {
     };
   }
 
-  // Thresholds tuned to keep Mandatory behavior intact, recover practical High
-  // coverage, and avoid over-excluding Medium paths.
   if (score >= 0.80) return { priority: "Mandatory", score, factors, excludedFromPrimaryRegression: false };
   if (score >= 0.64) return { priority: "High", score, factors, excludedFromPrimaryRegression: false };
   if (score >= 0.50) {
@@ -1058,7 +1122,21 @@ function buildImpactReason(
 }
 
 function toImpactedTestCase(candidate: GraphImpactCandidate): ImpactedTestCase {
-  const normalizedImpactLevel = normalizeImpactLevel(candidate.impactLevel);
+  const averageConfidence = candidate.tracePath && candidate.tracePath.length > 0
+    ? candidate.tracePath
+        .map((s) => s.confidence)
+        .filter((c): c is number => typeof c === "number" && Number.isFinite(c))
+        .reduce((sum, c) => sum + c, 0) / candidate.tracePath.length
+    : candidate.tracePath && candidate.tracePath.length === 0 ? 0.72 : 0.68;
+
+  const determinedImpactScore = computeImpactScoreDeterministic(
+    candidate.relationshipStrength,
+    candidate.hops,
+    averageConfidence,
+  );
+  const impactLevelFromScore = inferImpactLevelFromScore(determinedImpactScore);
+  const normalizedImpactLevel = normalizeImpactLevel(impactLevelFromScore);
+
   return {
     test_case_id: candidate.testCaseId,
     test_case_title: candidate.testCaseTitle,
@@ -1083,7 +1161,7 @@ function toImpactedTestCase(candidate: GraphImpactCandidate): ImpactedTestCase {
     trace_nodes: candidate.pathNodes,
     trace_summary: candidate.pathNodes.map((node) => node.label).join(" → "),
     source_project_id: candidate.sourceProjectId,
-    impact_score: Math.max(0.35, Number((candidate.relationshipStrength - candidate.hops * 0.06).toFixed(2))),
+    impact_score: determinedImpactScore,
     priority_score: candidate.priorityScore,
     priority_factors: candidate.priorityFactors,
     excluded_from_primary_regression: candidate.excludedFromPrimaryRegression,
@@ -1682,10 +1760,16 @@ async function computeGraphCandidatesForProject(
       const testCaseMetadata = getTestCaseMetadata(testNode);
       const artifacts = collectPathArtifacts(pathNodes);
       const coverageType = inferCoverageType(pathNodes, tracePath);
-      const impactLevel = inferImpactLevel(path.hops, pathNodes);
       const testCaseId = Array.from(canonicalIdsForNode(testNode))[0] ?? testNode.label;
       const testCaseTitle = testCaseMetadata.title ?? testNode.label;
       const relationshipStrength = traceStrengthForPath(pathNodes, tracePath);
+      const averageConfidence = averageEdgeConfidence(tracePath);
+      const determinedImpactScore = computeImpactScoreDeterministic(
+        relationshipStrength,
+        path.hops,
+        averageConfidence,
+      );
+      const impactLevel = inferImpactLevelFromScore(determinedImpactScore);
       const normalizedImpactLevel = normalizeImpactLevel(impactLevel);
       const matchConfidence = Math.max(0.35, Math.min(1, seed.score / 100));
       const priorityComputation = computePriorityFromGraphSignals({
@@ -1729,6 +1813,7 @@ async function computeGraphCandidatesForProject(
         excludedFromPrimaryRegression: priorityComputation.excludedFromPrimaryRegression,
         exclusionReason: priorityComputation.exclusionReason,
         coverageType,
+        determinedImpactScore: determinedImpactScore,
       };
 
       const existing = candidates.get(testCaseId);

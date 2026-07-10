@@ -809,6 +809,116 @@ function findShortestPathWithDetails(
   return null;
 }
 
+function findSemanticImpactPathWithDetails(
+  graph: KnowledgeGraph,
+  startNodeId: string,
+  endNodeId: string,
+): {
+  nodeIds: Set<string>;
+  edgeKeys: Set<string>;
+  hops: number;
+  segments: Array<{
+    fromNodeId: string;
+    fromLabel: string;
+    relationship: string;
+    toNodeId: string;
+    toLabel: string;
+  }>;
+} | null {
+  const startNode = graph.nodes.find((node) => node.id === startNodeId);
+  const endNode = graph.nodes.find((node) => node.id === endNodeId);
+  if (!startNode || !endNode) return null;
+  if (!isImpactEligibleType(startNode.type) || !isImpactEligibleType(endNode.type)) return null;
+  if (startNode.type !== endNode.type) return null;
+
+  if (startNodeId === endNodeId) {
+    return {
+      nodeIds: new Set<string>([startNodeId]),
+      edgeKeys: new Set<string>(),
+      hops: 0,
+      segments: [
+        {
+          fromNodeId: startNode.id,
+          fromLabel: startNode.label || startNode.id,
+          relationship: 'SELF',
+          toNodeId: startNode.id,
+          toLabel: startNode.label || startNode.id,
+        },
+      ],
+    };
+  }
+
+  const allowedRelationships = new Set(['ENABLES', 'DEPENDS_ON']);
+  const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+  const adjacency = new Map<string, Array<{ nodeId: string; edgeKey: string; relationship: string }>>();
+
+  for (const edge of graph.edges) {
+    const relationship = edge.relationship.toUpperCase();
+    if (!allowedRelationships.has(relationship)) continue;
+
+    const sourceNode = nodeById.get(edge.source);
+    const targetNode = nodeById.get(edge.target);
+    if (!sourceNode || !targetNode) continue;
+    if (sourceNode.type !== startNode.type || targetNode.type !== startNode.type) continue;
+
+    const edgeKey = `${edge.source}|${edge.target}|${edge.relationship}`;
+    if (!adjacency.has(edge.source)) adjacency.set(edge.source, []);
+    adjacency.get(edge.source)?.push({ nodeId: edge.target, edgeKey, relationship: edge.relationship });
+  }
+
+  const queue: string[] = [startNodeId];
+  const visited = new Set<string>([startNodeId]);
+  const parent = new Map<string, { prev: string; edgeKey: string; relationship: string }>();
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) continue;
+
+    for (const neighbor of adjacency.get(current) ?? []) {
+      if (visited.has(neighbor.nodeId)) continue;
+      visited.add(neighbor.nodeId);
+      parent.set(neighbor.nodeId, {
+        prev: current,
+        edgeKey: neighbor.edgeKey,
+        relationship: neighbor.relationship,
+      });
+
+      if (neighbor.nodeId === endNodeId) {
+        const nodeIds = new Set<string>([endNodeId]);
+        const edgeKeys = new Set<string>();
+        const steps: Array<{ from: string; to: string; edgeKey: string; relationship: string }> = [];
+        let cursor = endNodeId;
+        let hops = 0;
+
+        while (cursor !== startNodeId) {
+          const step = parent.get(cursor);
+          if (!step) break;
+          edgeKeys.add(step.edgeKey);
+          nodeIds.add(step.prev);
+          steps.push({ from: step.prev, to: cursor, edgeKey: step.edgeKey, relationship: step.relationship });
+          cursor = step.prev;
+          hops += 1;
+        }
+
+        steps.reverse();
+        const segments = steps.map((step) => ({
+          fromNodeId: step.from,
+          fromLabel: nodeById.get(step.from)?.label || step.from,
+          relationship: step.relationship,
+          toNodeId: step.to,
+          toLabel: nodeById.get(step.to)?.label || step.to,
+        }));
+
+        return { nodeIds, edgeKeys, hops, segments };
+      }
+
+      queue.push(neighbor.nodeId);
+    }
+  }
+
+  return null;
+}
+
 function moduleNameFromId(moduleId: string): string {
   return moduleId.replace(/^module:/, '');
 }
@@ -1206,42 +1316,14 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       .slice(0, 120);
   }, [baseDisplayedGraph]);
 
-  const pathResult = useMemo(() => {
+  const impactPathResult = useMemo(() => {
     if (!effectiveGraph || pathStartNodeId === 'none' || pathEndNodeId === 'none') {
       return null;
     }
-    return findShortestPathWithDetails(effectiveGraph, pathStartNodeId, pathEndNodeId);
-  }, [effectiveGraph, pathStartNodeId, pathEndNodeId]);
-
-  const impactJustificationPathResult = useMemo(() => {
-    if (!effectiveGraph || pathStartNodeId === 'none' || pathEndNodeId === 'none') {
-      return null;
-    }
-
-    const startNode = effectiveGraph.nodes.find((node) => node.id === pathStartNodeId);
-    const endNode = effectiveGraph.nodes.find((node) => node.id === pathEndNodeId);
-    if (!startNode || !endNode) return null;
-    if (!isImpactEligibleType(startNode.type) || !isImpactEligibleType(endNode.type)) return null;
-    if (startNode.type !== endNode.type) return null;
-
-    const hasImpactEdgeBetweenNodes = effectiveGraph.edges.some(
-      (edge) =>
-        ((edge.source === pathStartNodeId && edge.target === pathEndNodeId) ||
-          (edge.source === pathEndNodeId && edge.target === pathStartNodeId)) &&
-        /^IMPACT_L\d+$/i.test(edge.relationship),
-    );
-
-    if (!hasImpactEdgeBetweenNodes) return null;
-
-    return findShortestPathWithDetails(effectiveGraph, pathStartNodeId, pathEndNodeId, {
-      excludeImpactEdges: true,
-      excludedRelationships: EXCLUDE_IN_PROJECT_FROM_IMPACT_PATH
-        ? IMPACT_PATH_EXCLUDED_RELATIONSHIPS
-        : undefined,
-    });
+    return findSemanticImpactPathWithDetails(effectiveGraph, pathStartNodeId, pathEndNodeId);
   }, [effectiveGraph, pathEndNodeId, pathStartNodeId]);
 
-  const activePathResult = impactJustificationPathResult ?? pathResult;
+  const activePathResult = impactPathResult;
 
   const combinedHighlightedNodes = useMemo(() => {
     const merged = new Set<string>(highlightedNodes);
@@ -1965,7 +2047,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
               <p className="text-[11px] mt-2 text-muted-foreground">
                 {activePathResult
                   ? `Impact path highlighted across ${activePathResult.hops} hop${activePathResult.hops === 1 ? '' : 's'}.`
-                  : 'No business capability/business rule connection found in the current graph/filter.'}
+                  : 'No ENABLES/DEPENDS_ON path found within the selected business capability/business rule type.'}
               </p>
             )}
           </div>

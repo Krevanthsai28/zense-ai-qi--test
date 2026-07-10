@@ -47,7 +47,7 @@ const TAB_CONFIG = {
     icon: Sparkles,
   },
   mvp: {
-    label: "Min. Viable Test Pack",
+    label: "Prioritized Test Plan",
     icon: Zap,
   },
   export: {
@@ -741,7 +741,7 @@ export function ImpactAnalyzerWorkspace() {
             </div>
           </TabsContent>
 
-          {/* Tab 2b: Minimum Viable Test Pack */}
+          {/* Tab 2b: Prioritized Test Plan */}
           <TabsContent value="mvp" className="space-y-4 mt-6">
             <MinimumViableTestPackPanel
               impactedTestCases={displayResult.impacted_test_cases || []}
