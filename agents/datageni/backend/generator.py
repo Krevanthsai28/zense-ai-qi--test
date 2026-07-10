@@ -192,19 +192,42 @@ def infer_schema_from_test_cases(
     if not use_llm:
         return _heuristic_schema(test_cases, prose, sector_hint), "deterministic"
 
-    # Build a compact prompt body
+    # Build a compact prompt body. Full excerpts of every test case blow the
+    # context and make inference slow enough to trip stream timeouts, so:
+    # 1) aggregate the distinct "Key: value" data hints across ALL test cases
+    #    (the strongest schema signal, and tiny), and
+    # 2) sample a representative subset of clipped excerpts for entity context.
+    def _clip(s: Any, n: int) -> str:
+        s = str(s)
+        return s if len(s) <= n else s[: n - 1] + "…"
+
+    def _clip_list(items: list | None, max_items: int, each: int) -> list[str]:
+        return [_clip(x, each) for x in (items or [])[:max_items]]
+
+    hint_samples: dict[str, str] = {}
+    for tc in test_cases:
+        for hint in tc.get("test_data") or []:
+            if ":" in str(hint):
+                k, v = str(hint).split(":", 1)
+                hint_samples.setdefault(k.strip(), v.strip())
+    hints_block = "\n".join(f"- {k}: {_clip(v, 80)}" for k, v in list(hint_samples.items())[:120])
+
+    max_excerpts = 20
+    stride = max(1, len(test_cases) // max_excerpts)
+    sampled = test_cases[::stride][:max_excerpts]
     excerpts: list[str] = []
-    for tc in test_cases[:80]:  # cap to avoid blowing context
+    for tc in sampled:
         excerpts.append(
-            f"- {tc.get('title') or tc.get('test_case_id') or 'Test case'}: "
-            f"data={tc.get('test_data') or []}; "
-            f"pre={tc.get('preconditions') or []}; "
-            f"steps={tc.get('steps') or []}; "
-            f"expects={tc.get('expected_result') or ''}"
+            f"- {_clip(tc.get('title') or tc.get('test_case_id') or 'Test case', 140)}: "
+            f"data={_clip_list(tc.get('test_data'), 10, 100)}; "
+            f"pre={_clip_list(tc.get('preconditions'), 3, 100)}; "
+            f"steps={_clip_list(tc.get('steps'), 5, 120)}; "
+            f"expects={_clip(tc.get('expected_result') or '', 160)}"
         )
     body = (
         f"Sector hint: {sector_hint or 'general'}\n"
-        f"Test cases ({len(test_cases)}):\n" + "\n".join(excerpts) + "\n\n"
+        + (f"Distinct data fields observed across all {len(test_cases)} test cases:\n{hints_block}\n\n" if hints_block else "")
+        + f"Representative test cases ({len(sampled)} of {len(test_cases)}):\n" + "\n".join(excerpts) + "\n\n"
         f"Prose description: {prose or '(none)'}\n"
     )
 
@@ -360,35 +383,49 @@ def generate_dataset(
     schema: dict[str, Any],
     test_cases: list[dict],
     config: GenerationConfig,
+    progress_cb: Any = None,  # cb(frac: float, message: str) — frac ∈ [0, 1]
 ) -> tuple[dict[str, list[dict]], dict[str, list[dict]]]:
     rng = random.Random(config.seed)
     fk = _faker_for(config.seed or 0)
 
     records: dict[str, list[dict]] = {}
     use_llm_engine = config.engine == "llm"
+    entities = schema.get("entities", [])
+    ent_total = max(len(entities), 1)
 
-    for entity in schema.get("entities", []):
+    def _notify(ent_idx: int, batch_frac: float, message: str) -> None:
+        if progress_cb:
+            progress_cb(min((ent_idx + batch_frac) / ent_total, 1.0), message)
+
+    for ent_idx, entity in enumerate(entities):
         ent_name = entity["name"]
         rows: list[dict] = []
+        _notify(ent_idx, 0.0, f"Generating rows: {ent_name} ({ent_idx + 1}/{ent_total})")
 
         if use_llm_engine:
             try:
-                rows = _llm_generate_rows(entity, config)
+                rows = _llm_generate_rows(
+                    entity, config,
+                    on_batch=lambda done, total, n=ent_name, i=ent_idx: _notify(
+                        i, done / max(total, 1), f"{n}: LLM batch {done}/{total}"
+                    ),
+                )
             except Exception as exc:  # pragma: no cover — fall back to faker if LLM fails
                 print(f"[datageni] LLM row generation failed for {ent_name}: {exc}; falling back to faker")
                 rows = []
 
-        # Faker fallback (also default path when engine="faker")
-        if not rows:
-            for _ in range(config.rows_per_entity):
-                row: dict[str, Any] = {}
-                for field in entity.get("fields", []):
-                    np = float(field.get("nullable_pct") or 0.0)
-                    if np > 0 and rng.random() < np:
-                        row[field["name"]] = None
-                        continue
-                    row[field["name"]] = _generate_value(field, rng, fk)
-                rows.append(row)
+        # Faker fallback / top-up — also the default path when engine="faker".
+        # A partial LLM result (some batches failed) keeps what it produced and
+        # fills the shortfall instead of discarding it.
+        while len(rows) < config.rows_per_entity:
+            row: dict[str, Any] = {}
+            for field in entity.get("fields", []):
+                np = float(field.get("nullable_pct") or 0.0)
+                if np > 0 and rng.random() < np:
+                    row[field["name"]] = None
+                    continue
+                row[field["name"]] = _generate_value(field, rng, fk)
+            rows.append(row)
 
         # Compliance masking is always applied (post-generation), regardless of engine
         for row in rows:
@@ -553,8 +590,14 @@ Rules:
 - Use ISO 8601 for dates (YYYY-MM-DD) and datetimes (YYYY-MM-DDTHH:MM:SSZ)."""
 
 
-def _llm_generate_rows(entity: dict[str, Any], config: GenerationConfig) -> list[dict]:
-    """Generate every row for `entity` via the configured LLM, batched."""
+def _llm_generate_rows(
+    entity: dict[str, Any],
+    config: GenerationConfig,
+    on_batch: Any = None,  # cb(batches_done: int, batches_total: int)
+) -> list[dict]:
+    """Generate every row for `entity` via the configured LLM, batched.
+    A failing batch keeps the rows collected so far (caller tops up with
+    faker) instead of throwing the whole entity away."""
     fields = entity.get("fields", [])
     if not fields:
         return []
@@ -567,6 +610,8 @@ def _llm_generate_rows(entity: dict[str, Any], config: GenerationConfig) -> list
     # Batch to keep prompts within reasonable token limits. ~30 rows/call is a
     # safe ceiling for most models; tune via env if needed.
     batch_size = int(os.getenv("DATAGENI_LLM_BATCH_SIZE", "30"))
+    batches_total = -(-config.rows_per_entity // batch_size)  # ceil div
+    batches_done = 0
     remaining = config.rows_per_entity
     collected: list[dict] = []
 
@@ -576,16 +621,25 @@ def _llm_generate_rows(entity: dict[str, Any], config: GenerationConfig) -> list
             "{schema_block}", schema_block
         )
 
-        raw = call_llm(
-            system=prompt,
-            user=f"Generate {ask} rows for entity '{entity.get('name')}'. Return ONLY a JSON array.",
-            provider=config.llm_provider,
-            model=config.llm_model,
-            api_key=config.llm_api_key,
-            endpoint=config.llm_endpoint,
-            temperature=max(config.llm_temperature, 0.7),  # row generation benefits from variety
-            max_tokens=8192,
-        )
+        try:
+            raw = call_llm(
+                system=prompt,
+                user=f"Generate {ask} rows for entity '{entity.get('name')}'. Return ONLY a JSON array.",
+                provider=config.llm_provider,
+                model=config.llm_model,
+                api_key=config.llm_api_key,
+                endpoint=config.llm_endpoint,
+                temperature=max(config.llm_temperature, 0.7),  # row generation benefits from variety
+                max_tokens=8192,
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[datageni] LLM batch failed for {entity.get('name')}: {exc}; "
+                  f"keeping {len(collected)} rows, topping up with faker")
+            break
+
+        batches_done += 1
+        if on_batch:
+            on_batch(batches_done, batches_total)
 
         rows = _parse_llm_rows(raw, fields)
         if not rows:

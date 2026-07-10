@@ -17,6 +17,7 @@ import os
 import queue
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -174,12 +175,22 @@ def create_app() -> FastAPI:
 
         def stream():
             yield _sse({"event": "started", "task_id": task_id})
+            # Hard ceiling kept below the Common Backend's 20-min SSE proxy
+            # timeout so the user gets our error, not a severed connection.
+            deadline = time.monotonic() + 15 * 60
             while True:
                 try:
-                    msg = q.get(timeout=300)
+                    msg = q.get(timeout=20)
                 except queue.Empty:
-                    yield _sse({"event": "error", "detail": "DataGeni pipeline timed out"})
-                    break
+                    if time.monotonic() > deadline:
+                        yield _sse({"event": "error",
+                                    "detail": "DataGeni pipeline timed out after 15 minutes"})
+                        cancel_event.set()
+                        break
+                    # SSE comment — ignored by parsers, keeps proxies from
+                    # idling out while a slow LLM call is in flight.
+                    yield ": keepalive\n\n"
+                    continue
                 if msg is None:
                     break
                 yield msg
@@ -297,6 +308,12 @@ def _run_pipeline(req: GenerateRequest, q: queue.Queue, cancel: threading.Event)
             schema=schema,
             test_cases=[tc.model_dump() for tc in (req.test_cases or [])],
             config=config,
+            # Per-entity/per-batch progress (55% → 78%) — LLM-engine runs over
+            # multiple entities are slow, and a silent generate phase reads as
+            # a hang in the UI.
+            progress_cb=lambda frac, message: _emit(
+                q, "generate", 55 + frac * 23, message
+            ),
         )
 
         if cancel.is_set():
