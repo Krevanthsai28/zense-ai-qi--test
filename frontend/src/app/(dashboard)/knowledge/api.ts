@@ -4606,7 +4606,7 @@ function inferContentTypeFromItem(item: KnowledgeItem): ContentType {
 
   const externalToken = normalizeToken(item.externalId ?? '').replace(/\s+/g, '');
   if (/^tc[-_]?\d+/.test(externalToken)) return 'test_case';
-  if (/^(bug|defect)[-_]?\d+/.test(externalToken)) return 'bug';
+  if (/^(bug|defect|df)[-_]?\d+/.test(externalToken)) return 'bug';
   if (/^(us|story)[-_]?\d+/.test(externalToken)) return 'user_story';
   if (/^req[-_]?\d+/.test(externalToken)) return 'requirement';
 
@@ -4619,7 +4619,7 @@ function inferContentTypeFromItem(item: KnowledgeItem): ContentType {
   if (/\b(tc\s*\d+|test\s*case|test\s*scenario|qa\s*test|uat\s*test|test\s*suite)\b/.test(blob)) {
     return 'test_case';
   }
-  if (/\b(bug\s*\d+|defect\s*\d+|defect|bug|issue\s*id|production\s*issue|jira\s*bug)\b/.test(blob)) {
+  if (/\b(bug\s*\d+|defect\s*\d+|df[-_]\d+|defect[_\s]id|defect\s*description|defect|bug|issue\s*id|production\s*issue|jira\s*bug)\b/.test(blob)) {
     return 'bug';
   }
 
@@ -5364,11 +5364,11 @@ function extractStructuredDefectRows(item: KnowledgeItem): StructuredDefectRow[]
       ? (row.raw as Record<string, unknown>)
       : {};
 
-    const defectIds = uniqueRefs([refsRecord.defectIds, rawRecord.DEFECT_ID, rawRecord.BUG_ID, rawRecord.DF_ID]);
-    const usIds = uniqueRefs([refsRecord.usIds, rawRecord.US_ID, rawRecord.us_id]);
-    const acIds = uniqueRefs([refsRecord.acIds, rawRecord.AC_ID, rawRecord.ac_id, rawRecord.acceptance_criteria_id]);
+    const defectIds = uniqueRefs([refsRecord.defectIds, rawRecord.DEFECT_ID, rawRecord.BUG_ID, rawRecord.DF_ID, rawRecord.Defect_ID, rawRecord['Defect_ID'], rawRecord['defect_id']]);
+    const usIds = uniqueRefs([refsRecord.usIds, rawRecord.US_ID, rawRecord.us_id, rawRecord['US_ID']]);
+    const acIds = uniqueRefs([refsRecord.acIds, rawRecord.AC_ID, rawRecord.ac_id, rawRecord['AC_ID'], rawRecord.acceptance_criteria_id]);
     const brIds = uniqueRefs([refsRecord.brIds, rawRecord.BR_ID, rawRecord.br_id]);
-    const tcIds = uniqueRefs([refsRecord.tcIds, rawRecord.TC_ID, rawRecord.tc_id, rawRecord.REVEALED_BY]);
+    const tcIds = uniqueRefs([refsRecord.tcIds, rawRecord.TC_ID, rawRecord.tc_id, rawRecord['TC_ID'], rawRecord.REVEALED_BY]);
 
     const hasDefectColumns = defectIds.length > 0 || Boolean(
       asString(rawRecord.Defect) ||
@@ -5376,7 +5376,12 @@ function extractStructuredDefectRows(item: KnowledgeItem): StructuredDefectRow[]
       asString(rawRecord.defect) ||
       asString(rawRecord.bug) ||
       asString(rawRecord.DEFECT_ID) ||
-      asString(rawRecord.BUG_ID),
+      asString(rawRecord.BUG_ID) ||
+      asString(rawRecord.Defect_ID) ||
+      asString(rawRecord['Defect_ID']) ||
+      asString(rawRecord['defect_id']) ||
+      asString(rawRecord['Defect Description']) ||
+      asString(rawRecord['defect_description']),
     );
 
     // Backward compatibility: older uploads may not include rowType metadata.
@@ -5391,6 +5396,8 @@ function extractStructuredDefectRows(item: KnowledgeItem): StructuredDefectRow[]
         asString(rawRecord.Bug),
         asString(rawRecord.defect),
         asString(rawRecord.bug),
+        asString(rawRecord['Defect Description']),
+        asString(rawRecord['defect_description']),
         defectIds[0],
       ) ?? defectIds[0] ?? '';
     if (!title && defectIds.length === 0 && usIds.length === 0 && acIds.length === 0 && brIds.length === 0 && tcIds.length === 0) continue;
@@ -6196,7 +6203,7 @@ const STAGE1_CONSTRAINED_BLOCKED_TYPES = new Set<EnterpriseNodeKind>([
 function appendEnterpriseOntology(
   graph: KnowledgeGraph,
   item: KnowledgeItem,
-  options?: { userStoryMappingOnly?: boolean },
+  options?: { userStoryMappingOnly?: boolean; suppressBusinessRules?: boolean },
 ): void {
   const extracted = extractEnterpriseNodesFromItem(item);
   const nodeIdsByType = new Map<EnterpriseNodeKind, string[]>();
@@ -6205,6 +6212,8 @@ function appendEnterpriseOntology(
     // In mapping-only mode, skip disallowed node types entirely.
     if (options?.userStoryMappingOnly && USER_STORY_ONTOLOGY_BLOCKED_TYPES.has(type)) continue;
     if (STAGE1_CONSTRAINED_BLOCKED_TYPES.has(type)) continue;
+    // Skip business_rule creation for defect/test items (source policy enforcement).
+    if (type === 'business_rule' && options?.suppressBusinessRules) continue;
 
     for (const name of names) {
       const idPrefix = nodeTypeToPrefix(type);
@@ -8011,11 +8020,54 @@ async function appendStructuredDefectLinks(
   });
 }
 
+/**
+ * Determines if Business Rule source policy enforcement is enabled.
+ * When enabled (env: NEXT_PUBLIC_ENFORCE_RULE_SOURCE_POLICY=true),
+ * only enterprise_spec items can create business rule nodes.
+ * Defect/test items can reference existing rules but not create new ones.
+ */
+function isRuleSourcePolicyEnabled(): boolean {
+  const envVar = typeof window !== 'undefined' ? (window as any).NEXT_PUBLIC_ENFORCE_RULE_SOURCE_POLICY : undefined;
+  // Default: true (policy is on by default in production)
+  return envVar !== 'false';
+}
+
+/**
+ * Determines if an item is allowed to create business rule nodes.
+ * Only enterprise_spec, 'other', and items explicitly marked as requirements
+ * can create rules. Defect/test items are blocked to prevent rule pollution.
+ */
+function shouldItemCreateBusinessRules(item: KnowledgeItem): boolean {
+  if (!isRuleSourcePolicyEnabled()) {
+    return true; // Policy disabled: allow all
+  }
+
+  const cls = inferExtractionClass(item);
+  // Allowed sources: enterprise business documents
+  const allowedClasses: ExtractionClass[] = ['enterprise_spec', 'other', 'user_story'];
+
+  if (!allowedClasses.includes(cls)) {
+    console.debug('[KG][RULE-POLICY] Blocked rule creation from disallowed source', {
+      itemId: item.id,
+      itemTitle: item.title,
+      extractionClass: cls,
+      reason: 'Defect/test items cannot create new business rules',
+    });
+    return false;
+  }
+  return true;
+}
+
 function materializeBusinessRulesFromItem(
   graph: KnowledgeGraph,
   item: KnowledgeItem,
   reason: string,
 ): void {
+  // Gate: check if this item type is allowed to create business rules
+  if (!shouldItemCreateBusinessRules(item)) {
+    return; // Silently skip: policy blocks this source from creating rules
+  }
+
   const extracted = extractEnterpriseNodesFromItem(item);
   const businessRuleNames = extracted.get('business_rule') ?? [];
   for (const businessRuleName of businessRuleNames) {
@@ -8266,9 +8318,13 @@ async function appendEnterpriseExtractionForItems(
 ): Promise<void> {
   if (items.length === 0) return;
 
-  const llmEligibleItems = items.filter(
-    (item) => normalizeContentType(item.contentType) !== 'test_case',
-  );
+  const llmEligibleItems = items.filter((item) => {
+    // Exclude test_case and defect items from LLM enterprise extraction.
+    // Defects can reference existing rules but must not generate new rule nodes.
+    if (normalizeContentType(item.contentType) === 'test_case') return false;
+    if (inferExtractionClass(item) === 'defect') return false;
+    return true;
+  });
   const llmFingerprint = buildGraphFingerprint(llmEligibleItems, []);
   const extractionCacheKey = `${projectId}::extraction::${EXTRACTION_PROMPT_VERSION}::${scope}::${llmFingerprint}`;
   let llmResults = llmExtractionCache.get(extractionCacheKey);
@@ -8293,7 +8349,9 @@ async function appendEnterpriseExtractionForItems(
   }
 
   for (const item of items) {
-    appendEnterpriseOntology(graph, item);
+    appendEnterpriseOntology(graph, item, {
+      suppressBusinessRules: !shouldItemCreateBusinessRules(item),
+    });
   }
 
   attachDocumentLevelEnterpriseEdges(graph, items);
@@ -8747,7 +8805,9 @@ function buildKnowledgeGraph(items: KnowledgeItem[]): KnowledgeGraph {
   const graph: KnowledgeGraph = { nodes: [], edges: [] };
 
   for (const item of items) {
-    appendEnterpriseOntology(graph, item);
+    appendEnterpriseOntology(graph, item, {
+      suppressBusinessRules: !shouldItemCreateBusinessRules(item),
+    });
   }
 
   // Enforce deterministic ordering to avoid visual jitter across refreshes
