@@ -362,6 +362,15 @@ def generate_dataset(
 
         records[ent_name] = rows[: config.rows_per_entity]
 
+    # ── Referential integrity ────────────────────────────────────────────
+    # Entities are generated independently (separate LLM batches / faker
+    # streams), so foreign keys never line up on their own — and compliance
+    # masking can rewrite the child side but not the parent. Fix both by
+    # deduping primary keys, then rewiring every FK to a real parent key
+    # AFTER masking so the copied values are final.
+    _dedupe_primary_keys(schema, records)
+    _enforce_relationships(schema, records, rng)
+
     # Test-case → data map: for each test case, pick a random row index from
     # each entity referenced. Phase-1 keeps this simple — every test case maps
     # to one row per entity.
@@ -379,6 +388,113 @@ def generate_dataset(
         test_case_to_data_map[tc_id] = mappings
 
     return records, test_case_to_data_map
+
+
+# ─── Referential integrity ───────────────────────────────────────────────────
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+def _primary_key_field(entity: dict[str, Any]) -> str:
+    fields = entity.get("fields", [])
+    names = [f["name"] for f in fields]
+    ent_snake = _snake(entity.get("name", ""))
+    for candidate in ("id", f"{ent_snake}_id"):
+        if candidate in names:
+            return candidate
+    for f in fields:
+        if f.get("type") == "uuid":
+            return f["name"]
+    return names[0] if names else "id"
+
+
+def _relationship_pairs(schema: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+    """(child_entity, fk_field, parent_entity, pk_field) pairs from the
+    declared relationships, plus a <parent>_id naming-convention fallback for
+    relationships the schema-inference LLM omitted."""
+    entities = {e["name"]: e for e in schema.get("entities", [])}
+    pairs: list[tuple[str, str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    for rel in schema.get("relationships") or []:
+        frm, to = str(rel.get("from", "")), str(rel.get("to", ""))
+        if "." not in frm or "." not in to:
+            continue
+        child_ent, fk_field = frm.split(".", 1)
+        parent_ent, pk_field = to.split(".", 1)
+        if child_ent in entities and parent_ent in entities and child_ent != parent_ent:
+            pairs.append((child_ent, fk_field, parent_ent, pk_field))
+            seen.add((child_ent, fk_field))
+
+    for ent in entities.values():
+        for f in ent.get("fields", []):
+            fname = f["name"]
+            if not fname.endswith("_id") or (ent["name"], fname) in seen:
+                continue
+            parent = next(
+                (n for n in entities if n != ent["name"] and _snake(n) == fname[:-3]),
+                None,
+            )
+            if parent:
+                pairs.append((ent["name"], fname, parent, _primary_key_field(entities[parent])))
+                seen.add((ent["name"], fname))
+    return pairs
+
+
+def _dedupe_primary_keys(schema: dict[str, Any], records: dict[str, list[dict]]) -> None:
+    """LLM batches occasionally repeat primary keys; replace duplicates with
+    fresh uuids so parent keys are unique before FKs are wired to them."""
+    from uuid import uuid4
+
+    for ent in schema.get("entities", []):
+        rows = records.get(ent["name"]) or []
+        pk = _primary_key_field(ent)
+        if not rows or pk not in rows[0]:
+            continue
+        seen: set[Any] = set()
+        for row in rows:
+            v = row.get(pk)
+            if v is None or v in seen:
+                row[pk] = str(uuid4())
+            seen.add(row[pk])
+
+
+def _enforce_relationships(
+    schema: dict[str, Any],
+    records: dict[str, list[dict]],
+    rng: random.Random,
+) -> None:
+    """Overwrite each child FK with a key sampled from the parent's generated
+    rows. FKs that came out None stay None only when the field is declared
+    nullable — otherwise the LLM simply omitted the value and we fill it."""
+    entities = {e["name"]: e for e in schema.get("entities", [])}
+    for child_ent, fk_field, parent_ent, pk_field in _relationship_pairs(schema):
+        child_rows = records.get(child_ent) or []
+        parent_rows = records.get(parent_ent) or []
+        if not child_rows or not parent_rows:
+            continue
+        # The declared pk may not survive schema normalisation (e.g. the LLM
+        # declares Customer.customer_id but emits the column as "id").
+        if pk_field not in parent_rows[0]:
+            pk_field = _primary_key_field(entities[parent_ent])
+            if pk_field not in parent_rows[0]:
+                continue
+        keys = [r[pk_field] for r in parent_rows if r.get(pk_field) is not None]
+        if not keys:
+            continue
+        fk_spec = next(
+            (f for f in entities[child_ent].get("fields", []) if f["name"] == fk_field),
+            None,
+        )
+        fk_nullable = bool(float((fk_spec or {}).get("nullable_pct") or 0.0))
+        for row in child_rows:
+            if fk_field not in row:
+                continue
+            if row[fk_field] is None and fk_nullable:
+                continue
+            row[fk_field] = rng.choice(keys)
 
 
 # ─── LLM row generation ──────────────────────────────────────────────────────
