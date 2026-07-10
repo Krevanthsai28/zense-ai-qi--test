@@ -73,6 +73,9 @@ Return STRICT JSON of the form:
 
 Rules:
 - Always include a primary "id" field (uuid) for every entity if not already present.
+- The `data=` entries are EXPLICIT field hints ("Transfer Amount: 125.50", "Receiver Account Number: ACCT-TEST-90001") — treat each key as evidence of a field, derive its entity, type, and format from the sample value, and cover every distinct key across all test cases.
+- Also mine `steps=` and `pre=` text for entities the data hints imply (e.g. transfers/transactions, accounts, recipients) — model EVERY distinct entity the tests exercise, not just the actor.
+- Link related entities via the "relationships" array (child FK → parent id).
 - Pick `format` based on field semantics. Use "free_text" for unbounded prose fields. Use null for plain primitives.
 - Mark `pii=true` when the field is a person identifier, contact detail, government id, or financial card.
 - For BFSI domains include reasonable PCI fields when relevant (card numbers, CVV, etc).
@@ -106,6 +109,9 @@ def _heuristic_schema(test_cases: list[dict], prose: str, sector_hint: str | Non
          "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Last name"},
     ]
 
+    entities: list[dict[str, Any]] = []
+    relationships: list[dict[str, str]] = []
+
     # Sector-aware extras
     sector = (sector_hint or "").lower()
     if sector == "bfsi" or "card" in blob or "loan" in blob or "account" in blob:
@@ -134,12 +140,39 @@ def _heuristic_schema(test_cases: list[dict], prose: str, sector_hint: str | Non
              "constraints": {}, "nullable_pct": 0, "enum": None, "description": "City"},
         ]
 
-    return {
-        "entities": [
-            {"name": "Customer", "description": "Inferred customer entity (heuristic fallback)", "fields": fields}
-        ],
-        "relationships": [],
-    }
+    entities.append(
+        {"name": "Customer", "description": "Inferred customer entity (heuristic fallback)", "fields": fields}
+    )
+
+    # Transaction-shaped tests (transfers, payments) get a second entity so the
+    # fallback isn't customer-only for the most common BFSI suites.
+    if any(kw in blob for kw in ("transaction", "transfer", "payment", "debit", "credit", "recipient")):
+        entities.append({
+            "name": "Transaction",
+            "description": "Inferred transaction entity (heuristic fallback)",
+            "fields": [
+                {"name": "id", "type": "uuid", "format": None, "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Primary key"},
+                {"name": "customer_id", "type": "uuid", "format": None, "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "FK to Customer"},
+                {"name": "source_account", "type": "string", "format": "iban", "pii": True, "sensitivity": "PII",
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Source account"},
+                {"name": "receiver_account", "type": "string", "format": "iban", "pii": True, "sensitivity": "PII",
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Receiver account"},
+                {"name": "amount", "type": "decimal", "format": "amount", "pii": False, "sensitivity": None,
+                 "constraints": {"min": 1, "max": 100_000}, "nullable_pct": 0, "enum": None, "description": "Amount"},
+                {"name": "currency", "type": "string", "format": "currency", "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "ISO 4217 currency"},
+                {"name": "status", "type": "string", "format": None, "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0,
+                 "enum": ["submitted", "completed", "declined", "rejected"], "description": "Transaction status"},
+                {"name": "created_at", "type": "datetime", "format": None, "pii": False, "sensitivity": None,
+                 "constraints": {}, "nullable_pct": 0, "enum": None, "description": "Created timestamp"},
+            ],
+        })
+        relationships.append({"from": "Transaction.customer_id", "to": "Customer.id"})
+
+    return {"entities": entities, "relationships": relationships}
 
 
 def infer_schema_from_test_cases(
@@ -153,9 +186,11 @@ def infer_schema_from_test_cases(
     llm_endpoint: str | None,
     llm_temperature: float,
     sector_hint: str | None,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], str]:
+    """Returns (schema, source) where source is "llm", "heuristic", or
+    "deterministic" — so callers can surface silent LLM fallbacks."""
     if not use_llm:
-        return _heuristic_schema(test_cases, prose, sector_hint)
+        return _heuristic_schema(test_cases, prose, sector_hint), "deterministic"
 
     # Build a compact prompt body
     excerpts: list[str] = []
@@ -164,6 +199,7 @@ def infer_schema_from_test_cases(
             f"- {tc.get('title') or tc.get('test_case_id') or 'Test case'}: "
             f"data={tc.get('test_data') or []}; "
             f"pre={tc.get('preconditions') or []}; "
+            f"steps={tc.get('steps') or []}; "
             f"expects={tc.get('expected_result') or ''}"
         )
     body = (
@@ -181,15 +217,16 @@ def infer_schema_from_test_cases(
             api_key=llm_api_key,
             endpoint=llm_endpoint,
             temperature=llm_temperature,
-            max_tokens=4096,
+            max_tokens=8192,
         )
         parsed = _parse_json(raw)
         if parsed and parsed.get("entities"):
-            return parsed
+            return parsed, "llm"
+        print("[datageni] schema LLM inference returned no parsable entities — falling back to heuristic")
     except Exception as exc:  # noqa: BLE001
         print(f"[datageni] schema LLM inference failed: {exc} — falling back to heuristic")
 
-    return _heuristic_schema(test_cases, prose, sector_hint)
+    return _heuristic_schema(test_cases, prose, sector_hint), "heuristic"
 
 
 def _parse_json(raw: str) -> dict[str, Any] | None:

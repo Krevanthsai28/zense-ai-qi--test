@@ -245,7 +245,7 @@ def _run_pipeline(req: GenerateRequest, q: queue.Queue, cancel: threading.Event)
         else:
             tcs = [tc.model_dump() for tc in (req.test_cases or [])]
             prose = req.prose_description or ""
-            schema = infer_schema_from_test_cases(
+            schema, schema_source = infer_schema_from_test_cases(
                 test_cases=tcs,
                 prose=prose,
                 use_llm=req.use_llm,
@@ -256,14 +256,18 @@ def _run_pipeline(req: GenerateRequest, q: queue.Queue, cancel: threading.Event)
                 llm_temperature=req.llm_temperature,
                 sector_hint=req.sector_hint,
             )
-            schema_source = "llm" if req.use_llm else "deterministic"
 
         if not schema.get("entities"):
             q.put(_sse({"event": "error",
                         "detail": "No entities could be inferred. Provide test cases, a prose description, or a schema override."}))
             q.put(None); return
 
-        _emit(q, "infer", 35, f"Schema ready: {len(schema['entities'])} entities", schema=schema, source=schema_source)
+        schema_detail = f"Schema ready: {len(schema['entities'])} entities"
+        if schema_source == "heuristic":
+            # The LLM call failed or returned garbage — the user should know the
+            # schema is a generic fallback, not one derived from their input.
+            schema_detail += " (⚠ LLM inference failed — generic fallback schema used; check LLM settings)"
+        _emit(q, "infer", 35, schema_detail, schema=schema, source=schema_source)
 
         if cancel.is_set():
             q.put(_sse({"event": "cancelled"})); q.put(None); return

@@ -39,21 +39,26 @@ export function InputPanel({
   const handleUpload = async (file: File) => {
     setParseError(null);
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      // Accept either a CaseGeni-style envelope { test_cases: [...] } or a plain array
-      const tcs: TestCase[] = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray(parsed?.test_cases)
-          ? parsed.test_cases
-          : [];
+      const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+      let tcs: TestCase[];
+      if (ext === "csv" || ext === "xlsx" || ext === "xls") {
+        tcs = await parseSpreadsheetTestCases(file);
+      } else {
+        const parsed = JSON.parse(await file.text());
+        // Accept either a CaseGeni-style envelope { test_cases: [...] } or a plain array
+        tcs = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed?.test_cases)
+            ? parsed.test_cases
+            : [];
+      }
       if (tcs.length === 0) {
         setParseError("No test cases found in the uploaded file.");
         return;
       }
       onTestCasesChange(tcs);
     } catch (e) {
-      setParseError(`Couldn't parse JSON: ${(e as Error).message}`);
+      setParseError(`Couldn't parse file: ${(e as Error).message}`);
     }
   };
 
@@ -73,7 +78,7 @@ export function InputPanel({
           active={sourceMode === "test_cases"}
           icon={<FileSearch className="w-4 h-4" />}
           label="Test cases"
-          description="Use CaseGeni-style test cases (JSON). LLM infers entities + fields."
+          description="Use CaseGeni test cases (JSON, CSV, or Excel export). LLM infers entities + fields."
           onClick={() => onSourceModeChange("test_cases")}
         />
         <SourceCard
@@ -123,7 +128,7 @@ export function InputPanel({
             >
               <Upload className="w-5 h-5" />
               <span>
-                Upload test cases JSON
+                Upload test cases (JSON · CSV · Excel)
                 {inPipeline && (
                   <span className="block text-xs text-muted-foreground/70 mt-0.5">
                     (overrides the pipeline-provided suite)
@@ -135,7 +140,7 @@ export function InputPanel({
           <input
             ref={fileRef}
             type="file"
-            accept="application/json,.json"
+            accept=".json,.csv,.xlsx,.xls,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -181,6 +186,45 @@ export function InputPanel({
       )}
     </div>
   );
+}
+
+/**
+ * Parse a CaseGeni CSV/Excel export back into test cases. List columns
+ * (preconditions, test_data, steps) are " | "-joined in those exports.
+ */
+async function parseSpreadsheetTestCases(file: File): Promise<TestCase[]> {
+  const XLSX = await import("xlsx");
+  const wb = XLSX.read(await file.arrayBuffer()); // auto-detects csv vs xlsx
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  if (!sheet) return [];
+
+  const splitList = (v: unknown): string[] => {
+    const s = String(v ?? "").trim();
+    return s ? s.split(/\s*\|\s*/).filter(Boolean) : [];
+  };
+
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+  const parsed: TestCase[] = [];
+  for (const [i, row] of rows.entries()) {
+    // Normalize header casing/spacing so hand-edited files still map
+    const r: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(row)) r[k.trim().toLowerCase().replace(/\s+/g, "_")] = v;
+
+    const id = String(r.test_case_id ?? r.id ?? "").trim();
+    const title = String(r.title ?? r.name ?? "").trim();
+    if (!id && !title) continue;
+
+    parsed.push({
+      test_case_id: id || `TC-${i + 1}`,
+      title,
+      test_case_layer: String(r.layer ?? r.test_case_layer ?? "").trim() || undefined,
+      preconditions: splitList(r.preconditions),
+      test_data: splitList(r.test_data),
+      steps: splitList(r.steps),
+      expected_result: String(r.expected_result ?? "").trim() || undefined,
+    } as unknown as TestCase);
+  }
+  return parsed;
 }
 
 const PROSE_SAMPLES: { label: string; sector: string; text: string }[] = [
