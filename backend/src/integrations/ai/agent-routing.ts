@@ -77,6 +77,10 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
   "accessibility-intelligence": {
     baseUrlEnv: "ACCESSIBILITY_URL",
     syncPath: "/api/accessibility/audit",
+    // Crawl-mode scans audit every discovered page sequentially (nav + axe
+    // per page, up to 50 pages). A deep crawl (e.g. depth 5, 60+ pages) can
+    // take 10+ min wall-clock, well past the default 5-min upstream timeout.
+    timeoutMs: 20 * 60 * 1000,
   },
   "perf-xi": {
     baseUrlEnv: "PERF_XI_URL",
