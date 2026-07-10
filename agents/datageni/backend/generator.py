@@ -235,6 +235,13 @@ def _faker_for(seed: int) -> Any:
     return f
 
 
+def _constraint(constraints: dict[str, Any], key: str, default: Any) -> Any:
+    # LLM-inferred schemas may carry explicit nulls ({"min": null}), which
+    # .get(key, default) does not fall back on.
+    val = constraints.get(key)
+    return default if val is None else val
+
+
 def _generate_value(field: dict[str, Any], rng: random.Random, fk: Any) -> Any:
     fmt = field.get("format")
     ftype = field.get("type", "string")
@@ -284,20 +291,20 @@ def _generate_value(field: dict[str, Any], rng: random.Random, fk: Any) -> Any:
     if fmt == "currency":
         return rng.choice(["USD", "EUR", "GBP", "INR", "AUD"])
     if fmt == "amount":
-        lo = constraints.get("min", 0)
-        hi = constraints.get("max", 10_000)
-        return round(rng.uniform(float(lo), float(hi)), 2)
+        lo = float(_constraint(constraints, "min", 0))
+        hi = float(_constraint(constraints, "max", 10_000))
+        return round(rng.uniform(lo, hi), 2)
     if fmt == "free_text":
         return fk.sentence(nb_words=12) if fk else "Synthetic free-text content."
 
     # Fall through by type
     if ftype == "int":
-        lo = int(constraints.get("min", 0))
-        hi = int(constraints.get("max", 1_000))
-        return rng.randint(lo, hi)
+        lo = int(_constraint(constraints, "min", 0))
+        hi = int(_constraint(constraints, "max", 1_000))
+        return rng.randint(lo, max(lo, hi))
     if ftype == "decimal":
-        lo = float(constraints.get("min", 0))
-        hi = float(constraints.get("max", 1_000))
+        lo = float(_constraint(constraints, "min", 0))
+        hi = float(_constraint(constraints, "max", 1_000))
         return round(rng.uniform(lo, hi), 2)
     if ftype == "date":
         return (fk.date() if fk else "2024-01-01")
@@ -305,8 +312,8 @@ def _generate_value(field: dict[str, Any], rng: random.Random, fk: Any) -> Any:
         return (fk.iso8601() if fk else "2024-01-01T00:00:00Z")
 
     # default string
-    min_len = int(constraints.get("min_length", 4))
-    max_len = int(constraints.get("max_length", 16))
+    min_len = int(_constraint(constraints, "min_length", 4))
+    max_len = int(_constraint(constraints, "max_length", 16))
     n = rng.randint(min_len, max(min_len, max_len))
     return "".join(rng.choices("abcdefghijklmnopqrstuvwxyz", k=n))
 
