@@ -412,6 +412,17 @@ function canonicalIdsFromRequest(changeRequest: string): Record<CanonicalType, S
 }
 
 function isAllowedEdge(edge: GraphEdge, nodeById: Map<string, GraphNode>): boolean {
+  // Guardrail: weak inferred links are useful for visualization/exploration,
+  // but should not drive agent impact propagation.
+  const strength = (edge.strength ?? "").toLowerCase();
+  const evidenceTokens = (edge.evidence ?? []).map((item) => String(item).toLowerCase());
+  const hasImplicitEvidenceToken = evidenceTokens.some((token) =>
+    token.includes("implicit") || token.includes("inferred") || token.includes("heuristic"),
+  );
+  if (edge.isInferred && (strength === "weak" || hasImplicitEvidenceToken)) {
+    return false;
+  }
+
   if (ALLOWED_EDGE_RELATIONSHIPS.has(edge.relationship)) {
     return true;
   }

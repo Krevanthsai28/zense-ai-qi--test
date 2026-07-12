@@ -3294,14 +3294,19 @@ async function appendIntraTypeRelationsWithLLM(
     return; // Nothing to link
   }
 
+  // Prefer BRD / enterprise-spec sources (where capabilities/rules are typically extracted from)
+  // and only then fall back to generic items with sufficient content.
+  const enterpriseItems = items.filter((item) => inferExtractionClass(item) === 'enterprise_spec');
+  const genericItems = items.filter((item) => inferExtractionClass(item) !== 'enterprise_spec');
+
   // Find documents with sufficient content
-  const documentContent = items
+  const documentContent = [...enterpriseItems, ...genericItems]
     .map((item) => ({
       title: item.title ?? '',
       content: (item.content ?? '').slice(0, 3000),
     }))
     .filter((doc) => doc.content.length > 50)
-    .slice(0, 3); // Use top 3 most relevant docs
+    .slice(0, 8); // Prefer enterprise/BRD sources, then bounded fallback
 
   if (documentContent.length === 0) {
     return; // No content to analyze
@@ -3316,7 +3321,6 @@ async function appendIntraTypeRelationsWithLLM(
       }));
 
       const capabilityResponse = await apiPost<{ content: string }>('/llm/complete', {
-        model: 'gpt-5.4-mini',
         temperature: 0,
         maxTokens: 2000,
         messages: [
@@ -3397,7 +3401,6 @@ async function appendIntraTypeRelationsWithLLM(
       }));
 
       const ruleResponse = await apiPost<{ content: string }>('/llm/complete', {
-        model: 'gpt-5.4-mini',
         temperature: 0,
         maxTokens: 2000,
         messages: [
