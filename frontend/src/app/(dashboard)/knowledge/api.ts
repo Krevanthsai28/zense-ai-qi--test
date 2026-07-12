@@ -97,6 +97,13 @@ type LLMBusinessCapabilityDedupResponse = {
   }>;
 };
 
+type LLMBusinessRuleLineSelectionResponse = {
+  items?: Array<{
+    id?: string;
+    businessRules?: unknown;
+  }>;
+};
+
 type ProjectGraphSnapshotResponse = {
   enabled: boolean;
   found: boolean;
@@ -1773,6 +1780,7 @@ function parseLLMNormalizationPayload(raw: string): LLMNormalizationResult | nul
 const llmNormalizationCache = new Map<string, Map<string, LabelNormalization>>();
 const llmExtractionCache = new Map<string, LLMExtractionResult[]>();
 const llmCapabilityDedupCache = new Map<string, Map<string, { canonical: string; confidence: number }>>();
+const llmBusinessRuleLineSelectionCache = new Map<string, Map<string, string[]>>();
 const graphBuildCache = new Map<string, KnowledgeGraph>();
 const buildInProgress = new Map<string, Promise<KnowledgeGraph>>();
 const persistedSnapshotFingerprints = new Set<string>();
@@ -1782,7 +1790,7 @@ const persistedSnapshotFingerprints = new Set<string>();
 const EXTRACTION_PROMPT_VERSION = 'v19';
 // v21: display test case IDs on graph nodes while preserving hidden test case
 // title/summary/scenario/description metadata for downstream agents.
-const GRAPH_BUILD_VERSION = 'v22';
+const GRAPH_BUILD_VERSION = 'v23';
 
 function buildBusinessRuleFallbackByStory(graph: KnowledgeGraph): Map<string, string[]> {
   const nodeTypeById = new Map<string, EnterpriseNodeKind>();
@@ -4487,6 +4495,39 @@ function areBusinessRuleLabelsEquivalent(a: string, b: string): boolean {
   return false;
 }
 
+function isLikelyTabularRequirementRow(value: string): boolean {
+  const normalized = value.replace(/\s+/g, ' ').trim();
+  if (!normalized) return false;
+
+  const hasRequirementId = /\b(?:FR|NFR|US|AC|TC|TS|REQ|SR|BR)\s*[-_]?\s*\d{1,8}\b/i.test(normalized);
+  const hasPipeTable = normalized.includes('|') && (normalized.match(/\|/g)?.length ?? 0) >= 2;
+  const hasColumnDelimiters = /\t/.test(value) || /\s{3,}/.test(value);
+  const hasModalKeyword = /\b(must|shall|required|only if|cannot|may not|should not|mandatory|validated? by|subject to)\b/i.test(normalized);
+
+  if (hasRequirementId && (hasPipeTable || hasColumnDelimiters) && hasModalKeyword) return true;
+  if (/^(?:FR|NFR|US|AC|TC|TS|REQ|SR)\s*[-_]?\s*\d{1,8}\b/i.test(normalized) && (hasPipeTable || hasColumnDelimiters)) return true;
+  if (hasPipeTable && /\b(?:status|priority|owner|assignee|module|screen|story\s*points?)\b/i.test(normalized)) return true;
+
+  return false;
+}
+
+function sanitizeBusinessRuleLineCandidate(value: string): string | null {
+  const cleaned = value
+    .replace(/^[-*•\d.()\s]+/, '')
+    .replace(/^(rule|business rule|validation rule)\s*[:\-]\s*/i, '')
+    .replace(/^business\s+rules?\s*[:\-]\s*/i, '')
+    .trim();
+
+  if (cleaned.length < 12 || cleaned.length > 420) return null;
+  if (isLikelyTabularRequirementRow(cleaned)) return null;
+
+  const normalized = titleCase(normalizeToken(cleaned));
+  if (!normalized || isLowQualityLabel(normalized)) return null;
+  if (isLikelyTabularRequirementRow(normalized)) return null;
+
+  return normalized;
+}
+
 function extractRuleLikeStatements(text: string): string[] {
   const normalizedText = text.replace(/\s+/g, ' ').trim();
   const lines = text
@@ -4506,14 +4547,8 @@ function extractRuleLikeStatements(text: string): string[] {
   const matches: string[] = [];
   for (const candidate of candidates) {
     if (!/\b(must|shall|required|only if|cannot|may not|should not|mandatory|validated? by|subject to)\b/i.test(candidate)) continue;
-    const cleaned = candidate
-      .replace(/^[-*•\d.()\s]+/, '')
-      .replace(/^(rule|business rule|validation rule)\s*[:\-]\s*/i, '')
-      .replace(/^business\s+rules?\s*[:\-]\s*/i, '')
-      .trim();
-    if (cleaned.length < 12 || cleaned.length > 420) continue;
-    const normalized = titleCase(normalizeToken(cleaned));
-    if (!normalized || isLowQualityLabel(normalized)) continue;
+    const normalized = sanitizeBusinessRuleLineCandidate(candidate);
+    if (!normalized) continue;
     matches.push(normalized);
   }
 
@@ -4524,13 +4559,8 @@ function extractRuleLikeStatements(text: string): string[] {
   while ((modalMatch = modalClauseRegex.exec(normalizedText)) !== null) {
     const raw = asString(modalMatch[1]);
     if (!raw) continue;
-    const cleaned = raw
-      .replace(/^[-*•\d.()\s]+/, '')
-      .replace(/^(rule|business rule|validation rule)\s*[:\-]\s*/i, '')
-      .trim();
-    if (cleaned.length < 18 || cleaned.length > 420) continue;
-    const normalized = titleCase(normalizeToken(cleaned));
-    if (!normalized || isLowQualityLabel(normalized)) continue;
+    const normalized = sanitizeBusinessRuleLineCandidate(raw);
+    if (!normalized) continue;
     matches.push(normalized);
   }
 
@@ -4550,9 +4580,8 @@ function extractBusinessRuleSectionItems(text: string): string[] {
       .slice(0, 20);
 
     for (const candidate of inlineCandidates) {
-      if (candidate.length < 8 || candidate.length > 260) continue;
-      const normalized = titleCase(normalizeToken(candidate));
-      if (!normalized || isLowQualityLabel(normalized)) continue;
+      const normalized = sanitizeBusinessRuleLineCandidate(candidate);
+      if (!normalized) continue;
       matches.push(normalized);
     }
   }
@@ -4571,14 +4600,150 @@ function extractBusinessRuleSectionItems(text: string): string[] {
       }
 
       const bullet = next.replace(/^[-*•\d.()\s]+/, '').trim();
-      if (bullet.length < 8 || bullet.length > 220) continue;
-      const normalized = titleCase(normalizeToken(bullet));
-      if (!normalized || isLowQualityLabel(normalized)) continue;
+      const normalized = sanitizeBusinessRuleLineCandidate(bullet);
+      if (!normalized) continue;
       matches.push(normalized);
     }
   }
 
   return Array.from(new Set(matches)).slice(0, 12);
+}
+
+function collectBusinessRuleLineCandidatesFromItem(item: KnowledgeItem): string[] {
+  const text = `${item.title ?? ''}\n${item.externalId ?? ''}\n${(item.content ?? '').slice(0, 50000)}`;
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 220);
+
+  const modalLineCandidates = lines.filter((line) =>
+    /\b(must|shall|required|only if|cannot|may not|should not|mandatory|validated? by|subject to)\b/i.test(line),
+  );
+
+  const mergedCandidates = [
+    ...extractBusinessRuleSectionItems(text),
+    ...extractRuleLikeStatements(text),
+    ...modalLineCandidates,
+  ];
+
+  const normalized = mergedCandidates
+    .map((candidate) => sanitizeBusinessRuleLineCandidate(candidate))
+    .filter((candidate): candidate is string => Boolean(candidate));
+
+  return Array.from(new Set(normalized)).slice(0, 24);
+}
+
+async function getLLMBusinessRuleLineSelections(
+  projectId: string,
+  items: KnowledgeItem[],
+): Promise<Map<string, string[]>> {
+  if (items.length === 0) return new Map();
+
+  const candidatesByItem = items
+    .map((item) => {
+      const candidates = collectBusinessRuleLineCandidatesFromItem(item);
+      return {
+        id: item.id,
+        title: item.title ?? '',
+        candidates,
+      };
+    })
+    .filter((item) => item.candidates.length > 0)
+    .slice(0, 220);
+
+  if (candidatesByItem.length === 0) return new Map();
+
+  const fingerprint = candidatesByItem
+    .map((item) => `${item.id}:${item.candidates.map((candidate) => normalizeCompact(candidate)).join(',')}`)
+    .join('||');
+  const cacheKey = `${projectId}::llm-br-line-select::${GRAPH_BUILD_VERSION}::${EXTRACTION_PROMPT_VERSION}::${fingerprint}`;
+  const cached = llmBusinessRuleLineSelectionCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const response = await apiPost<{ content: string }>('/llm/complete', {
+      model: 'gpt-5.4-mini',
+      temperature: 0,
+      maxTokens: 3000,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Return STRICT JSON only. No markdown. No prose. '
+            + 'Output schema: {"items":[{"id":"string","businessRules":["string"]}]}. '
+            + 'Select only true business-rule statements from each item candidate list. '
+            + 'A valid business rule is a standalone policy/constraint line, not a requirement table row or flattened spreadsheet record. '
+            + 'Reject candidates that are row-like, column-like, or contain combined fields such as FR/US/TC IDs with additional columns. '
+            + 'Only return lines that exactly match one of the provided candidates for the same item id.',
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({ items: candidatesByItem }),
+        },
+      ],
+    });
+
+    const parsed = parseJsonObjectFromText(response.content) as LLMBusinessRuleLineSelectionResponse | null;
+    const allowedByItemId = new Map<string, Set<string>>();
+    for (const item of candidatesByItem) {
+      allowedByItemId.set(item.id, new Set(item.candidates));
+    }
+
+    const selectedByItemId = new Map<string, string[]>();
+    for (const row of parsed?.items ?? []) {
+      const itemId = asString(row.id);
+      if (!itemId) continue;
+      const allowed = allowedByItemId.get(itemId);
+      if (!allowed) continue;
+
+      const rawRules = Array.isArray(row.businessRules)
+        ? row.businessRules.filter((value): value is string => typeof value === 'string')
+        : [];
+
+      const normalizedRules = rawRules
+        .map((value) => sanitizeBusinessRuleLineCandidate(value))
+        .filter((value): value is string => Boolean(value))
+        .filter((value) => allowed.has(value));
+
+      if (normalizedRules.length > 0) {
+        selectedByItemId.set(itemId, Array.from(new Set(normalizedRules)).slice(0, 12));
+      }
+    }
+
+    llmBusinessRuleLineSelectionCache.set(cacheKey, selectedByItemId);
+    return selectedByItemId;
+  } catch (error) {
+    console.warn('[Knowledge Graph] business-rule line selection LLM pre-pass failed; using deterministic extraction.', {
+      projectId,
+      error,
+    });
+    return new Map();
+  }
+}
+
+function applyBusinessRuleLineSelectionsToItems(
+  items: KnowledgeItem[],
+  selectionsByItemId: Map<string, string[]>,
+): KnowledgeItem[] {
+  if (selectionsByItemId.size === 0) return items;
+
+  return items.map((item) => {
+    const selectedLines = selectionsByItemId.get(item.id);
+    if (!selectedLines || selectedLines.length === 0) return item;
+
+    const metadata = item.metadata && typeof item.metadata === 'object'
+      ? (item.metadata as Record<string, unknown>)
+      : {};
+
+    return {
+      ...item,
+      metadata: {
+        ...metadata,
+        llmBusinessRuleLines: selectedLines,
+      },
+    };
+  });
 }
 
 function getEnterpriseDocumentKey(item: KnowledgeItem): string {
@@ -6239,6 +6404,16 @@ function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNode
   const text = `${item.title ?? ''}\n${item.externalId ?? ''}\n${(item.content ?? '').slice(0, 50000)}`;
   const byType = new Map<EnterpriseNodeKind, string[]>();
   const normalizedItemType = normalizeContentType(item.contentType);
+  const metadataRecord = (item.metadata ?? {}) as Record<string, unknown>;
+  const llmBusinessRuleLines = (() => {
+    const raw = metadataRecord.llmBusinessRuleLines ?? metadataRecord.llm_business_rule_lines;
+    if (!Array.isArray(raw)) return [] as string[];
+    const cleaned = raw
+      .filter((value): value is string => typeof value === 'string')
+      .map((value) => sanitizeBusinessRuleLineCandidate(value))
+      .filter((value): value is string => Boolean(value));
+    return Array.from(new Set(cleaned)).slice(0, 12);
+  })();
 
   // DEBUG: log first 300 chars of the text this item exposes
   console.debug('[KG] Processing item:', item.id, '| type:', item.contentType, '| title:', item.title, '| text preview:', text.slice(0, 300));
@@ -6307,8 +6482,9 @@ function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNode
       /\bbusiness\s+rule\s*[:\-]\s*([^\n]{2,260})/gi,
       /\brule\s*[:\-]\s*([^\n]{2,260})/gi,
     ]),
-    ...extractBusinessRuleSectionItems(text),
-    ...extractRuleLikeStatements(text),
+    ...llmBusinessRuleLines,
+    ...(llmBusinessRuleLines.length === 0 ? extractBusinessRuleSectionItems(text) : []),
+    ...(llmBusinessRuleLines.length === 0 ? extractRuleLikeStatements(text) : []),
   ]);
 
   put('role', extractPrefixed([
@@ -9155,14 +9331,17 @@ export async function getKnowledgeGraph(
     getTraceLinks(projectId),
   ]);
   const items = itemsResponse.items;
+  const ruleSelectionSourceItems = items.filter((item) => shouldItemCreateBusinessRules(item));
+  const llmBusinessRuleSelections = await getLLMBusinessRuleLineSelections(projectId, ruleSelectionSourceItems);
+  const itemsWithRuleSelections = applyBusinessRuleLineSelectionsToItems(items, llmBusinessRuleSelections);
   // Process ALL items for business capability extraction, not just enterprise_spec,
   // to ensure capabilities from all document sections are captured.
   // This fixes the issue where early sections were being filtered out.
-  const baselineSeedItems = items;
-  const enterpriseSpecItems = items.filter(
+  const baselineSeedItems = itemsWithRuleSelections;
+  const enterpriseSpecItems = itemsWithRuleSelections.filter(
     (item) => inferExtractionClass(item) === 'enterprise_spec',
   );
-  const preMergedForConstrained = mergeUserStoryChunkItems(items);
+  const preMergedForConstrained = mergeUserStoryChunkItems(itemsWithRuleSelections);
   const constrainedItemsRaw = preMergedForConstrained.filter((item) => {
     const cls = inferExtractionClass(item);
     return cls === 'user_story' || cls === 'test_case' || cls === 'defect';
@@ -9171,7 +9350,7 @@ export async function getKnowledgeGraph(
     .slice()
     .sort((left, right) => constrainedClassPriority(left) - constrainedClassPriority(right));
 
-  const graphFingerprint = buildGraphFingerprint(items, links);
+  const graphFingerprint = buildGraphFingerprint(itemsWithRuleSelections, links);
   const graphCacheKey = `${projectId}::${GRAPH_BUILD_VERSION}::${EXTRACTION_PROMPT_VERSION}::${graphFingerprint}`;
   
   // Deduplication: if a build is already in progress for this fingerprint, reuse it
@@ -9277,7 +9456,8 @@ export async function getKnowledgeGraph(
       projectId,
       graphFingerprint,
       graphVersion: `${GRAPH_BUILD_VERSION}:${EXTRACTION_PROMPT_VERSION}`,
-      itemCount: items.length,
+      itemCount: itemsWithRuleSelections.length,
+      llmRuleSelectionItemCount: llmBusinessRuleSelections.size,
     });
 
   // Stage 1: Build baseline enterprise ontology from enterprise specs and other non-constrained docs.
@@ -9323,7 +9503,7 @@ export async function getKnowledgeGraph(
   pruneIsolatedBusinessRuleAndRoleNodes(graph);
 
   attachTraceLinks(graph, links);
-  await appendIntraTypeRelationsWithLLM(graph, items);
+  await appendIntraTypeRelationsWithLLM(graph, itemsWithRuleSelections);
   appendImpactHopRelations(graph);
   attachProjectUmbrellaNode(graph, projectId);
 
