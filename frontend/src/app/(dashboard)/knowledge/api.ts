@@ -1879,6 +1879,7 @@ async function runLLMNormalizationBatch(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     try {
       const result = await apiPost<{ content: string }>('/llm/complete', {
+        model: 'gpt-5.4-mini',
         temperature: 0,
         maxTokens: 3200,
         messages: [
@@ -2359,6 +2360,83 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
   })();
 
   try {
+    const normalizeStoryId = (value: string | null | undefined): string | null => {
+      const raw = asString(value);
+      if (!raw) return null;
+      const normalized = raw.toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
+      const digits = normalized.match(/(?:US|STORY)-?(\d{1,8})/)?.[1];
+      return digits ? `US-${digits}` : null;
+    };
+
+    const toStoryLabel = (storyIdRaw: string | null | undefined, storyTextRaw: string | null | undefined): string | null => {
+      const storyId = normalizeStoryId(storyIdRaw);
+      const storyText = sanitizeLabelCandidate(storyTextRaw);
+      const combinedRaw = storyId && storyText
+        ? `${storyId} ${storyText}`
+        : storyText ?? storyId;
+      if (!combinedRaw) return null;
+      const storyLabel = titleCase(normalizeToken(combinedRaw));
+      if (!storyLabel || isGenericLabel(storyLabel)) return null;
+      return storyLabel;
+    };
+
+    const normalizeAcFromUnknown = (value: unknown): string[] => {
+      const parseString = (raw: string): string[] => {
+        const compact = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+        if (!compact) return [];
+        const pieces = compact
+          .split(/\n|(?=\b\d{1,3}[.)]\s+)/)
+          .map((part) => part.replace(/^[-*•\d.()\s]+/, '').trim())
+          .filter(Boolean);
+        const source = pieces.length > 1 ? pieces : [compact];
+        return source
+          .map((part) => sanitizeLabelCandidate(part))
+          .filter((part): part is string => Boolean(part))
+          .map((part) => titleCase(normalizeToken(part)))
+          .filter((part) => Boolean(part) && !isGenericLabel(part));
+      };
+
+      if (typeof value === 'string') {
+        return parseString(value);
+      }
+
+      if (Array.isArray(value)) {
+        const out: string[] = [];
+        for (const entry of value) {
+          if (typeof entry === 'string') {
+            out.push(...parseString(entry));
+            continue;
+          }
+          if (!entry || typeof entry !== 'object') continue;
+          const record = entry as Record<string, unknown>;
+          const candidate =
+            asString(record.label)
+            ?? asString(record.text)
+            ?? asString(record.value)
+            ?? asString(record.criterion)
+            ?? asString(record.acceptanceCriterion)
+            ?? asString(record.acceptance_criterion)
+            ?? asString(record.ac);
+          if (!candidate) continue;
+          out.push(...parseString(candidate));
+        }
+        return Array.from(new Set(out)).slice(0, 80);
+      }
+
+      if (value && typeof value === 'object') {
+        const record = value as Record<string, unknown>;
+        const nested =
+          record.acceptanceCriteria
+          ?? record.acceptance_criteria
+          ?? record.criteria
+          ?? record.list
+          ?? record.items;
+        if (nested !== undefined) return normalizeAcFromUnknown(nested);
+      }
+
+      return [];
+    };
+
     const makeChunks = (text: string): string[] => {
       const MAX_CHUNK = 7000;
       const OVERLAP = 900;
@@ -2385,6 +2463,7 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
 
     for (let idx = 0; idx < chunkPayloads.length; idx += 1) {
       const response = await apiPost<{ content: string }>('/llm/complete', {
+        model: 'gpt-5.4-mini',
         temperature: 0,
         maxTokens: 4096,
         messages: [
@@ -2418,55 +2497,220 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
         ],
       });
 
+      console.info('[KG][US-LLM] raw-response', {
+        itemId: item.id,
+        chunkIndex: idx + 1,
+        rawLength: response.content?.length ?? 0,
+        rawPreview: (response.content ?? '').slice(0, 800),
+      });
+
       const parsed = parseJsonObjectFromText(response.content) as {
-        stories?: Array<{ id?: string; storyId?: string; story_id?: string; story?: string; acceptanceCriteria?: string[] }>;
+        stories?: Array<Record<string, unknown>>;
+        userStories?: Array<Record<string, unknown>>;
+        user_stories?: Array<Record<string, unknown>>;
+        hasAcPairs?: Array<Record<string, unknown>>;
       } | null;
 
-      if (!parsed || !Array.isArray(parsed.stories)) continue;
+      console.info('[KG][US-LLM] parsed-keys', {
+        itemId: item.id,
+        chunkIndex: idx + 1,
+        parsedIsNull: parsed === null,
+        topLevelKeys: parsed ? Object.keys(parsed) : [],
+        storiesCount: Array.isArray((parsed as Record<string,unknown>)?.stories) ? ((parsed as Record<string,unknown>).stories as unknown[]).length : 'N/A',
+        userStoriesCount: Array.isArray((parsed as Record<string,unknown>)?.userStories) ? ((parsed as Record<string,unknown>).userStories as unknown[]).length : 'N/A',
+      });
+
+      if (!parsed) continue;
+
+      const parsedStories = Array.isArray(parsed.stories)
+        ? parsed.stories
+        : Array.isArray(parsed.userStories)
+          ? parsed.userStories
+          : Array.isArray(parsed.user_stories)
+            ? parsed.user_stories
+            : [];
+
+      if (parsedStories.length === 0) continue;
 
       console.info('[KG][US-LLM] chunk parse', {
         itemId: item.id,
         chunkIndex: idx + 1,
         totalChunks: chunkPayloads.length,
-        extractedStories: parsed.stories.length,
+        extractedStories: parsedStories.length,
+        perStoryAcCounts: parsedStories.map((row) => {
+          const r = row as Record<string, unknown>;
+          const acRaw = r.acceptanceCriteria ?? r.acceptance_criteria ?? r.acList ?? r.ac ?? r.criteria;
+          const acLen = Array.isArray(acRaw) ? acRaw.length : (typeof acRaw === 'string' ? 1 : 0);
+          return { id: asString(r.id) ?? asString(r.storyId) ?? '?', acCount: acLen, acSample: Array.isArray(acRaw) ? (acRaw as unknown[]).slice(0, 2) : acRaw };
+        }),
       });
 
-      for (const row of parsed.stories) {
-        // Prefer explicit id (e.g. "US1") returned by LLM when document has US\ IDs.
+      for (const row of parsedStories) {
         const rowRecord = row as Record<string, unknown>;
         const storyIdRaw = (
           asString(rowRecord.id)
           ?? asString(rowRecord.storyId)
           ?? asString(rowRecord.story_id)
+          ?? asString(rowRecord.usId)
+          ?? asString(rowRecord.us_id)
           ?? ''
         ).trim();
-        const storyTextRaw = sanitizeLabelCandidate(asString(row?.story));
-        // Combine id + text so normalizeUserStoryId can reliably extract the US number downstream.
-        const combinedRaw = storyIdRaw && storyTextRaw
-          ? `${storyIdRaw} ${storyTextRaw}`
-          : storyTextRaw ?? storyIdRaw;
-        const storyLabel = combinedRaw ? titleCase(normalizeToken(combinedRaw)) : '';
-        if (!storyLabel || isGenericLabel(storyLabel)) continue;
+        const storyTextRaw =
+          asString(rowRecord.story)
+          ?? asString(rowRecord.userStory)
+          ?? asString(rowRecord.user_story)
+          ?? asString(rowRecord.title)
+          ?? asString(rowRecord.summary)
+          ?? '';
+        const storyLabel = toStoryLabel(storyIdRaw, storyTextRaw);
+        if (!storyLabel) continue;
         stories.push(storyLabel);
 
-        const acList = Array.isArray(row?.acceptanceCriteria)
-          ? row.acceptanceCriteria
-          : [];
+        const acListRaw =
+          rowRecord.acceptanceCriteria
+          ?? rowRecord.acceptance_criteria
+          ?? rowRecord.acceptanceCriteriaList
+          ?? rowRecord.acList
+          ?? rowRecord.ac
+          ?? rowRecord.criteria;
+        const acList = normalizeAcFromUnknown(acListRaw);
 
         for (const ac of acList) {
-          const acRaw = sanitizeLabelCandidate(asString(ac));
-          const acLabel = acRaw ? titleCase(normalizeToken(acRaw)) : '';
-          if (!acLabel || isGenericLabel(acLabel)) continue;
+          acceptanceCriteria.push(ac);
+          hasAcPairs.push({ storyLabel, acLabel: ac });
+        }
+      }
+
+      if (Array.isArray(parsed.hasAcPairs)) {
+        for (const pair of parsed.hasAcPairs) {
+          if (!pair || typeof pair !== 'object') continue;
+          const pairRecord = pair as Record<string, unknown>;
+          const pairStoryLabel = toStoryLabel(
+            asString(pairRecord.storyId) ?? asString(pairRecord.story_id) ?? asString(pairRecord.id),
+            asString(pairRecord.storyLabel) ?? asString(pairRecord.story) ?? asString(pairRecord.userStory),
+          );
+          const pairAcs = normalizeAcFromUnknown(
+            pairRecord.acLabel
+            ?? pairRecord.ac
+            ?? pairRecord.acceptanceCriteria
+            ?? pairRecord.acceptance_criteria,
+          );
+          if (!pairStoryLabel || pairAcs.length === 0) continue;
+          stories.push(pairStoryLabel);
+          for (const acLabel of pairAcs) {
+            acceptanceCriteria.push(acLabel);
+            hasAcPairs.push({ storyLabel: pairStoryLabel, acLabel });
+          }
+        }
+      }
+    }
+
+    const uniqueStories = Array.from(new Set(stories)).slice(0, 40);
+    const uniqueAcceptanceCriteria = Array.from(new Set(acceptanceCriteria)).slice(0, 120);
+    const uniquePairs = Array.from(
+      new Map(
+        hasAcPairs.map((pair) => [`${normalizeCompact(pair.storyLabel)}::${normalizeCompact(pair.acLabel)}`, pair]),
+      ).values(),
+    ).slice(0, 200);
+
+    const looksUnderPopulated =
+      uniqueStories.length >= 1
+      && (uniqueAcceptanceCriteria.length < Math.min(6, uniqueStories.length * 2)
+        || uniquePairs.length < uniqueStories.length);
+
+    console.info('[KG][US-LLM] underpopulation-check', {
+      itemId: item.id,
+      uniqueStoryCount: uniqueStories.length,
+      uniqueAcCount: uniqueAcceptanceCriteria.length,
+      uniquePairCount: uniquePairs.length,
+      looksUnderPopulated,
+      uniqueStories,
+      uniqueAcSample: uniqueAcceptanceCriteria.slice(0, 6),
+      uniquePairSample: uniquePairs.slice(0, 6),
+    });
+
+    if (looksUnderPopulated) {
+      const repairResponse = await apiPost<{ content: string }>('/llm/complete', {
+        model: 'gpt-5.4-mini',
+        temperature: 0,
+        maxTokens: 4096,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Return STRICT JSON only. No markdown. No prose.\n'
+              + 'You are repairing incomplete extraction of Acceptance Criteria for already-identified user stories.\n'
+              + 'Output schema:\n'
+              + '{"storyAcMap":[{"storyId":"US-1","storyLabel":"string","acceptanceCriteria":["string"]}]}\n'
+              + 'Rules:\n'
+              + '- For EACH provided story, extract ALL explicit acceptance criteria from the source content.\n'
+              + '- Preserve story IDs exactly (US-1, US-2, ...).\n'
+              + '- Keep each AC as a complete sentence; never split by comma-separated fields.\n'
+              + '- Do not invent stories or criteria not present in source.',
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              itemId: item.id,
+              title: item.title ?? '',
+              knownStories: uniqueStories,
+              sourceContent: content.slice(0, 12000),
+            }),
+          },
+        ],
+      });
+
+      const repairParsed = parseJsonObjectFromText(repairResponse.content) as {
+        storyAcMap?: Array<Record<string, unknown>>;
+        stories?: Array<Record<string, unknown>>;
+      } | null;
+
+      const repairRows = Array.isArray(repairParsed?.storyAcMap)
+        ? repairParsed.storyAcMap
+        : Array.isArray(repairParsed?.stories)
+          ? repairParsed.stories
+          : [];
+
+      for (const row of repairRows) {
+        const rowRecord = row as Record<string, unknown>;
+        const storyLabel = toStoryLabel(
+          asString(rowRecord.storyId) ?? asString(rowRecord.id) ?? asString(rowRecord.story_id),
+          asString(rowRecord.storyLabel) ?? asString(rowRecord.story) ?? asString(rowRecord.userStory),
+        );
+        if (!storyLabel) continue;
+
+        stories.push(storyLabel);
+        const acList = normalizeAcFromUnknown(
+          rowRecord.acceptanceCriteria
+          ?? rowRecord.acceptance_criteria
+          ?? rowRecord.criteria
+          ?? rowRecord.acList,
+        );
+        for (const acLabel of acList) {
           acceptanceCriteria.push(acLabel);
           hasAcPairs.push({ storyLabel, acLabel });
         }
       }
+
+      console.info('[KG][US-LLM] repair pass', {
+        itemId: item.id,
+        beforeStoryCount: uniqueStories.length,
+        beforeAcCount: uniqueAcceptanceCriteria.length,
+        beforePairCount: uniquePairs.length,
+        afterStoryCount: Array.from(new Set(stories)).length,
+        afterAcCount: Array.from(new Set(acceptanceCriteria)).length,
+        afterPairCount: Array.from(new Set(hasAcPairs.map((pair) => `${normalizeCompact(pair.storyLabel)}::${normalizeCompact(pair.acLabel)}`))).length,
+      });
     }
 
     return {
       stories: Array.from(new Set(stories)).slice(0, 40),
       acceptanceCriteria: Array.from(new Set(acceptanceCriteria)).slice(0, 120),
-      hasAcPairs,
+      hasAcPairs: Array.from(
+        new Map(
+          hasAcPairs.map((pair) => [`${normalizeCompact(pair.storyLabel)}::${normalizeCompact(pair.acLabel)}`, pair]),
+        ).values(),
+      ).slice(0, 200),
     };
   } catch (error) {
     console.warn('[Knowledge Graph] User-story LLM extraction failed.', {
@@ -2576,6 +2820,7 @@ async function extractTestCaseRelationsWithLLM(
 
   try {
     const result = await apiPost<{ content: string }>('/llm/complete', {
+      model: 'gpt-5.4-mini',
       temperature: 0,
       maxTokens: 3200,
       messages: [
@@ -2872,6 +3117,7 @@ async function extractUserStoryRuleRelationsWithLLM(
 
     try {
       const storyCapabilityResult = await apiPost<{ content: string }>('/llm/complete', {
+        model: 'gpt-5.4-mini',
         temperature: 0,
         maxTokens: 2200,
         messages: [
@@ -2955,6 +3201,7 @@ async function extractUserStoryRuleRelationsWithLLM(
 
     try {
       const acRuleResult = await apiPost<{ content: string }>('/llm/complete', {
+        model: 'gpt-5.4-mini',
         temperature: 0,
         maxTokens: 2200,
         messages: [
@@ -3061,6 +3308,7 @@ async function appendIntraTypeRelationsWithLLM(
       }));
 
       const capabilityResponse = await apiPost<{ content: string }>('/llm/complete', {
+        model: 'gpt-5.4-mini',
         temperature: 0,
         maxTokens: 2000,
         messages: [
@@ -3141,6 +3389,7 @@ async function appendIntraTypeRelationsWithLLM(
       }));
 
       const ruleResponse = await apiPost<{ content: string }>('/llm/complete', {
+        model: 'gpt-5.4-mini',
         temperature: 0,
         maxTokens: 2000,
         messages: [
@@ -3308,6 +3557,7 @@ async function extractDefectRelationsWithLLM(
 
   try {
     const result = await apiPost<{ content: string }>('/llm/complete', {
+      model: 'gpt-5.4-mini',
       temperature: 0,
       maxTokens: 3200,
       messages: [
@@ -4027,6 +4277,7 @@ async function getLLMCapabilityCanonicalMap(
 
   try {
     const response = await apiPost<{ content: string }>('/llm/complete', {
+      model: 'gpt-5.4-mini',
       temperature: 0,
       maxTokens: 2800,
       messages: [
@@ -6134,12 +6385,17 @@ function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNode
     ]);
   }
 
-  put('acceptance_criteria', [
-    ...extractIds(/\b(AC[-_\s]*\d{1,8})\b/gi),
-    ...extractPrefixed([
-      /\bacceptance\s+criteri(?:a|on)\s*[:\-]\s*([^\n]{2,280})/gi,
-    ]),
-  ]);
+  // For user_story items, skip AC extraction here—AC will be extracted in Stage 2
+  // via appendUserStoryMappingOnly() with proper story-scoping and HAS_AC edges.
+  // For other items, extract via deterministic patterns.
+  if (normalizedItemType !== 'user_story') {
+    put('acceptance_criteria', [
+      ...extractIds(/\b(AC[-_\s]*\d{1,8})\b/gi),
+      ...extractPrefixed([
+        /\bacceptance\s+criteri(?:a|on)\s*[:\-]\s*([^\n]{2,280})/gi,
+      ]),
+    ]);
+  }
 
   put('test_case', [
     ...extractIds(/\b(TC[-_\s]*\d{1,10})\b/gi),
@@ -6196,6 +6452,7 @@ const USER_STORY_ONTOLOGY_BLOCKED_TYPES = new Set<EnterpriseNodeKind>([
 // identities (e.g., TC-ID node + description-derived test_case node).
 const STAGE1_CONSTRAINED_BLOCKED_TYPES = new Set<EnterpriseNodeKind>([
   'user_story',
+  'acceptance_criteria',
   'test_case',
   'bug',
 ]);
@@ -8704,7 +8961,9 @@ function appendLLMOntologyToGraph(
   for (const llmNode of llmResult.nodes) {
     const type = normalizeNodeTypeFromLLM(llmNode.type);
     if (!type) continue;
-    if (type === 'user_story' || type === 'test_case' || type === 'bug') continue;
+    // Stage 1 must not materialize constrained entities.
+    // User-story scoped AC nodes are created in Stage 2 only.
+    if (type === 'user_story' || type === 'acceptance_criteria' || type === 'test_case' || type === 'bug') continue;
     const rawLabel = asString(llmNode.label as unknown);
     const label = sanitizeLabelCandidate(rawLabel);
     if (!label || isLowQualityLabel(label)) continue;
