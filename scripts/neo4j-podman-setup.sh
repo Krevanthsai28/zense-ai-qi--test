@@ -49,15 +49,27 @@ PY
 resolve_credentials() {
   NEO4J_USERNAME="neo4j"
   NEO4J_PASSWORD="neo4j_password"
+  NEO4J_HEAP_INITIAL_SIZE="2G"
+  NEO4J_HEAP_MAX_SIZE="2G"
+  NEO4J_PAGECACHE_SIZE="512M"
   NEO4J_TX_TOTAL_MAX="8G"
+  NEO4J_TX_LOG_RETENTION="1 files"
 
   if command -v python3 &>/dev/null && [ -f "$BACKEND_ENV" ]; then
     local maybe_user
     local maybe_password
+    local maybe_heap_initial_size
+    local maybe_heap_max_size
+    local maybe_pagecache_size
     local maybe_tx_total_max
+    local maybe_tx_log_retention
     maybe_user="$(read_env_var "NEO4J_USERNAME" "$BACKEND_ENV" 2>/dev/null || true)"
     maybe_password="$(read_env_var "NEO4J_PASSWORD" "$BACKEND_ENV" 2>/dev/null || true)"
+    maybe_heap_initial_size="$(read_env_var "NEO4J_HEAP_INITIAL_SIZE" "$BACKEND_ENV" 2>/dev/null || true)"
+    maybe_heap_max_size="$(read_env_var "NEO4J_HEAP_MAX_SIZE" "$BACKEND_ENV" 2>/dev/null || true)"
+    maybe_pagecache_size="$(read_env_var "NEO4J_PAGECACHE_SIZE" "$BACKEND_ENV" 2>/dev/null || true)"
     maybe_tx_total_max="$(read_env_var "NEO4J_TX_TOTAL_MAX" "$BACKEND_ENV" 2>/dev/null || true)"
+    maybe_tx_log_retention="$(read_env_var "NEO4J_TX_LOG_RETENTION" "$BACKEND_ENV" 2>/dev/null || true)"
 
     if [ -n "$maybe_user" ]; then
       NEO4J_USERNAME="$maybe_user"
@@ -65,8 +77,20 @@ resolve_credentials() {
     if [ -n "$maybe_password" ]; then
       NEO4J_PASSWORD="$maybe_password"
     fi
+    if [ -n "$maybe_heap_initial_size" ]; then
+      NEO4J_HEAP_INITIAL_SIZE="$maybe_heap_initial_size"
+    fi
+    if [ -n "$maybe_heap_max_size" ]; then
+      NEO4J_HEAP_MAX_SIZE="$maybe_heap_max_size"
+    fi
+    if [ -n "$maybe_pagecache_size" ]; then
+      NEO4J_PAGECACHE_SIZE="$maybe_pagecache_size"
+    fi
     if [ -n "$maybe_tx_total_max" ]; then
       NEO4J_TX_TOTAL_MAX="$maybe_tx_total_max"
+    fi
+    if [ -n "$maybe_tx_log_retention" ]; then
+      NEO4J_TX_LOG_RETENTION="$maybe_tx_log_retention"
     fi
   fi
 }
@@ -140,12 +164,19 @@ cmd_start() {
     --tls-verify=false \
     --restart unless-stopped \
     -e NEO4J_AUTH="${NEO4J_USERNAME}/${NEO4J_PASSWORD}" \
+    -e NEO4J_server_memory_heap_initial__size="${NEO4J_HEAP_INITIAL_SIZE}" \
+    -e NEO4J_server_memory_heap_max__size="${NEO4J_HEAP_MAX_SIZE}" \
+    -e NEO4J_server_memory_pagecache_size="${NEO4J_PAGECACHE_SIZE}" \
     -e NEO4J_dbms_memory_transaction_total_max="${NEO4J_TX_TOTAL_MAX}" \
+    -e NEO4J_db_tx__log_rotation_retention__policy="${NEO4J_TX_LOG_RETENTION}" \
     -p "${HTTP_PORT}:7474" \
     -p "${BOLT_PORT}:7687" \
     "$IMAGE" >/dev/null
 
+  log_info "Configured Neo4j heap initial/max: ${NEO4J_HEAP_INITIAL_SIZE}/${NEO4J_HEAP_MAX_SIZE}"
+  log_info "Configured Neo4j page cache: ${NEO4J_PAGECACHE_SIZE}"
   log_info "Configured Neo4j transaction memory cap: ${NEO4J_TX_TOTAL_MAX}"
+  log_info "Configured Neo4j tx log retention: ${NEO4J_TX_LOG_RETENTION}"
 
   wait_until_ready
 }
