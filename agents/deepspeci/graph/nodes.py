@@ -415,10 +415,16 @@ def retrieve_context_node(state: DeepSpecState):
         _emit_progress(f"Querying Knowledge Base ({kb_names})", 32)
         print(f"-> Retrieving context from Knowledge Base (projects: {kb_project_ids})...", flush=True)
         try:
+            # Use the actual document text as the search query so KB search
+            # matches on what the document is about (e.g. "First Name, Surname,
+            # cell phone number validation"), not just generic domain/doc_type
+            # boilerplate that can't semantically match specific content.
+            kb_query = text.strip()[:1500] if text and text.strip() else None
             kb_context = retrieve_knowledge_context(
                 domain=domain,
                 doc_type=doc_type.lower() if doc_type else "brd",
                 project_ids=kb_project_ids,  # Pass array of project IDs
+                query=kb_query,
                 enabled=kb_enabled,
                 integration=embedding_integration,  # Pass embedding config for correct KB provider
             )
@@ -477,9 +483,15 @@ def retrieve_context_node(state: DeepSpecState):
         print(f"-> Skipping FAISS retrieval — document size ({len(text.strip())} chars) below threshold")
 
     # Combine all context
+    # Cap generously — exhaustive small-project inclusion (see knowledge_client.py
+    # SMALL_PROJECT_ITEM_THRESHOLD) can legitimately total tens of thousands of
+    # characters, and truncating that away would silently drop KB facts, which
+    # is exactly what exhaustive inclusion is meant to prevent. The underlying
+    # LLM's context window is far larger than this cap, so it's cheap headroom,
+    # not a real cost driver — this cap is just a sanity bound.
     rag_context = "\n\n".join(context_parts)
-    if len(rag_context) > 5000:
-        rag_context = rag_context[:5000]
+    if len(rag_context) > 60000:
+        rag_context = rag_context[:60000]
     
     _log_timing("retrieve_context", t0)
     return {"rag_context": rag_context}
@@ -1750,7 +1762,29 @@ def critique_and_refine_node(state: DeepSpecState):
         
         chunk_prompt = (
             f"You are an expert Agile Product Owner in the '{domain}' domain.\n\n"
-            + (f"KNOWLEDGE BASE CONTEXT (use this to align stories with established standards and domain knowledge):\n{kb_context}\n\n" if kb_context else "")
+            + (
+                f"KNOWLEDGE BASE CONTEXT (authoritative ground truth):\n{kb_context}\n\n"
+                "KNOWLEDGE BASE FIDELITY — MANDATORY:\n"
+                "- If the context above states an exact constraint for a field referenced by a story "
+                "(character/digit limits, allowed characters, format, example value, or error message text), "
+                "you MUST copy that constraint verbatim into the acceptance criteria.\n"
+                "- NEVER invent, estimate, or substitute a 'typical'/'common-sense' value (e.g. a generic "
+                "max length or format) for a field that already has a KB-specified rule — even if your own "
+                "value also sounds plausible.\n"
+                "- SPECIFICITY IS MANDATORY, NOT OPTIONAL: it is NOT enough to merely avoid contradicting the "
+                "KB — every acceptance criterion for a field with a KB-specified rule MUST state that rule's "
+                "actual number/format in the Then clause. Writing generic placeholder phrases like 'invalid "
+                "format', 'does not match the required format', or 'invalid first name' is a FAILURE even if "
+                "technically not wrong — you must write the real constraint, e.g. 'between 2 and 15 characters, "
+                "letters only' or 'exactly 10 digits'. Where the KB gives an exact error/validation message, "
+                "quote it verbatim in the Then clause (e.g. Then the system displays '<exact KB message>').\n"
+                "- ONE FIELD PER CRITERION FOR VALIDATION RULES: if two or more fields have DIFFERENT "
+                "KB-specified constraints (e.g. first name vs. surname vs. phone number), give each field its "
+                "OWN acceptance criterion. Do NOT merge fields with different rules into a single shared/generic "
+                "AC — merging destroys the per-field specificity this section requires.\n"
+                "- Only fall back to your own judgement for fields/rules NOT covered by the context above.\n\n"
+                if kb_context else ""
+            )
             + f"TASK: Refine the {chunk_count} user stories below"
             + (f" (chunk {chunk_num}/{total_chunks}).\n\n" if total_chunks > 1 else ".\n\n")
             + (f"{gate_scores_context}\n\n" if gate_scores_context else "")

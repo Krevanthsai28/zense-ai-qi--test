@@ -541,9 +541,12 @@ async def _do_azure_search_connector_fetch(
     project_id: Optional[str],
     limit: int = 5,
 ) -> List[SmartRetrieveSource]:
-    """Search ALL active azure_search connectors attached to the project
-    (and the global project). Azure AI Search connectors are not synced to
-    pgvector — their content must be fetched live."""
+    """Search active azure_search connectors attached to the EXACT requested
+    project only. Azure AI Search connectors are not synced to pgvector —
+    their content must be fetched live. Global-scoped connectors only fire
+    when project_id is itself "global" (i.e. the user selected Global in the
+    agent's KB option) — they are never silently pulled into other projects'
+    searches."""
     project_pks: List = []
 
     if project_id:
@@ -551,12 +554,6 @@ async def _do_azure_search_connector_fetch(
         proj = proj_res.scalar_one_or_none()
         if proj:
             project_pks.append(proj.id)
-
-    # Always include global project connectors
-    global_res = await db.execute(select(Project).where(Project.external_id == "global"))
-    global_proj = global_res.scalar_one_or_none()
-    if global_proj:
-        project_pks.append(global_proj.id)
 
     if not project_pks:
         return []

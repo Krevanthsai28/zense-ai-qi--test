@@ -971,6 +971,8 @@ async def upload_file(
             "test_case": DBContentType.TEST_CASE,
             "user_story": DBContentType.USER_STORY,
             "documentation": DBContentType.DOCUMENTATION,
+            # CSV/tabular uploads — chunked per-row by ContentChunker; stored as DOCUMENTATION
+            "structured_data": DBContentType.DOCUMENTATION,
             # Payments types — stored as DOMAIN_KNOWLEDGE; real category in metadata_
             "payment_flow": DBContentType.DOMAIN_KNOWLEDGE,
             "mandate_flow": DBContentType.DOMAIN_KNOWLEDGE,
