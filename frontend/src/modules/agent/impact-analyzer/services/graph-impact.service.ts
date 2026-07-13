@@ -1093,8 +1093,174 @@ function computePriorityFromGraphSignals(params: {
   return { priority: "Low", score, factors, excludedFromPrimaryRegression, exclusionReason };
 }
 
-function preserveGeneratedTestPriorities(testCases: GeneratedTestCase[] | undefined): GeneratedTestCase[] | undefined {
-  return testCases;
+function buildImpactedPriorityReason(testCase: ImpactedTestCase): string {
+  if (testCase.excluded_from_primary_regression) {
+    return testCase.exclusion_reason || "Indirect or lower-confidence linkage; keep outside the first execution batch.";
+  }
+
+  if ((testCase.linked_defect_ids?.length ?? 0) > 0) {
+    return `Linked defect coverage plus ${testCase.impact_level.toLowerCase()} change impact make this an early run candidate.`;
+  }
+
+  if ((testCase.linked_acceptance_criteria_ids?.length ?? 0) > 0) {
+    return "Validates acceptance criteria tied to the change, so it should run early.";
+  }
+
+  if ((testCase.linked_business_rules?.length ?? 0) > 0) {
+    return "Protects business rules touched by the change and should be included in focused regression.";
+  }
+
+  if ((testCase.coverage_type || "").toLowerCase().includes("negative")) {
+    return "Covers negative-path behavior in the changed area and is useful after core happy-path checks.";
+  }
+
+  if ((testCase.coverage_type || "").toLowerCase().includes("edge")) {
+    return "Covers edge conditions around the change and should follow the main functional checks.";
+  }
+
+  if (testCase.impact_level === "High") {
+    return "Directly connected to the changed flow, so it belongs in the first regression batch.";
+  }
+
+  if (testCase.impact_level === "Medium") {
+    return "Related to the changed area and should run after the most urgent scenarios.";
+  }
+
+  return "Lower-impact supporting coverage for the changed area; run after urgent regression checks.";
+}
+
+function assignImpactedExecutionPriority(testCases: ImpactedTestCase[]): ImpactedTestCase[] {
+  const sorted = sortImpactedTests(testCases);
+  let nextRank = 1;
+
+  return sorted.map((testCase) => {
+    if (testCase.excluded_from_primary_regression || testCase.priority === "Exclusions") {
+      return {
+        ...testCase,
+        priority_rank: undefined,
+        priority_reason: buildImpactedPriorityReason(testCase),
+      };
+    }
+
+    return {
+      ...testCase,
+      priority_rank: nextRank++,
+      priority_reason: buildImpactedPriorityReason(testCase),
+    };
+  });
+}
+
+function tokenizePriorityText(text: string): Set<string> {
+  return new Set(
+    (text || "")
+      .toLowerCase()
+      .match(/[a-z0-9]+/g)?.filter((token) => token.length > 2) ?? [],
+  );
+}
+
+function computeGeneratedPrioritySignals(changeRequest: string, testCase: GeneratedTestCase): {
+  score: number;
+  factors: string[];
+} {
+  const prioritySignal = {
+    Mandatory: 1,
+    High: 0.8,
+    Medium: 0.58,
+    Low: 0.36,
+  }[testCase.priority] ?? 0.58;
+
+  const sourceSignal = testCase.source === "bdd_generated" ? 0.18 : 0.1;
+
+  const scenarioSignal = (() => {
+    const scenario = (testCase.scenario_type || "").toLowerCase();
+    if (scenario === "positive" || scenario === "functional") return 0.16;
+    if (scenario === "negative") return 0.08;
+    if (scenario === "edge case") return 0.06;
+    if (scenario === "exception handling") return 0.05;
+    return 0.04;
+  })();
+
+  const layerSignal = (() => {
+    const layer = (testCase.layer || "").toLowerCase();
+    if (layer === "ui" || layer === "api") return 0.08;
+    if (layer === "database") return 0.05;
+    return 0.03;
+  })();
+
+  const crTokens = tokenizePriorityText(changeRequest);
+  const tcTokens = tokenizePriorityText([
+    testCase.test_case_title,
+    testCase.description,
+    testCase.expected_result,
+    ...(testCase.acceptance_criteria || []),
+  ].join(" "));
+  const overlap = Array.from(tcTokens).filter((token) => crTokens.has(token)).length;
+  const relevanceSignal = Math.min(0.22, overlap * 0.04);
+
+  const factors: string[] = [];
+  if (testCase.source === "bdd_generated") {
+    factors.push("CR-specific scenario generated from BDD coverage");
+  } else {
+    factors.push("Generated to close a coverage gap in the changed area");
+  }
+
+  if ((testCase.scenario_type || "").toLowerCase() === "positive") {
+    factors.push("Happy-path execution gives fast signal for the change");
+  } else if ((testCase.scenario_type || "").toLowerCase() === "negative") {
+    factors.push("Negative-path validation should follow the core execution flow");
+  } else if ((testCase.scenario_type || "").toLowerCase() === "edge case") {
+    factors.push("Edge-condition coverage is valuable after main regression checks");
+  }
+
+  if (overlap > 0) {
+    factors.push(`Strong keyword match with the change request (${overlap} shared term${overlap === 1 ? "" : "s"})`);
+  }
+
+  if (["ui", "api"].includes((testCase.layer || "").toLowerCase())) {
+    factors.push(`${testCase.layer || "UI"} layer usually gives quick execution feedback`);
+  }
+
+  const score = prioritySignal + sourceSignal + scenarioSignal + layerSignal + relevanceSignal;
+  return { score: Number(score.toFixed(3)), factors };
+}
+
+function preserveGeneratedTestPriorities(
+  testCases: GeneratedTestCase[] | undefined,
+  changeRequest?: string,
+): GeneratedTestCase[] | undefined {
+  if (!testCases || testCases.length === 0) return testCases;
+
+  const ranked = testCases
+    .map((testCase, index) => {
+      const { score, factors } = computeGeneratedPrioritySignals(changeRequest || "", testCase);
+      return {
+        testCase,
+        index,
+        score,
+        factors,
+      };
+    })
+    .sort((left, right) => {
+      const priorityDiff = (PRIORITY_ORDER[left.testCase.priority] ?? 999) - (PRIORITY_ORDER[right.testCase.priority] ?? 999);
+      if (priorityDiff !== 0) return priorityDiff;
+      const scoreDiff = right.score - left.score;
+      if (scoreDiff !== 0) return scoreDiff;
+      return left.index - right.index;
+    });
+
+  return ranked.map(({ testCase, factors }, index) => ({
+    ...testCase,
+    priority_rank: index + 1,
+    priority_reason: factors[0] || "Execution priority derived from change relevance and quick-signal value.",
+  }));
+}
+
+function applyExecutionPriorityMetadata(result: AnalysisResult, changeRequest: string): AnalysisResult {
+  return {
+    ...result,
+    impacted_test_cases: assignImpactedExecutionPriority(result.impacted_test_cases || []),
+    generated_test_cases: preserveGeneratedTestPriorities(result.generated_test_cases, changeRequest),
+  };
 }
 
 function buildImpactReason(
@@ -1982,7 +2148,7 @@ export async function enrichAnalysisWithGraphImpact(
     // No graph project to traverse — keep the KB-sourced result unchanged rather than
     // wiping it. This was previously returning impacted_test_cases: [] which caused
     // all test case titles to vanish whenever no explicit project was selected.
-    return rebalanceBaseResultPriorities(baseResult);
+    return applyExecutionPriorityMetadata(rebalanceBaseResultPriorities(baseResult), changeRequest);
   }
 
   const projectCandidates = await Promise.all(
@@ -1996,7 +2162,7 @@ export async function enrichAnalysisWithGraphImpact(
   }
 
   if (byTestCaseId.size === 0) {
-    return rebalanceBaseResultPriorities(baseResult);
+    return applyExecutionPriorityMetadata(rebalanceBaseResultPriorities(baseResult), changeRequest);
   }
 
   const impactedTestCases = sortImpactedTests(
@@ -2028,14 +2194,14 @@ export async function enrichAnalysisWithGraphImpact(
     }),
   );
 
-  return {
+  return applyExecutionPriorityMetadata({
     ...baseResult,
     change_request: changeRequest,
     impacted_test_cases: impactedTestCases,
     summary_stats: await generateSummaryStats(impactedTestCases, changeRequest, baseResult.summary_stats),
     generated_test_cases: impactedTestCases.length > 0
-      ? preserveGeneratedTestPriorities(baseResult.generated_test_cases)
+      ? preserveGeneratedTestPriorities(baseResult.generated_test_cases, changeRequest)
       : undefined,
     timestamp: baseResult.timestamp ?? new Date().toISOString(),
-  };
+  }, changeRequest);
 }

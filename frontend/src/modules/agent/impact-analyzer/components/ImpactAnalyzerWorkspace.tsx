@@ -217,7 +217,7 @@ export function ImpactAnalyzerWorkspace() {
         scenario_type: "",
         non_functional_type: "",
         priority: tc.priority || "",
-        priority_reason: "",
+        priority_reason: tc.priority_reason || "",
         automation_hint: "",
         execution_tags: [],
         reviewer_grade: "",
@@ -244,7 +244,7 @@ export function ImpactAnalyzerWorkspace() {
       scenario_type: tc.scenario_type || "",
       non_functional_type: "",
       priority: tc.priority || "",
-      priority_reason: "",
+      priority_reason: tc.priority_reason || "",
       automation_hint: "",
       execution_tags: [],
       reviewer_grade: "",
@@ -265,9 +265,9 @@ export function ImpactAnalyzerWorkspace() {
       testCaseId: tc.test_case_id,
       title: tc.test_case_title,
       type: "Impacted" as const,
-      priority: tc.priority,
+      priority: typeof tc.priority_rank === "number" ? `#${tc.priority_rank} ${tc.priority}` : tc.priority,
       impactLevel: tc.impact_level,
-      details: tc.test_case_summary || tc.test_case_scenario || tc.test_case_description || tc.impact_reason,
+      details: tc.priority_reason || tc.test_case_summary || tc.test_case_scenario || tc.test_case_description || tc.impact_reason,
       exportRow: toCaseGeniRowFromImpacted(tc),
     }));
 
@@ -276,8 +276,8 @@ export function ImpactAnalyzerWorkspace() {
       testCaseId: tc.test_case_id,
       title: tc.test_case_title,
       type: "New" as const,
-      priority: tc.priority,
-      details: tc.description || tc.expected_result,
+      priority: typeof tc.priority_rank === "number" ? `#${tc.priority_rank} ${tc.priority}` : tc.priority,
+      details: tc.priority_reason || tc.description || tc.expected_result,
       exportRow: toCaseGeniRowFromGenerated(tc),
     }));
 

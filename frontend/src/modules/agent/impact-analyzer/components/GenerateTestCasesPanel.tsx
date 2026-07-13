@@ -63,6 +63,11 @@ const APPROVAL_LABEL: Record<"approved" | "rejected" | "pending" | "unset", { la
   unset: { label: "• Untouched", cls: "bg-gray-100 text-gray-600" },
 };
 
+function formatPriorityBadge(priority: ImpactPriority, rank?: number): string {
+  const base = PRIORITY_LABEL[priority]?.label ?? priority;
+  return typeof rank === "number" ? `#${rank} ${base}` : base;
+}
+
 // ── Inline edit modal ────────────────────────────────────────────────────────
 
 interface EditModalProps {
@@ -507,7 +512,7 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
                       <td className="px-3 py-2.5">
                         <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap",
                           PRIORITY_LABEL[tc.priority]?.cls ?? "bg-gray-100 text-gray-600")}>
-                          {PRIORITY_LABEL[tc.priority]?.label ?? tc.priority}
+                          {formatPriorityBadge(tc.priority, tc.priority_rank)}
                         </span>
                       </td>
                       <td className="px-3 py-2.5">
@@ -538,7 +543,14 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
                         })()}
                       </td>
                       <td className="px-3 py-2.5 min-w-0 max-w-xs">
-                        <span className="whitespace-normal break-words">{tc.test_case_title}</span>
+                        <div className="space-y-1">
+                          <span className="block whitespace-normal break-words">{tc.test_case_title}</span>
+                          {tc.priority_reason && (
+                            <span className="block text-[11px] text-muted-foreground line-clamp-1" title={tc.priority_reason}>
+                              {tc.priority_reason}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3 py-2.5">
                         {(() => {
@@ -609,6 +621,16 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
                       <tr className="bg-muted/20">
                         <td colSpan={8} className="px-5 py-4">
                           <div className="space-y-3 text-sm max-w-4xl">
+                            {tc.priority_reason && (
+                              <div className="rounded-xl border bg-primary/5 px-3 py-2">
+                                <p className="font-semibold text-foreground mb-1">Execution Priority</p>
+                                <p className="text-muted-foreground">
+                                  {typeof tc.priority_rank === "number" ? `#${tc.priority_rank} · ` : ""}
+                                  {tc.priority_reason}
+                                </p>
+                              </div>
+                            )}
+
                             {tc.preconditions && tc.preconditions.length > 0 && (
                               <div>
                                 <p className="font-semibold text-foreground mb-1">Preconditions:</p>

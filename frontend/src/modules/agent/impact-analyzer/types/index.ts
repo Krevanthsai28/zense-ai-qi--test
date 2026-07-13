@@ -72,6 +72,8 @@ export interface ImpactedTestCase {
   source_project_id?: string;
   impact_score?: number;
   priority_score?: number;
+  priority_rank?: number;
+  priority_reason?: string;
   priority_factors?: string[];
   excluded_from_primary_regression?: boolean;
   exclusion_reason?: string;
@@ -128,6 +130,8 @@ export interface GeneratedTestCase {
   source?: "bdd_generated" | "coverage_gap";
   scenario_type?: string;
   layer?: string;
+  priority_rank?: number;
+  priority_reason?: string;
   approval_status?: "approved" | "rejected" | "pending";
 }
 

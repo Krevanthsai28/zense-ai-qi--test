@@ -192,6 +192,10 @@ function priorityChip(priority: string): string {
   return priority;
 }
 
+function formatPriorityBadge(testCase: ImpactedTestCase): string {
+  return priorityChip(testCase.priority);
+}
+
 function getSuggestedPriority(testCase: ImpactedTestCase): ImpactPriority {
   if (EDITABLE_PRIORITIES.includes(testCase.priority)) {
     return testCase.priority;
@@ -477,14 +481,15 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                   <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-28">TC ID</th>
                   <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Title</th>
                   <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-20">Score</th>
-                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-36">Impact</th>
+                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-40">Priority</th>
+                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-24">Impact</th>
                   <th className="px-3 py-2.5 text-right font-medium text-muted-foreground w-24">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredVisibleTestCases.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                    <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground text-sm">
                       No impacted test cases match the current filters.
                     </td>
                   </tr>
@@ -523,6 +528,11 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                               {summary && (
                                 <p className="text-xs text-muted-foreground line-clamp-2">{summary}</p>
                               )}
+                              {testCase.priority_reason && (
+                                <p className="text-[11px] text-muted-foreground line-clamp-1" title={testCase.priority_reason}>
+                                  {testCase.priority_reason}
+                                </p>
+                              )}
                             </div>
                           </td>
                           <td className="px-3 py-2.5 align-top">
@@ -537,7 +547,14 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                           <td className="px-3 py-2.5 align-top">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap", styles.badge)}>
-                                {priorityChip(testCase.priority)}
+                                {formatPriorityBadge(testCase)}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 align-top">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap border bg-background text-foreground/80">
+                                {testCase.impact_level}
                               </span>
                             </div>
                           </td>
@@ -556,9 +573,19 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
 
                         {expandedId === testCase.test_case_id && (
                           <tr className="bg-muted/20">
-                            <td colSpan={5} className="px-5 py-4">
+                            <td colSpan={6} className="px-5 py-4">
                               <div className="space-y-4 text-sm max-w-6xl">
                                 <div className="space-y-3">
+                                  {testCase.priority_reason && (
+                                    <div className="rounded-xl border bg-primary/5 px-3 py-2">
+                                      <h4 className="mb-1 font-semibold">Execution Priority</h4>
+                                      <p className="text-sm text-foreground/90">
+                                        {typeof testCase.priority_rank === "number" ? `#${testCase.priority_rank} · ` : ""}
+                                        {testCase.priority_reason}
+                                      </p>
+                                    </div>
+                                  )}
+
                                   <div className={cn("rounded-xl border p-3", styles.badge)}>
                                     <h4 className="mb-1 font-semibold">Scoring Rationale</h4>
                                     <p className="text-sm text-foreground/90">{scoreNarrative}</p>
