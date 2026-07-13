@@ -455,6 +455,7 @@ function toFlowEdges(
   const hasFilterFocus = selectedModuleId !== 'all' || selectedComponentId !== 'all';
   const seenEdgeKeys = new Set<string>();
   const renderedEdges = graph.edges.filter((edge) => {
+    if (/^IMPACT_L\d+$/i.test(edge.relationship)) return false;
     const key = `${edge.source}|${edge.target}|${edge.relationship}`;
     if (seenEdgeKeys.has(key)) return false;
     seenEdgeKeys.add(key);
@@ -1607,6 +1608,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     const nodeById = new Map(effectiveGraph.nodes.map((node) => [node.id, node]));
 
     const rows = effectiveGraph.edges
+      .filter((edge) => !/^IMPACT_L\d+$/i.test(edge.relationship))
       .filter((edge) => edge.source === selectedNodeId || edge.target === selectedNodeId)
       .map((edge, index) => {
         const isOutgoing = edge.source === selectedNodeId;
@@ -1640,25 +1642,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
     const dedupedRows = new Map<string, (typeof rows)[number]>();
     for (const row of rows) {
-      const relationToken = row.relation.replace(/\s+/g, '_').toUpperCase();
-      if (!/^IMPACT_L\d+$/.test(relationToken)) {
-        dedupedRows.set(row.id, row);
-        continue;
-      }
-
-      const dedupeKey = `${row.otherNodeLabel}||${relationToken}`;
-      const existing = dedupedRows.get(dedupeKey);
-      if (!existing) {
-        dedupedRows.set(dedupeKey, row);
-        continue;
-      }
-
-      const shouldReplace =
-        (existing.direction !== 'out' && row.direction === 'out') ||
-        (existing.direction === row.direction && row.score > existing.score);
-      if (shouldReplace) {
-        dedupedRows.set(dedupeKey, row);
-      }
+      dedupedRows.set(row.id, row);
     }
 
     return Array.from(dedupedRows.values()).sort((left, right) => {
@@ -1672,16 +1656,16 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const relationRows = useMemo(() => {
     if (!effectiveGraph) return [];
     const nodeMap = new Map(effectiveGraph.nodes.map((node) => [node.id, node]));
-    const rows = effectiveGraph.edges.map((edge, index) => {
+    const rows = effectiveGraph.edges
+      .filter((edge) => !/^IMPACT_L\d+$/i.test(edge.relationship))
+      .map((edge, index) => {
       const source = nodeMap.get(edge.source);
       const target = nodeMap.get(edge.target);
       return {
         id: `${edge.source}-${edge.target}-${edge.relationship}-${index}`,
         source: source?.label ?? edge.source,
         sourceType: source?.type ?? 'unknown',
-        relationship: /^IMPACT_L\d+$/i.test(edge.relationship)
-          ? edge.relationship.toUpperCase()
-          : edge.relationship.replace(/_/g, ' '),
+        relationship: edge.relationship.replace(/_/g, ' '),
         target: target?.label ?? edge.target,
         targetType: target?.type ?? 'unknown',
         impact: impactLevelFromEdge(edge),

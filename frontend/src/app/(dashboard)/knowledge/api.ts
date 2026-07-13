@@ -3336,9 +3336,13 @@ async function appendIntraTypeRelationsWithLLM(
               + '  Capability A -> ENABLES -> Capability B (A makes B possible)\n'
               + '  Capability A -> DEPENDS_ON -> Capability B (A requires B to function)\n'
               + '  Capability A -> CONFLICTS_WITH -> Capability B (A and B cannot coexist)\n'
+              + '- Inference policy for implicit dependencies (allowed):\n'
+              + '  - If B cannot execute meaningfully until A exists/provides prerequisite data/state, output B -> DEPENDS_ON -> A.\n'
+              + '  - Typical lifecycle cues: create/register/onboard/issue/activate/submit are often prerequisites for search/view/update/amend/cancel/renew/report.\n'
+              + '  - If unsure between ENABLES and DEPENDS_ON, prefer DEPENDS_ON when prerequisite wording or lifecycle order is implied.\n'
               + '- Use capability labels from the provided list.\n'
               + '- Confidence must be in [0..1].\n'
-              + '- If no clear relations exist, return empty array.\n'
+              + '- If no clear or strongly implied relations exist, return empty array.\n'
               + '- Do not invent capabilities not in the provided list.\n',
           },
           {
