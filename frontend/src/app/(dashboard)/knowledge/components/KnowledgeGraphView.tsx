@@ -5,7 +5,7 @@ import { Position, type Node, type Edge } from '@xyflow/react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
+import { AgentLoading } from '@/components/ui/agent-loading';
 import {
   Select,
   SelectContent,
@@ -1779,10 +1779,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
   if (loading) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-24" />
-        <Skeleton className="h-[620px]" />
-      </div>
+      <AgentLoading
+        message="Loading knowledge graph…"
+        subMessage="Fetching graph data and computing relationships"
+      />
     );
   }
 
