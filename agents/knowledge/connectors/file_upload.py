@@ -38,7 +38,7 @@ class FileUploadHandler(BaseConnector):
     
     Supports:
     - PDF files (.pdf)
-    - Word documents (.docx)
+    - Word documents (.docx; .doc only when it's OOXML under a legacy name)
     - Excel spreadsheets (.xlsx)
     - PowerPoint presentations (.pptx)
     - Markdown files (.md)
@@ -190,6 +190,9 @@ class FileUploadHandler(BaseConnector):
 
         elif content_type in ("application/vnd.openxmlformats-officedocument.wordprocessingml.document",) or suffix == ".docx":
             return self._extract_docx(file_path)
+
+        elif content_type == "application/msword" or suffix == ".doc":
+            return self._extract_doc_legacy(file_path)
 
         elif content_type in ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",) or suffix == ".xlsx":
             return self._extract_xlsx(file_path)
@@ -502,6 +505,19 @@ class FileUploadHandler(BaseConnector):
             text_parts.extend(image_texts)
 
         return "\n\n".join(text_parts)
+
+    def _extract_doc_legacy(self, file_path: Path) -> str:
+        """Handle legacy .doc uploads. Files saved by modern Word with a .doc
+        extension are often OOXML underneath — try the docx parser first.
+        True Word 97-2003 binaries can't be parsed here, so fail with guidance
+        instead of indexing a useless '[Binary file]' placeholder."""
+        try:
+            return self._extract_docx(file_path)
+        except Exception:
+            raise ValueError(
+                "Legacy Word 97-2003 (.doc) files are not supported. "
+                "Open the file in Word, save it as .docx, and upload again."
+            )
 
     def _extract_docx_images(self, file_path: Path) -> List[str]:
         """Extract images from docx (zip) and OCR them."""

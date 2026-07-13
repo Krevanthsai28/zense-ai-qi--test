@@ -550,8 +550,11 @@ server {
 
     client_max_body_size 100M;
 
-    proxy_read_timeout    300s;
-    proxy_send_timeout    300s;
+    # Long-running agent calls (auto-playpilot, accessibility-intelligence
+    # crawl mode) can take up to 20 min server-side — keep in sync with
+    # backend/src/integrations/ai/agent-routing.ts timeoutMs overrides.
+    proxy_read_timeout    1200s;
+    proxy_send_timeout    1200s;
     proxy_connect_timeout 60s;
 
     # SSE support (used by agent streaming endpoints)

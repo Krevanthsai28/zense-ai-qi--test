@@ -31,6 +31,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
       "visual-detector",
       "pdf-validator",
       "impact-analyzer",
+      "accessibility-intelligence",
     ],
     domains: ["banking", "wms"],
     kbDomains: ["bfsi", "global"],
