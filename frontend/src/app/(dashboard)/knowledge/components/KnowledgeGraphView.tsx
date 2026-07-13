@@ -941,57 +941,6 @@ function findSemanticImpactPathWithReverseFallback(
   return findSemanticImpactPathWithDetails(graph, endNodeId, startNodeId);
 }
 
-function findImpactHopPathWithDetails(
-  graph: KnowledgeGraph,
-  startNodeId: string,
-  endNodeId: string,
-): {
-  nodeIds: Set<string>;
-  edgeKeys: Set<string>;
-  hops: number;
-  segments: Array<{
-    fromNodeId: string;
-    fromLabel: string;
-    relationship: string;
-    toNodeId: string;
-    toLabel: string;
-  }>;
-} | null {
-  const startNode = graph.nodes.find((node) => node.id === startNodeId);
-  const endNode = graph.nodes.find((node) => node.id === endNodeId);
-  if (!startNode || !endNode) return null;
-  if (!isImpactEligibleType(startNode.type) || !isImpactEligibleType(endNode.type)) return null;
-  if (startNode.type !== endNode.type) return null;
-
-  const allowedImpactRelationships = new Set(
-    graph.edges
-      .map((edge) => edge.relationship?.toUpperCase())
-      .filter((relationship): relationship is string => Boolean(relationship && /^IMPACT_L\d+$/.test(relationship))),
-  );
-
-  if (allowedImpactRelationships.size === 0) return null;
-
-  const forward = findShortestPathWithDetails(graph, startNodeId, endNodeId, {
-    excludeImpactEdges: false,
-    excludedRelationships: new Set(
-      graph.edges
-        .map((edge) => edge.relationship)
-        .filter((relationship) => !allowedImpactRelationships.has(relationship.toUpperCase())),
-    ),
-  });
-
-  if (forward) return forward;
-
-  return findShortestPathWithDetails(graph, endNodeId, startNodeId, {
-    excludeImpactEdges: false,
-    excludedRelationships: new Set(
-      graph.edges
-        .map((edge) => edge.relationship)
-        .filter((relationship) => !allowedImpactRelationships.has(relationship.toUpperCase())),
-    ),
-  });
-}
-
 function moduleNameFromId(moduleId: string): string {
   return moduleId.replace(/^module:/, '');
 }
@@ -1391,16 +1340,16 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     return findSemanticImpactPathWithReverseFallback(graph, pathStartNodeId, pathEndNodeId);
   }, [graph, pathEndNodeId, pathStartNodeId]);
 
-  const impactHopFallbackResult = useMemo(() => {
+  const generalPathFallbackResult = useMemo(() => {
     if (!graph || pathStartNodeId === 'none' || pathEndNodeId === 'none') {
       return null;
     }
     if (semanticPathResult) return null;
-    return findImpactHopPathWithDetails(graph, pathStartNodeId, pathEndNodeId);
+    return findShortestPathWithDetails(graph, pathStartNodeId, pathEndNodeId, { excludeImpactEdges: true });
   }, [graph, pathEndNodeId, pathStartNodeId, semanticPathResult]);
 
-  const activePathResult = semanticPathResult ?? impactHopFallbackResult;
-  const isUsingImpactHopFallback = !semanticPathResult && Boolean(impactHopFallbackResult);
+  const activePathResult = semanticPathResult ?? generalPathFallbackResult;
+  const isUsingGeneralPathFallback = !semanticPathResult && Boolean(generalPathFallbackResult);
 
   const combinedHighlightedNodes = useMemo(() => {
     const merged = new Set<string>(highlightedNodes);
@@ -1581,27 +1530,6 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     pathStartNode?.type === pathEndNode?.type &&
     pathStartNodeId !== 'none' &&
     pathEndNodeId !== 'none';
-
-  const pathImpactTags = useMemo(() => {
-    if (!effectiveGraph || pathStartNodeId === 'none' || pathEndNodeId === 'none') return [] as string[];
-    return Array.from(
-      new Set(
-        effectiveGraph.edges
-          .filter(
-            (edge) =>
-              ((edge.source === pathStartNodeId && edge.target === pathEndNodeId) ||
-                (edge.source === pathEndNodeId && edge.target === pathStartNodeId)) &&
-              /^IMPACT_L\d+$/i.test(edge.relationship),
-          )
-          .map((edge) => edge.relationship.toUpperCase())
-          .filter((relationship) => /^IMPACT_L\d+$/.test(relationship)),
-      ),
-    ).sort((left, right) => {
-      const leftLevel = Number(left.replace('IMPACT_L', ''));
-      const rightLevel = Number(right.replace('IMPACT_L', ''));
-      return leftLevel - rightLevel;
-    });
-  }, [effectiveGraph, pathEndNodeId, pathStartNodeId]);
 
   const selectedNodeRelations = useMemo(() => {
     if (!selectedNodeId || !effectiveGraph) return [];
@@ -2106,10 +2034,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             {pathStartNodeId !== 'none' && pathEndNodeId !== 'none' && (
               <p className="text-[11px] mt-2 text-muted-foreground">
                 {activePathResult
-                  ? isUsingImpactHopFallback
-                    ? `Implicit impact path highlighted via IMPACT_L edges across ${activePathResult.hops} hop${activePathResult.hops === 1 ? '' : 's'} (ENABLES/DEPENDS_ON not found).`
+                  ? isUsingGeneralPathFallback
+                    ? `Impact path highlighted via other graph relationships across ${activePathResult.hops} hop${activePathResult.hops === 1 ? '' : 's'} (no direct ENABLES/DEPENDS_ON path found).`
                     : `Impact path highlighted across ${activePathResult.hops} hop${activePathResult.hops === 1 ? '' : 's'}.`
-                  : 'No ENABLES/DEPENDS_ON path found within the selected business capability/business rule type.'}
+                  : 'No path found within the selected business capability/business rule type.'}
               </p>
             )}
           </div>
@@ -2286,11 +2214,6 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                                   {activePathResult.hops} hop{activePathResult.hops === 1 ? '' : 's'}
                                 </Badge>
                               )}
-                              {pathImpactTags.map((tag) => (
-                                <Badge key={`path-impact-${tag}`} variant="secondary" className="text-[11px]">
-                                  {tag}
-                                </Badge>
-                              ))}
                             </div>
                           </div>
                           {activePathResult ? (
