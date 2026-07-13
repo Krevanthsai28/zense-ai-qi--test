@@ -311,9 +311,14 @@ router.all("/:agentCode/proxy/*path", async (req, res) => {
 
     const upstream = await fetch(url, init);
 
-    // Forward status + content-type + body faithfully (JSON or text).
+    // Forward status + content-type + content-disposition + body faithfully
+    // (JSON or text). Content-Disposition matters for agent download routes
+    // (e.g. accessibility-intelligence's report download) — without it the
+    // browser renders the file inline instead of prompting a save dialog.
     const contentType = upstream.headers.get("content-type");
     if (contentType) res.setHeader("content-type", contentType);
+    const contentDisposition = upstream.headers.get("content-disposition");
+    if (contentDisposition) res.setHeader("content-disposition", contentDisposition);
     const buf = Buffer.from(await upstream.arrayBuffer());
     res.status(upstream.status).send(buf);
   } catch (err) {

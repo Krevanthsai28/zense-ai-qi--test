@@ -367,6 +367,12 @@ export const kbService = {
       logger.warn(`[kb] multipart POST ${url} → ${response!.status}`, {
         bodyPreview: text.slice(0, 300),
       });
+      // Pass client errors (bad file type, unreadable document) through with
+      // the upstream's own message so the browser shows something actionable.
+      const detail = (parsed as { detail?: unknown } | null)?.detail;
+      if (response!.status >= 400 && response!.status < 500 && typeof detail === "string") {
+        throw new AppError(detail, response!.status);
+      }
       throw new AppError(
         `Knowledge Base upload returned ${response!.status}: ${text.slice(0, 200)}`,
         502,
