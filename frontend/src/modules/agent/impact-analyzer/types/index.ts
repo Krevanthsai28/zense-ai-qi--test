@@ -52,6 +52,11 @@ export interface ImpactedTestCase {
   priority: ImpactPriority;
   impact_level: "High" | "Medium" | "Low";
   impact_reason: string;
+  impact_primary_reason?: string;
+  impact_evidence?: string[];
+  why_not_lower?: string;
+  why_not_higher?: string;
+  impact_decision_source?: "knowledge_base" | "llm_rerank" | "graph" | string;
   linked_requirement_id?: string;
   linked_requirement_title?: string;
   linked_user_story_ids?: string[];

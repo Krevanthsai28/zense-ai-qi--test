@@ -1161,6 +1161,23 @@ function toImpactedTestCase(candidate: GraphImpactCandidate): ImpactedTestCase {
     priority: candidate.priority,
     impact_level: normalizedImpactLevel,
     impact_reason: candidate.impactReason,
+    impact_primary_reason: candidate.impactReason,
+    impact_evidence: candidate.priorityFactors?.length
+      ? candidate.priorityFactors
+      : [
+          `Graph relationship strength: ${(candidate.relationshipStrength ?? 0).toFixed(2)}.`,
+          `Trace hops from change context: ${candidate.hops}.`,
+          `Source project: ${candidate.sourceProjectId}.`,
+        ],
+    why_not_lower:
+      normalizedImpactLevel === "Low"
+        ? "Already classified as Low due to weaker/indirect graph linkage."
+        : "Not lower because graph trace indicates meaningful impact path from change context.",
+    why_not_higher:
+      normalizedImpactLevel === "High"
+        ? "Already classified as High due to strong direct graph linkage."
+        : "Not higher because graph linkage confidence is not strong enough for High.",
+    impact_decision_source: "graph",
     linked_user_story_ids: candidate.linkedUserStoryIds,
     linked_business_capabilities: candidate.linkedBusinessCapabilities,
     linked_business_rules: candidate.linkedBusinessRules,

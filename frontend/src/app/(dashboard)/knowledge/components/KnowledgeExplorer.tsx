@@ -48,6 +48,8 @@ import {
 import { searchContent, listItems, deleteItem, deleteItemsByFile, submitFeedback } from '../api';
 import type { KnowledgeItem, ContentType, AgentSource, SearchMode } from '../types';
 
+type ExplorerContentFilter = ContentType | 'all' | 'enterprise_doc';
+
 // Quick search suggestions based on project type
 const quickSearchSuggestions = [
   { label: 'Test Standards', query: 'test case standards best practices', icon: TestTube },
@@ -71,6 +73,7 @@ const globalContentTypes = [
 // Content types for regular projects (requirements, test cases, etc.)
 const projectContentTypes = [
   { value: 'all', label: 'All Types' },
+  { value: 'enterprise_doc', label: 'BRD / Enterprise Docs' },
   { value: 'requirement', label: 'Requirements' },
   { value: 'user_story', label: 'User Stories' },
   { value: 'acceptance_criteria', label: 'Acceptance Criteria' },
@@ -163,6 +166,63 @@ function metaNum(item: KnowledgeItem, key: string): number | undefined {
   return typeof v === 'number' ? v : undefined;
 }
 
+function stringMeta(item: KnowledgeItem, key: string): string {
+  const value = (item.metadata as Record<string, unknown>)?.[key];
+  return typeof value === 'string' ? value : '';
+}
+
+const ENTERPRISE_DOC_HINT_PATTERNS: RegExp[] = [
+  /\bbrd\b/i,
+  /\bbusiness\s+requirements?\b/i,
+  /\bfunctional\s+spec(?:ification)?\b/i,
+  /\bfrd\b/i,
+  /\bsrs\b/i,
+  /\bprd\b/i,
+  /\bsolution\s+design\b/i,
+  /\btechnical\s+spec(?:ification)?\b/i,
+  /\bhld\b/i,
+  /\blld\b/i,
+  /\barchitecture\s+design\b/i,
+  /\bprocess\s+flow\b/i,
+  /\bworkflow\b/i,
+];
+
+function isEnterpriseDocumentItem(item: KnowledgeItem): boolean {
+  const hintBlob = [
+    item.title,
+    item.externalId,
+    stringMeta(item, 'documentType'),
+    stringMeta(item, 'doc_type'),
+    stringMeta(item, 'type'),
+    stringMeta(item, 'source_file'),
+    stringMeta(item, 'file_name'),
+    stringMeta(item, 'doc_name'),
+    stringMeta(item, 'page_title'),
+    stringMeta(item, 'parentFile'),
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  if (ENTERPRISE_DOC_HINT_PATTERNS.some((pattern) => pattern.test(hintBlob))) {
+    return true;
+  }
+
+  if (item.contentType === 'documentation' || item.contentType === 'requirement') {
+    const contentHead = (item.content ?? '').slice(0, 2400);
+    return /(business\s+capabilit(?:y|ies)|business\s+rule(?:s)?|requirements?|scope|functional|solution|architecture|spec(?:ification)?)/i.test(
+      contentHead,
+    );
+  }
+
+  return false;
+}
+
+function filterItemsByExplorerType(items: KnowledgeItem[], filter: ExplorerContentFilter): KnowledgeItem[] {
+  if (filter === 'all') return items;
+  if (filter === 'enterprise_doc') return items.filter(isEnterpriseDocumentItem);
+  return items.filter((item) => item.contentType === filter);
+}
+
 /**
  * Group flat chunk list into per-file cards.
  * Items that carry parentFile + totalChunks > 1 metadata are grouped;
@@ -216,7 +276,7 @@ function groupChunks(items: KnowledgeItem[]): GroupedKnowledgeFile[] {
 export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
   const [query, setQuery] = useState('');
   const [searchMode, setSearchMode] = useState<SearchMode>('hybrid');
-  const [contentTypeFilter, setContentTypeFilter] = useState<ContentType | 'all'>('all');
+  const [contentTypeFilter, setContentTypeFilter] = useState<ExplorerContentFilter>('all');
   const [results, setResults] = useState<KnowledgeItem[]>([]);
   const [recentItems, setRecentItems] = useState<KnowledgeItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -234,15 +294,17 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
   const loadRecentItems = useCallback(async () => {
     try {
       setInitialLoading(true);
-      const response = await listItems(projectId, { limit: 15 });
-      setRecentItems(response.items);
+      const response = await listItems(projectId, {
+        limit: contentTypeFilter === 'enterprise_doc' ? 200 : 15,
+      });
+      setRecentItems(filterItemsByExplorerType(response.items, contentTypeFilter));
     } catch (error) {
       console.error('Failed to load recent items:', error);
       setRecentItems([]);
     } finally {
       setInitialLoading(false);
     }
-  }, [projectId]);
+  }, [contentTypeFilter, projectId]);
 
   // Load recent/sample items on mount
   useEffect(() => {
@@ -260,12 +322,12 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
         query: q,
         projectId,
         searchMode,
-        limit: 50,
-        filters: contentTypeFilter !== 'all' 
+        limit: contentTypeFilter === 'enterprise_doc' ? 200 : 50,
+        filters: contentTypeFilter !== 'all' && contentTypeFilter !== 'enterprise_doc'
           ? { contentType: [contentTypeFilter] }
           : undefined,
       });
-      setResults(response.items);
+      setResults(filterItemsByExplorerType(response.items, contentTypeFilter));
       setSearched(true);
     } catch (error) {
       console.error('Search failed:', error);
@@ -367,7 +429,7 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
               <label className="text-xs text-muted-foreground">Content Type</label>
               <Select
                 value={contentTypeFilter}
-                onValueChange={(v) => setContentTypeFilter(v as ContentType | 'all')}
+                onValueChange={(v) => setContentTypeFilter(v as ExplorerContentFilter)}
               >
                 <SelectTrigger>
                   <SelectValue />

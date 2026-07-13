@@ -11,12 +11,20 @@ import logging
 import os
 import httpx
 import re
+from dataclasses import dataclass
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 KB_BASE_URL = os.getenv("KB_BASE_URL", "http://localhost:8009")
 CASEGENI_URL = os.getenv("CASEGENI_URL", "http://localhost:8001")
+
+
+@dataclass
+class _AnalysisRuntimeContext:
+    """Per-analysis runtime context for lightweight caching and diagnostics."""
+    analysis_id: str
+    kb_cache: dict[tuple[str, str, int], List[dict[str, Any]]]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -48,6 +56,11 @@ class ImpactedTestCase(BaseModel):
     priority: str  # Mandatory, High, Medium, Exclusions
     impact_level: str  # High, Medium, Low
     impact_reason: str
+    impact_primary_reason: Optional[str] = None
+    impact_evidence: Optional[List[str]] = None
+    why_not_lower: Optional[str] = None
+    why_not_higher: Optional[str] = None
+    impact_decision_source: Optional[str] = None
     linked_requirement_id: Optional[str] = None
     linked_requirement_title: Optional[str] = None
     linked_user_story_ids: Optional[List[str]] = None
@@ -127,6 +140,7 @@ async def analyze_impact(request: ImpactAnalyzerRequest):
     Returns impacted test cases, coverage gaps, and generated test cases.
     """
     analysis_id = str(uuid.uuid4())
+    runtime_context = _AnalysisRuntimeContext(analysis_id=analysis_id, kb_cache={})
     
     try:
         logger.info(f"[{analysis_id}] Starting impact analysis for CR: {request.change_request[:100]}")
@@ -141,6 +155,7 @@ async def analyze_impact(request: ImpactAnalyzerRequest):
             request.llm_endpoint,
             request.kb_project_ids,
             request.kb_enabled,
+            runtime_context,
         )
         logger.info(f"[{analysis_id}] Derived {len(impacted_test_cases)} impacted test cases")
         
@@ -184,6 +199,8 @@ async def analyze_impact_stream(request: ImpactAnalyzerRequest):
     Analyze impact with streaming progress updates.
     """
     analysis_id = str(uuid.uuid4())
+    runtime_context = _AnalysisRuntimeContext(analysis_id=analysis_id, kb_cache={})
+    logger.info(f"[{analysis_id}] START /analyze/stream: change_request={request.change_request[:100]}")
     
     async def event_generator():
         try:
@@ -202,6 +219,7 @@ async def analyze_impact_stream(request: ImpactAnalyzerRequest):
                 request.llm_endpoint,
                 request.kb_project_ids,
                 request.kb_enabled,
+                runtime_context,
             )
             yield f"data: {json.dumps({'type': 'progress', 'stage': 'impacted_tests_derived', 'percent': 40, 'count': len(impacted_test_cases)})}\n\n"
             
@@ -267,6 +285,7 @@ def _derive_impacted_test_cases(
     llm_endpoint: Optional[str],
     kb_project_ids: Optional[List[str]],
     kb_enabled: bool,
+    runtime_context: Optional[_AnalysisRuntimeContext] = None,
 ) -> List[ImpactedTestCase]:
     """
     Derive impacted test cases based on the change request.
@@ -275,14 +294,16 @@ def _derive_impacted_test_cases(
     """
     
     if not kb_enabled:
+        logger.info(f"[{runtime_context.analysis_id if runtime_context else 'unknown'}] KB disabled, returning empty impacted tests")
         return []
 
+    logger.info(f"[{runtime_context.analysis_id if runtime_context else 'unknown'}] _derive_impacted_test_cases START")
     query = f"{change_request}\n\nIdentify impacted test cases, acceptance criteria, and regression risks."
     project_ids = _normalized_kb_project_ids(kb_project_ids)
 
     by_key: dict[str, ImpactedTestCase] = {}
     for pid in project_ids:
-        kb_items = _kb_search(query=query, project_id=pid, limit=18)
+        kb_items = _kb_search(query=query, project_id=pid, limit=18, runtime_context=runtime_context)
         for idx, item in enumerate(kb_items, start=1):
             candidate = _to_impacted_test_case(item, change_request, idx)
             if not candidate:
@@ -292,14 +313,24 @@ def _derive_impacted_test_cases(
 
     impacted_cases = list(by_key.values())
 
-    # Sort by priority and impact level
-    priority_order = {"Mandatory": 0, "High": 1, "Medium": 2, "Exclusions": 3}
+    impacted_cases = _rerank_impacted_test_cases_with_llm(
+        change_request=change_request,
+        impacted_test_cases=impacted_cases,
+        llm_model=llm_model,
+        llm_temperature=llm_temperature,
+        llm_provider=llm_provider,
+        llm_api_key=llm_api_key,
+        llm_endpoint=llm_endpoint,
+    )
+
+    # Sort impacted tests only by impact level (priority is for prioritized-plan stage)
     impact_order = {"High": 0, "Medium": 1, "Low": 2}
 
     impacted_cases.sort(
-        key=lambda x: (priority_order.get(x.priority, 999), impact_order.get(x.impact_level, 999))
+        key=lambda x: (impact_order.get(x.impact_level, 999), x.test_case_title.lower())
     )
 
+    logger.info(f"[{runtime_context.analysis_id if runtime_context else 'unknown'}] _derive_impacted_test_cases DONE: {len(impacted_cases[:50])} impacted tests returned")
     return impacted_cases[:50]
 
 
@@ -404,7 +435,22 @@ def _normalized_kb_project_ids(project_ids: Optional[List[str]]) -> List[str]:
     return filtered or ["global"]
 
 
-def _kb_search(query: str, project_id: str, limit: int = 12) -> List[dict[str, Any]]:
+def _kb_search(
+    query: str,
+    project_id: str,
+    limit: int = 12,
+    runtime_context: Optional[_AnalysisRuntimeContext] = None,
+) -> List[dict[str, Any]]:
+    cache_key = (query, project_id, limit)
+    if runtime_context and cache_key in runtime_context.kb_cache:
+        logger.info(
+            "[ImpactAnalyzer][%s] KB cache hit project_id=%s limit=%s",
+            runtime_context.analysis_id,
+            project_id,
+            limit,
+        )
+        return runtime_context.kb_cache[cache_key]
+
     try:
         payload: dict[str, Any] = {
             "query": query,
@@ -413,13 +459,29 @@ def _kb_search(query: str, project_id: str, limit: int = 12) -> List[dict[str, A
             "search_mode": "hybrid",
             "filters": {"min_score": 0.2},
         }
+        if runtime_context:
+            logger.info(
+                "[ImpactAnalyzer][%s] KB search start project_id=%s limit=%s",
+                runtime_context.analysis_id,
+                project_id,
+                limit,
+            )
         resp = httpx.post(f"{KB_BASE_URL}/api/search", json=payload, timeout=30)
         if resp.status_code != 200:
             logger.warning("[ImpactAnalyzer] KB search failed (%s): %s", resp.status_code, resp.text[:200])
             return []
         data = resp.json() or {}
         items = data.get("items") or data.get("results") or data.get("chunks") or []
-        return [it for it in items if isinstance(it, dict)]
+        normalized = [it for it in items if isinstance(it, dict)]
+        if runtime_context:
+            runtime_context.kb_cache[cache_key] = normalized
+            logger.info(
+                "[ImpactAnalyzer][%s] KB search done project_id=%s returned=%s",
+                runtime_context.analysis_id,
+                project_id,
+                len(normalized),
+            )
+        return normalized
     except Exception as exc:
         logger.warning("[ImpactAnalyzer] KB search exception: %s", exc)
         return []
@@ -442,6 +504,252 @@ def _infer_impact(score: float) -> str:
     if score >= 0.5:
         return "Medium"
     return "Low"
+
+
+def _normalize_impact_level_text(value: str) -> str:
+    text = (value or "").strip().lower()
+    if text.startswith("high"):
+        return "High"
+    if text.startswith("medium"):
+        return "Medium"
+    if text.startswith("low"):
+        return "Low"
+    if text.startswith("not"):
+        return "Not Impacted"
+    return ""
+
+
+def _resolve_rerank_llm_config(
+    llm_model: str,
+    llm_provider: Optional[str],
+    llm_api_key: Optional[str],
+    llm_endpoint: Optional[str],
+) -> Optional[dict[str, str]]:
+    provider = (llm_provider or os.getenv("LLM_PROVIDER", "google")).strip().lower().replace("-", "_")
+    model = (llm_model or "").strip() or os.getenv("GOOGLE_MODEL", "gemini-2.5-flash")
+
+    if provider in {"azure", "azure_foundry"}:
+        endpoint = (llm_endpoint or "").strip() or os.getenv("AZURE_OPENAI_ENDPOINT", "").strip()
+        api_key = (llm_api_key or "").strip() or os.getenv("AZURE_OPENAI_API_KEY", "").strip()
+        if not endpoint or not api_key:
+            return None
+        base = endpoint.rstrip("/")
+        if not any(seg in base.lower() for seg in ["/openai/v1", "/openai/responses", "/openai/deployments"]):
+            if "services.ai.azure.com" in base.lower():
+                base = f"{base}/openai/v1"
+            else:
+                base = f"{base}/openai/v1"
+        return {
+            "provider": provider,
+            "model": model,
+            "base_url": base,
+            "api_key": api_key,
+            "auth_header": "api-key",
+        }
+
+    if provider == "openai":
+        api_key = (llm_api_key or "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            return None
+        return {
+            "provider": provider,
+            "model": model or "gpt-4o-mini",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": api_key,
+            "auth_header": "authorization",
+        }
+
+    api_key = (llm_api_key or "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()
+    if not api_key:
+        return None
+    return {
+        "provider": "google",
+        "model": model or os.getenv("GOOGLE_MODEL", "gemini-2.5-flash"),
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "api_key": api_key,
+        "auth_header": "authorization",
+    }
+
+
+def _call_openai_compatible_json(
+    llm_cfg: dict[str, str],
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float,
+) -> Optional[dict[str, Any]]:
+    try:
+        headers = {"Content-Type": "application/json"}
+        auth_header = llm_cfg.get("auth_header", "authorization")
+        if auth_header == "api-key":
+            headers["api-key"] = llm_cfg["api_key"]
+        else:
+            headers["Authorization"] = f"Bearer {llm_cfg['api_key']}"
+
+        payload: dict[str, Any] = {
+            "model": llm_cfg["model"],
+            "temperature": max(0.0, min(1.0, float(temperature))),
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+
+        resp = httpx.post(
+            f"{llm_cfg['base_url'].rstrip('/')}/chat/completions",
+            headers=headers,
+            json=payload,
+            timeout=45,
+        )
+        if resp.status_code >= 400:
+            logger.warning("[ImpactAnalyzer] LLM rerank call failed (%s): %s", resp.status_code, resp.text[:300])
+            return None
+        data = resp.json() or {}
+        choices = data.get("choices") or []
+        if not choices:
+            return None
+        msg = choices[0].get("message") if isinstance(choices[0], dict) else None
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            return None
+        parsed = json.loads(content)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception as exc:
+        logger.warning("[ImpactAnalyzer] LLM rerank exception: %s", exc)
+        return None
+
+
+def _rerank_impacted_test_cases_with_llm(
+    change_request: str,
+    impacted_test_cases: List[ImpactedTestCase],
+    llm_model: str,
+    llm_temperature: float,
+    llm_provider: Optional[str],
+    llm_api_key: Optional[str],
+    llm_endpoint: Optional[str],
+) -> List[ImpactedTestCase]:
+    if not impacted_test_cases:
+        return impacted_test_cases
+
+    llm_cfg = _resolve_rerank_llm_config(
+        llm_model=llm_model,
+        llm_provider=llm_provider,
+        llm_api_key=llm_api_key,
+        llm_endpoint=llm_endpoint,
+    )
+    if not llm_cfg:
+        return impacted_test_cases
+
+    items_payload = [
+        {
+            "id": tc.test_case_id,
+            "title": tc.test_case_title,
+            "impact_level": tc.impact_level,
+            "impact_reason": tc.impact_reason,
+            "impact_primary_reason": tc.impact_primary_reason,
+            "impact_evidence": tc.impact_evidence or [],
+            "linked_requirement_title": tc.linked_requirement_title,
+            "linked_business_rules": tc.linked_business_rules or [],
+            "expected_result": tc.expected_result,
+        }
+        for tc in impacted_test_cases[:60]
+    ]
+
+    system_prompt = (
+        "You are a senior QA impact analyst. Given a change request and candidate impacted test cases, "
+        "decide which test cases are actually impacted. Return STRICT JSON only."
+    )
+    user_prompt = (
+        "Change Request:\n"
+        f"{change_request}\n\n"
+        "Candidate Tests JSON:\n"
+        f"{json.dumps(items_payload, ensure_ascii=False)}\n\n"
+        "Return JSON with this shape:\n"
+        "{\n"
+        "  \"decisions\": [\n"
+        "    {\"id\": \"...\", \"impact_level\": \"High|Medium|Low|Not Impacted\", \"reason\": \"short reason\", \"evidence\": [\"...\"], \"why_not_lower\": \"...\", \"why_not_higher\": \"...\"}\n"
+        "  ]\n"
+        "}\n"
+        "Rules: Keep only relevant impacted tests. If unsure mark Low, not Not Impacted. evidence should be concrete and tied to CR impact."
+    )
+
+    logger.info(f"[Impact Analyzer] Calling LLM for reranking decision...")
+    parsed = _call_openai_compatible_json(
+        llm_cfg=llm_cfg,
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        temperature=min(max(float(llm_temperature), 0.0), 0.4),
+    )
+    if not parsed:
+        logger.warning(f"[Impact Analyzer] LLM call returned no result, falling back to KB results")
+        return impacted_test_cases
+    
+    logger.info(f"[Impact Analyzer] LLM response parsed successfully")
+
+    decisions_raw = parsed.get("decisions") if isinstance(parsed, dict) else None
+    if not isinstance(decisions_raw, list):
+        logger.warning(f"[Impact Analyzer] LLM response missing 'decisions' array, falling back to KB results")
+        return impacted_test_cases
+
+    logger.info(f"[Impact Analyzer] LLM returned {len(decisions_raw)} decisions")
+
+    decision_map: dict[str, dict[str, Any]] = {}
+    for row in decisions_raw:
+        if not isinstance(row, dict):
+            continue
+        tc_id = str(row.get("id") or "").strip()
+        if not tc_id:
+            continue
+        impact_level = _normalize_impact_level_text(str(row.get("impact_level") or ""))
+        reason = str(row.get("reason") or "").strip()
+        evidence = row.get("evidence") if isinstance(row.get("evidence"), list) else []
+        evidence_list = [str(item).strip() for item in evidence if str(item).strip()][:6]
+        why_not_lower = str(row.get("why_not_lower") or "").strip()
+        why_not_higher = str(row.get("why_not_higher") or "").strip()
+        decision_map[tc_id] = {
+            "impact_level": impact_level,
+            "reason": reason,
+            "evidence": evidence_list,
+            "why_not_lower": why_not_lower,
+            "why_not_higher": why_not_higher,
+        }
+
+    if not decision_map:
+        logger.warning(f"[Impact Analyzer] No valid decisions parsed from LLM response, falling back to KB results")
+        return impacted_test_cases
+    
+    logger.info(f"[Impact Analyzer] Parsed {len(decision_map)} decisions from LLM")
+
+    reranked: List[ImpactedTestCase] = []
+    filtered_count = 0
+    for tc in impacted_test_cases:
+        decision = decision_map.get(tc.test_case_id)
+        if not decision:
+            reranked.append(tc)
+            continue
+        if decision.get("impact_level") == "Not Impacted":
+            logger.info(f"[Impact Analyzer]   → Test {tc.test_case_id} filtered as 'Not Impacted'")
+            filtered_count += 1
+            continue
+        new_level = decision.get("impact_level") or tc.impact_level
+        new_reason = decision.get("reason") or tc.impact_reason
+        new_evidence = decision.get("evidence") or tc.impact_evidence or []
+        new_why_not_lower = decision.get("why_not_lower") or tc.why_not_lower
+        new_why_not_higher = decision.get("why_not_higher") or tc.why_not_higher
+        level_changed = new_level != tc.impact_level
+        if level_changed:
+            logger.info(f"[Impact Analyzer]   → Test {tc.test_case_id}: {tc.impact_level} → {new_level} (reason: {new_reason[:60]}...)")
+        tc.impact_level = new_level
+        tc.impact_reason = new_reason
+        tc.impact_primary_reason = new_reason
+        tc.impact_evidence = new_evidence
+        tc.why_not_lower = new_why_not_lower
+        tc.why_not_higher = new_why_not_higher
+        tc.impact_decision_source = "llm_rerank"
+        reranked.append(tc)
+
+    logger.info(f"[Impact Analyzer] LLM reranking complete: {len(impacted_test_cases)} → {len(reranked)} tests (filtered {filtered_count})")
+    return reranked or impacted_test_cases
 
 
 def _coerce_to_str_list(value: Any) -> Optional[List[str]]:
@@ -597,6 +905,27 @@ def _to_impacted_test_case(item: dict[str, Any], change_request: str, idx: int) 
         f"Relevance={score:.2f} against current change request."
     )
 
+    base_evidence: List[str] = [
+        f"Knowledge-base relevance score: {score:.2f}.",
+        "Candidate retrieved via hybrid semantic + keyword search.",
+    ]
+    requirement_title = metadata.get("requirement_title") or metadata.get("linked_requirement_title")
+    if requirement_title:
+        base_evidence.append(f"Linked requirement: {str(requirement_title).strip()}.")
+    business_rules_raw = metadata.get("business_rules") or metadata.get("linked_business_rules")
+    if isinstance(business_rules_raw, list) and business_rules_raw:
+        base_evidence.append(f"Business rules linked: {len([r for r in business_rules_raw if str(r).strip()])}.")
+
+    if score >= 0.8:
+        why_not_lower = "Not lower because relevance is strong and directly aligned with change scope."
+        why_not_higher = "Already classified as High based on strongest retrieved relevance."
+    elif score >= 0.5:
+        why_not_lower = "Not lower because retrieval confidence is moderate with direct matching context."
+        why_not_higher = "Not High because match confidence is moderate, not dominant."
+    else:
+        why_not_lower = "Already classified as Low due to weak or indirect retrieval confidence."
+        why_not_higher = "Not higher because retrieval confidence is currently low."
+
     preconditions = _coerce_to_str_list(
         metadata.get("preconditions")
         or metadata.get("pre_conditions")
@@ -629,6 +958,11 @@ def _to_impacted_test_case(item: dict[str, Any], change_request: str, idx: int) 
         priority=_infer_priority(joined),
         impact_level=_infer_impact(score),
         impact_reason=reason,
+        impact_primary_reason=reason,
+        impact_evidence=base_evidence,
+        why_not_lower=why_not_lower,
+        why_not_higher=why_not_higher,
+        impact_decision_source="knowledge_base",
         linked_requirement_id=metadata.get("requirement_id") or metadata.get("linked_requirement_id"),
         linked_requirement_title=metadata.get("requirement_title") or metadata.get("linked_requirement_title"),
         linked_user_story_ids=_ensure_list(metadata.get("user_story_ids") or metadata.get("linked_user_story_ids")),

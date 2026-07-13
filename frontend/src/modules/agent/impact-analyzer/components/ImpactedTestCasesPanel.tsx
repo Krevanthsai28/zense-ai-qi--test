@@ -63,11 +63,11 @@ const priorityStyles: Record<string, { title: string; badge: string; border: str
 
 const priorityOrder: Record<string, number> = { Mandatory: 0, High: 1, Medium: 2, Low: 3, Exclusions: 4 };
 const impactOrder: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
-const priorityLogicFactors = [
-  { icon: GitBranch, label: "(1) + direct trace strength", detail: "shorter graph paths and stronger linked relationships move tests upward." },
-  { icon: Sparkles, label: "(2) + confidence and business coverage", detail: "acceptance criteria, rules, capabilities, and clean graph confidence raise priority." },
-  { icon: ShieldAlert, label: "(3) + defect and regression criticality", detail: "known defects and critical flows increase urgency." },
-  { icon: CircleOff, label: "(4) - indirect or low-confidence paths", detail: "long, inferred, or weak links push items into Low and exclusion candidates." },
+const scoringLogicFactors = [
+  { icon: GitBranch, label: "(1) knowledge match and trace strength", detail: "stronger KB/graph links and shorter trace paths increase impact confidence." },
+  { icon: Sparkles, label: "(2) impact reasoning and evidence", detail: "linked requirements, rules, and acceptance context raise impact confidence." },
+  { icon: ShieldAlert, label: "(3) regression and defect criticality", detail: "known defect links and critical business flow coverage increase impact urgency." },
+  { icon: CircleOff, label: "(4) weaker or indirect evidence", detail: "indirect links and low-confidence retrieval reduce final score." },
 ];
 
 function PillCount({ label, count, cls }: { label: string; count: number; cls: string }) {
@@ -217,32 +217,47 @@ function sortTestCases(testCases: ImpactedTestCase[]): ImpactedTestCase[] {
   });
 }
 
-function buildPrioritySignalDetails(testCase: ImpactedTestCase): Array<{ label: string; value: string }> {
-  const details: Array<{ label: string; value: string }> = [];
+function buildImpactEvidence(testCase: ImpactedTestCase): string[] {
+  const explicitEvidence = (testCase.impact_evidence ?? []).filter((item) => item?.trim());
+  if (explicitEvidence.length > 0) return explicitEvidence;
 
-  if (typeof testCase.priority_score === "number") {
-    details.push({ label: "Priority score", value: testCase.priority_score.toFixed(2) });
+  const derived: string[] = [];
+  if (testCase.linked_requirement_title) {
+    derived.push(`Linked requirement context: ${testCase.linked_requirement_title}`);
   }
-  if (typeof testCase.impact_score === "number") {
-    details.push({ label: "Impact score", value: testCase.impact_score.toFixed(2) });
-  }
-  if (testCase.source_project_id) {
-    details.push({ label: "Source project", value: testCase.source_project_id });
-  }
-  if (testCase.trace_path?.length) {
-    details.push({ label: "Trace links", value: String(testCase.trace_path.length) });
-  }
-  if (testCase.linked_user_story_ids?.length) {
-    details.push({ label: "User stories", value: String(testCase.linked_user_story_ids.length) });
+  if (testCase.linked_business_rules?.length) {
+    derived.push(`Business rules linked: ${testCase.linked_business_rules.length}`);
   }
   if (testCase.linked_acceptance_criteria_ids?.length) {
-    details.push({ label: "Acceptance criteria", value: String(testCase.linked_acceptance_criteria_ids.length) });
+    derived.push(`Acceptance criteria linked: ${testCase.linked_acceptance_criteria_ids.length}`);
   }
   if (testCase.linked_defect_ids?.length) {
-    details.push({ label: "Defects", value: String(testCase.linked_defect_ids.length) });
+    derived.push(`Defect links considered: ${testCase.linked_defect_ids.length}`);
+  }
+  if (testCase.trace_path?.length) {
+    derived.push(`Trace links evaluated: ${testCase.trace_path.length}`);
+  }
+  if (testCase.source_project_id) {
+    derived.push(`Source project evidence: ${testCase.source_project_id}`);
+  }
+  return derived;
+}
+
+function resolveDisplayedScore(testCase: ImpactedTestCase): number | null {
+  if (typeof testCase.priority_score === "number" && Number.isFinite(testCase.priority_score)) {
+    return Math.max(0, Math.min(1, testCase.priority_score));
+  }
+  return null;
+}
+
+function buildPriorityScoreNarrative(testCase: ImpactedTestCase, score: number | null): string {
+  if (score === null) {
+    return "Score is computed from graph trace strength, change-match confidence, coverage alignment, defect risk, and path directness penalties/bonuses.";
   }
 
-  return details;
+  const priority = testCase.priority || "Medium";
+  const factorCount = testCase.priority_factors?.length ?? 0;
+  return `Score ${score.toFixed(2)} produced '${priority}' priority using ${factorCount} scored factor${factorCount === 1 ? "" : "s"} (trace strength, confidence, coverage, risk, and path directness).`;
 }
 
 export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCasesPanelProps) {
@@ -309,6 +324,9 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
       );
     });
   }, [excludedSearch, exclusionCandidates]);
+
+  const commonExclusionReason =
+    "Excluded when any condition matches: score < 0.42, average confidence < 0.46, hops >= 3 and confidence < 0.62, hops >= 2 and confidence < 0.5, or inferred edges >= 2 and confidence < 0.58.";
 
   const visibleTestCases = useMemo(
     () => normalizedTestCases.filter((testCase) => !testCase.excluded_from_primary_regression),
@@ -382,9 +400,9 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
     <div className="space-y-4">
       <div className="rounded-xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground shrink-0">Priority logic</span>
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground shrink-0">Scoring logic</span>
           <div className="flex flex-wrap items-center gap-1.5 flex-1">
-            {priorityLogicFactors.map(({ icon: Icon, label, detail }) => (
+            {scoringLogicFactors.map(({ icon: Icon, label, detail }) => (
               <div
                 key={label}
                 title={detail}
@@ -425,7 +443,7 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
           onChange={(e) => setFilterPriority(e.target.value)}
           className="rounded-lg border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
         >
-          <option value="All">All impacted priorities</option>
+          <option value="All">All impacted levels</option>
           {EDITABLE_PRIORITIES.map((priority) => (
             <option key={priority} value={priority}>{priority}</option>
           ))}
@@ -458,8 +476,8 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                 <tr>
                   <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-28">TC ID</th>
                   <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Title</th>
+                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-20">Score</th>
                   <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-36">Impact</th>
-                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-28">Score</th>
                   <th className="px-3 py-2.5 text-right font-medium text-muted-foreground w-24">Actions</th>
                 </tr>
               </thead>
@@ -476,7 +494,10 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                     const summary = resolveTestCaseSummary(testCase);
                     const description = resolveTestCaseDescription(testCase);
                     const styles = priorityStyles[testCase.priority] ?? priorityStyles.Low;
-                    const signalDetails = buildPrioritySignalDetails(testCase);
+                    const evidence = buildImpactEvidence(testCase);
+                    const primaryReason = (testCase.impact_primary_reason || testCase.impact_reason || "").trim();
+                    const displayedScore = resolveDisplayedScore(testCase);
+                    const scoreNarrative = buildPriorityScoreNarrative(testCase, displayedScore);
 
                     return (
                       <Fragment key={testCase.test_case_id}>
@@ -496,11 +517,22 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                           </td>
                           <td className="px-3 py-2.5 min-w-0">
                             <div className="space-y-1">
-                              <p className="font-medium text-foreground break-words">{title}</p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-medium text-foreground break-words">{title}</p>
+                              </div>
                               {summary && (
                                 <p className="text-xs text-muted-foreground line-clamp-2">{summary}</p>
                               )}
                             </div>
+                          </td>
+                          <td className="px-3 py-2.5 align-top">
+                            {displayedScore !== null ? (
+                              <Badge variant="outline" className="text-xs font-mono">
+                                {displayedScore.toFixed(2)}
+                              </Badge>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
                           </td>
                           <td className="px-3 py-2.5 align-top">
                             <div className="flex flex-wrap items-center gap-2">
@@ -508,15 +540,6 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                                 {priorityChip(testCase.priority)}
                               </span>
                             </div>
-                          </td>
-                          <td className="px-3 py-2.5 align-top">
-                            {typeof testCase.priority_score === "number" ? (
-                              <Badge variant="outline" className="text-xs font-mono">
-                                {testCase.priority_score.toFixed(2)}
-                              </Badge>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">—</span>
-                            )}
                           </td>
                           <td className="px-2 py-2.5 align-top" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1">
@@ -537,12 +560,12 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                               <div className="space-y-4 text-sm max-w-6xl">
                                 <div className="space-y-3">
                                   <div className={cn("rounded-xl border p-3", styles.badge)}>
-                                    <h4 className="mb-1 font-semibold">Why this priority</h4>
-                                    <p className="text-sm text-foreground/90">{testCase.impact_reason}</p>
+                                    <h4 className="mb-1 font-semibold">Scoring Rationale</h4>
+                                    <p className="text-sm text-foreground/90">{scoreNarrative}</p>
                                   </div>
 
                                   <div className="rounded-xl border bg-background p-3">
-                                    <h4 className="mb-2 font-semibold text-muted-foreground">Priority Factors</h4>
+                                    <h4 className="mb-2 font-semibold text-muted-foreground">Scoring Factors</h4>
                                     {testCase.priority_factors && testCase.priority_factors.length > 0 ? (
                                       <ul className="space-y-1 text-foreground/90 mb-3">
                                         {testCase.priority_factors.map((factor) => (
@@ -552,19 +575,25 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                                           </li>
                                         ))}
                                       </ul>
-                                    ) : null}
+                                    ) : (
+                                      <div className="rounded-lg border border-dashed bg-muted/30 px-3 py-4 text-xs text-muted-foreground mb-3">
+                                        No factorized scoring breakdown available.
+                                      </div>
+                                    )}
 
-                                    <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                                      {signalDetails.length > 0 ? signalDetails.map((detail) => (
-                                        <div key={detail.label} className="rounded-lg border bg-muted/40 px-3 py-2">
-                                          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{detail.label}</p>
-                                          <p className="text-sm font-medium text-foreground break-words">{detail.value}</p>
-                                        </div>
-                                      )) : (
-                                        <div className="rounded-lg border border-dashed bg-muted/30 px-3 py-4 text-xs text-muted-foreground">
-                                          No additional graph signals available.
-                                        </div>
-                                      )}
+                                    <div className="grid gap-2 md:grid-cols-2">
+                                      <div className="rounded-lg border bg-muted/40 px-3 py-2">
+                                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Score Driver</p>
+                                        <p className="text-sm font-medium text-foreground break-words">
+                                          {testCase.priority_factors?.[0] || primaryReason || "Primary score driver unavailable."}
+                                        </p>
+                                      </div>
+                                      <div className="rounded-lg border bg-muted/40 px-3 py-2">
+                                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Score Constraint</p>
+                                        <p className="text-sm font-medium text-foreground break-words">
+                                          {testCase.priority_factors?.find((factor) => factor.includes("-") || factor.toLowerCase().includes("penalty")) || "No explicit penalty factor recorded."}
+                                        </p>
+                                      </div>
                                     </div>
                                   </div>
                                 </div>
@@ -641,7 +670,7 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
           <DialogHeader>
             <DialogTitle>Excluded TestCases</DialogTitle>
             <DialogDescription>
-              Review excluded candidates and add them back to the impacted regression set with the impact level you choose.
+              Review excluded candidates and add them back to the impacted regression set with the impact you choose.
             </DialogDescription>
           </DialogHeader>
 
@@ -687,6 +716,11 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
               />
             </div>
 
+            <div className="rounded-xl border bg-muted/10 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Exclusion reason</p>
+              <p className="text-sm text-foreground/90">{commonExclusionReason}</p>
+            </div>
+
             <div className="rounded-xl border overflow-hidden">
               <div className="max-h-[420px] overflow-y-auto">
                 <table className="w-full text-sm">
@@ -694,14 +728,13 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                     <tr>
                       <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-28">TC ID</th>
                       <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Title</th>
-                      <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-40">Suggested impact</th>
                       <th className="px-3 py-2.5 text-right font-medium text-muted-foreground w-24">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {visibleExcludedCandidates.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="px-4 py-10 text-center text-muted-foreground text-sm">
+                        <td colSpan={3} className="px-4 py-10 text-center text-muted-foreground text-sm">
                           No excluded test cases available.
                         </td>
                       </tr>
@@ -712,19 +745,6 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                           <td className="px-3 py-2.5 align-top">
                             <div className="space-y-1">
                               <p className="font-medium text-foreground break-words">{resolveTestCaseTitle(testCase)}</p>
-                              {testCase.exclusion_reason && (
-                                <p className="text-xs text-muted-foreground">{testCase.exclusion_reason}</p>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-3 py-2.5 align-top">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className={cn(
-                                "px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap",
-                                (priorityStyles[getSuggestedPriority(testCase)] ?? priorityStyles.Medium).badge,
-                              )}>
-                                {priorityChip(getSuggestedPriority(testCase))}
-                              </span>
                             </div>
                           </td>
                           <td className="px-3 py-2.5 text-right align-top">
@@ -753,7 +773,7 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
           <DialogHeader>
             <DialogTitle>Select Impact</DialogTitle>
             <DialogDescription>
-              Choose the impact level for {pendingAddCase?.test_case_id} before adding it back to the impacted test cases table.
+              Choose the impact for {pendingAddCase?.test_case_id} before adding it back to the impacted test cases table.
             </DialogDescription>
           </DialogHeader>
 
