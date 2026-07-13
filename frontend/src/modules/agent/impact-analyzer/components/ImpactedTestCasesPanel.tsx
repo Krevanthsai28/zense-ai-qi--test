@@ -558,16 +558,6 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                             <td colSpan={5} className="px-5 py-4">
                               <div className="space-y-4 text-sm max-w-6xl">
                                 <div className="space-y-3">
-                                  {testCase.priority_reason && (
-                                    <div className="rounded-xl border bg-primary/5 px-3 py-2">
-                                      <h4 className="mb-1 font-semibold">Execution Priority</h4>
-                                      <p className="text-sm text-foreground/90">
-                                        {typeof testCase.priority_rank === "number" ? `#${testCase.priority_rank} · ` : ""}
-                                        {testCase.priority_reason}
-                                      </p>
-                                    </div>
-                                  )}
-
                                   <div className={cn("rounded-xl border p-3", styles.badge)}>
                                     <h4 className="mb-1 font-semibold">Scoring Rationale</h4>
                                     <p className="text-sm text-foreground/90">{scoreNarrative}</p>

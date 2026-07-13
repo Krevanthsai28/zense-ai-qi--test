@@ -822,6 +822,21 @@ function collectPathArtifacts(pathNodes: TraceNodeRef[]): {
   };
 }
 
+function collectDirectlyLinkedDefectIds(
+  nodeById: Map<string, GraphNode>,
+  adjacency: Map<string, Array<NonNullable<PathStep["via"]>>>,
+  testNodeId: string,
+): string[] {
+  const defectIds = new Set<string>();
+  for (const via of adjacency.get(testNodeId) ?? []) {
+    const neighborNode = nodeById.get(via.toNodeId);
+    if (neighborNode?.type === "bug") {
+      defectIds.add(labelForTrace(neighborNode));
+    }
+  }
+  return Array.from(defectIds);
+}
+
 function inferCoverageType(pathNodes: TraceNodeRef[], tracePath: GraphTraceSegment[]): string {
   const relationships = new Set(tracePath.map((segment) => segment.relationship));
   if (relationships.has("REVEALED_BY") || pathNodes.some((node) => node.type === "bug")) return "Bug Regression";
@@ -1940,6 +1955,7 @@ async function computeGraphCandidatesForProject(
 
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
   const candidates = new Map<string, GraphImpactCandidate>();
+  const { adjacency } = buildAdjacency(graph);
 
   for (const seed of seedMatches.slice(0, MAX_SEED_MATCHES)) {
     const seedNode = nodeById.get(seed.nodeId);
@@ -1953,6 +1969,10 @@ async function computeGraphCandidatesForProject(
       const { pathNodes, tracePath } = buildTraceData(graph, path.steps);
       const testCaseMetadata = getTestCaseMetadata(testNode);
       const artifacts = collectPathArtifacts(pathNodes);
+      const directDefectIds = collectDirectlyLinkedDefectIds(nodeById, adjacency, testNode.id);
+      if (directDefectIds.length > 0) {
+        artifacts.linkedDefectIds = Array.from(new Set([...artifacts.linkedDefectIds, ...directDefectIds]));
+      }
       const coverageType = inferCoverageType(pathNodes, tracePath);
       const testCaseId = Array.from(canonicalIdsForNode(testNode))[0] ?? testNode.label;
       const testCaseTitle = testCaseMetadata.title ?? testNode.label;
