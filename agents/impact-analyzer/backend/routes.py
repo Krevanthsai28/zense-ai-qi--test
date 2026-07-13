@@ -53,7 +53,7 @@ class ImpactedTestCase(BaseModel):
     test_data: Optional[List[str]] = None
     expected_result: Optional[str] = None
     test_steps: Optional[List[str]] = None
-    priority: str  # Mandatory, High, Medium, Exclusions
+    priority: str  # Must Have, Should Have, Could Have, Exclusions
     impact_level: str  # High, Medium, Low
     impact_reason: str
     impact_primary_reason: Optional[str] = None
@@ -391,7 +391,7 @@ def _generate_summary_stats(
         coverage_gaps=coverage_gaps,
         optimization_opportunities=[
             "Consolidate duplicate impacted tests by scenario tag and expected outcome",
-            "Prioritize automation for Mandatory and High impacted tests before broader regression",
+            "Prioritize automation for Must Have and Should Have impacted tests before broader regression",
             "Link generated tests back to affected requirements for traceability coverage",
         ],
     )
@@ -490,11 +490,11 @@ def _kb_search(
 def _infer_priority(text: str) -> str:
     t = text.lower()
     if any(k in t for k in ["critical", "auth", "payment", "security", "login", "p0"]):
-        return "Mandatory"
+        return "Must Have"
     if any(k in t for k in ["high", "session", "transaction", "p1"]):
-        return "High"
+        return "Should Have"
     if any(k in t for k in ["medium", "api", "integration", "p2"]):
-        return "Medium"
+        return "Could Have"
     return "Exclusions"
 
 

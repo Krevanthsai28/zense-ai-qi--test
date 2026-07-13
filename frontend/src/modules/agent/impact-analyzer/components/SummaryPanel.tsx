@@ -227,9 +227,9 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
     .filter(Boolean);
   const fallbackFindings = [
     `This change currently impacts ${stats.total_impacted_test_cases} existing test cases.`,
-    `${stats.high_impact_count} Mandatory/High test cases should be prioritized for immediate regression.`,
-    `${stats.medium_impact_count} Medium-impact tests should run in the next validation wave.`,
-    `${lowCount} Low-priority scenarios can be scheduled as deferred validation.`,
+    `${stats.high_impact_count} Must Have/Should Have test cases should be prioritized for immediate regression.`,
+    `${stats.medium_impact_count} Could Have tests should run in the next validation wave.`,
+    `${lowCount} Nice to Have scenarios can be scheduled as deferred validation.`,
   ];
   const findingPoints = keyFindings.length > 0 ? keyFindings : fallbackFindings;
   const showCrSpecificScenarios = false;
@@ -243,7 +243,7 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
       tone: { grad: "from-indigo-500/15 to-blue-500/5", ring: "ring-indigo-500/20", icon: "text-indigo-600", value: "text-indigo-700" },
     },
     {
-      label: "Mandatory + High",
+      label: "Must Have + Should Have",
       value: stats.high_impact_count,
       sub: `${impactPercentage.toFixed(0)}% of total · run immediately`,
       icon: ShieldAlert,
@@ -252,14 +252,14 @@ export function SummaryPanel({ stats, testCases = [], onGenerateFromBDD, isGener
       bar: "bg-red-500",
     },
     {
-      label: "Medium Impact",
+      label: "Could Have Impact",
       value: stats.medium_impact_count,
       sub: "re-testing needed",
       icon: Timer,
       tone: { grad: "from-amber-500/15 to-orange-500/5", ring: "ring-amber-500/20", icon: "text-amber-600", value: "text-amber-700" },
     },
     {
-      label: "Low / Deferred",
+      label: "Nice to Have / Deferred",
       value: lowCount,
       sub: "run later · review separately",
       icon: CalendarClock,

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { ImpactedTestCase, GeneratedTestCase } from "../types";
+import { formatPriorityLabel } from "../utils/priority-labels";
 
 interface TestCaseTreePanelProps {
   existingTestCases: ImpactedTestCase[];
@@ -138,7 +139,7 @@ export function TestCaseTreePanel({
       })
       .map(([priority, groupedNodes]) => ({
         key: `${prefix}:priority:${priority}`,
-        label: priority,
+        label: formatPriorityLabel(priority),
         nodes: groupedNodes,
       }));
   };

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { GeneratedTestCase, ImpactPriority } from "../types";
+import { formatPriorityLabel } from "../utils/priority-labels";
 
 interface GenerateTestCasesPanelProps {
   generatedTestCases: GeneratedTestCase[];
@@ -28,10 +29,10 @@ interface GenerateTestCasesPanelProps {
 // ── Priority colours (mirror CaseGeni priority scale) ──────────────────────
 
 const PRIORITY_LABEL: Record<string, { label: string; cls: string }> = {
-  Mandatory: { label: "P0 Mandatory", cls: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300" },
-  High:      { label: "P1 High",      cls: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" },
-  Medium:    { label: "P2 Medium",    cls: "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300" },
-  Low:       { label: "P3 Low",       cls: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300" },
+  Mandatory: { label: "P0 Must Have", cls: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300" },
+  High:      { label: "P1 Should Have", cls: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" },
+  Medium:    { label: "P2 Could Have", cls: "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300" },
+  Low:       { label: "P3 Nice to Have", cls: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300" },
 };
 
 const SOURCE_LABEL: Record<string, { label: string; cls: string }> = {
@@ -63,9 +64,8 @@ const APPROVAL_LABEL: Record<"approved" | "rejected" | "pending" | "unset", { la
   unset: { label: "• Untouched", cls: "bg-gray-100 text-gray-600" },
 };
 
-function formatPriorityBadge(priority: ImpactPriority, rank?: number): string {
-  const base = PRIORITY_LABEL[priority]?.label ?? priority;
-  return typeof rank === "number" ? `#${rank} ${base}` : base;
+function formatPriorityBadge(priority: ImpactPriority): string {
+  return PRIORITY_LABEL[priority]?.label ?? priority;
 }
 
 // ── Inline edit modal ────────────────────────────────────────────────────────
@@ -140,7 +140,7 @@ function EditModal({ tc, onSave, onClose }: EditModalProps) {
                 className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
               >
                 {(["Mandatory", "High", "Medium", "Low"] as ImpactPriority[]).map((p) => (
-                  <option key={p} value={p}>{p}</option>
+                  <option key={p} value={p}>{formatPriorityLabel(p)}</option>
                 ))}
               </select>
             </div>
@@ -422,10 +422,10 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
           <PillCount label="Coverage Gaps" count={counts.gap} cls={SOURCE_LABEL.coverage_gap.cls} />
         )}
         <span className="text-muted-foreground">·</span>
-        {counts.mandatory > 0 && <PillCount label="Mandatory" count={counts.mandatory} cls={PRIORITY_LABEL.Mandatory.cls} />}
-        {counts.high > 0      && <PillCount label="High"      count={counts.high}      cls={PRIORITY_LABEL.High.cls} />}
-        {counts.medium > 0    && <PillCount label="Medium"    count={counts.medium}    cls={PRIORITY_LABEL.Medium.cls} />}
-        {counts.low > 0       && <PillCount label="Low"       count={counts.low}       cls={PRIORITY_LABEL.Low.cls} />}
+        {counts.mandatory > 0 && <PillCount label={formatPriorityLabel("Mandatory")} count={counts.mandatory} cls={PRIORITY_LABEL.Mandatory.cls} />}
+        {counts.high > 0      && <PillCount label={formatPriorityLabel("High")} count={counts.high} cls={PRIORITY_LABEL.High.cls} />}
+        {counts.medium > 0    && <PillCount label={formatPriorityLabel("Medium")} count={counts.medium} cls={PRIORITY_LABEL.Medium.cls} />}
+        {counts.low > 0       && <PillCount label={formatPriorityLabel("Low")} count={counts.low} cls={PRIORITY_LABEL.Low.cls} />}
         {(counts.approved > 0 || counts.rejected > 0) && <span className="text-muted-foreground">·</span>}
         {counts.approved > 0 && <PillCount label="Approved" count={counts.approved} cls={APPROVAL_LABEL.approved.cls} />}
         {counts.rejected > 0 && <PillCount label="Rejected" count={counts.rejected} cls={APPROVAL_LABEL.rejected.cls} />}
@@ -512,7 +512,7 @@ export function GenerateTestCasesPanel({ generatedTestCases, onChange }: Generat
                       <td className="px-3 py-2.5">
                         <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap",
                           PRIORITY_LABEL[tc.priority]?.cls ?? "bg-gray-100 text-gray-600")}>
-                          {formatPriorityBadge(tc.priority, tc.priority_rank)}
+                          {formatPriorityBadge(tc.priority)}
                         </span>
                       </td>
                       <td className="px-3 py-2.5">

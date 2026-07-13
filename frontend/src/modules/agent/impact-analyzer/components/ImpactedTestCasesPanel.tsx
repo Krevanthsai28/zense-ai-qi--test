@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { ImpactPriority, ImpactedTestCase } from "../types";
+import { formatPriorityLabel } from "../utils/priority-labels";
 
 interface ImpactedTestCasesPanelProps {
   testCases: ImpactedTestCase[];
@@ -189,7 +190,7 @@ function renderLinkedList(title: string, values: string[] | undefined, variant: 
 }
 
 function priorityChip(priority: string): string {
-  return priority;
+  return formatPriorityLabel(priority);
 }
 
 function formatPriorityBadge(testCase: ImpactedTestCase): string {
@@ -420,17 +421,6 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
         </div>
       </div>
 
-      <div className="rounded-xl border border-border bg-card p-3 flex flex-wrap items-center gap-3 text-xs">
-        <span className="font-semibold text-sm">
-          {visibleTestCases.length} impacted test case{visibleTestCases.length !== 1 ? "s" : ""}
-        </span>
-        <span className="text-muted-foreground">·</span>
-        {visibleCounts.mandatory > 0 && <PillCount label="Mandatory" count={visibleCounts.mandatory} cls={priorityStyles.Mandatory.badge} />}
-        {visibleCounts.high > 0 && <PillCount label="High" count={visibleCounts.high} cls={priorityStyles.High.badge} />}
-        {visibleCounts.medium > 0 && <PillCount label="Medium" count={visibleCounts.medium} cls={priorityStyles.Medium.badge} />}
-        {visibleCounts.low > 0 && <PillCount label="Low" count={visibleCounts.low} cls={priorityStyles.Low.badge} />}
-      </div>
-
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -449,7 +439,7 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
         >
           <option value="All">All impacted levels</option>
           {EDITABLE_PRIORITIES.map((priority) => (
-            <option key={priority} value={priority}>{priority}</option>
+            <option key={priority} value={priority}>{formatPriorityLabel(priority)}</option>
           ))}
         </select>
         {(search || filterPriority !== "All") && (
@@ -482,14 +472,13 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                   <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Title</th>
                   <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-20">Score</th>
                   <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-40">Priority</th>
-                  <th className="px-3 py-2.5 text-left font-medium text-muted-foreground w-24">Impact</th>
                   <th className="px-3 py-2.5 text-right font-medium text-muted-foreground w-24">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredVisibleTestCases.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                    <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground text-sm">
                       No impacted test cases match the current filters.
                     </td>
                   </tr>
@@ -551,13 +540,6 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                               </span>
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 align-top">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap border bg-background text-foreground/80">
-                                {testCase.impact_level}
-                              </span>
-                            </div>
-                          </td>
                           <td className="px-2 py-2.5 align-top" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1">
                               <button
@@ -573,7 +555,7 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
 
                         {expandedId === testCase.test_case_id && (
                           <tr className="bg-muted/20">
-                            <td colSpan={6} className="px-5 py-4">
+                            <td colSpan={5} className="px-5 py-4">
                               <div className="space-y-4 text-sm max-w-6xl">
                                 <div className="space-y-3">
                                   {testCase.priority_reason && (
@@ -818,7 +800,7 @@ export function ImpactedTestCasesPanel({ testCases, onChange }: ImpactedTestCase
                 className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
               >
                 {EDITABLE_PRIORITIES.map((priority) => (
-                  <option key={priority} value={priority}>{priority}</option>
+                  <option key={priority} value={priority}>{formatPriorityLabel(priority)}</option>
                 ))}
               </select>
             </div>

@@ -32,6 +32,7 @@ import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { getAgentDisplayName, getNextAgentInPipeline, resolveAgentRoute } from "@/modules/project/utils/agent-routes";
 import { toast } from "sonner";
+import { formatPriorityLabel } from "../utils/priority-labels";
 
 const TAB_CONFIG = {
   summary: {
@@ -689,13 +690,34 @@ export function ImpactAnalyzerWorkspace() {
               <div className="flex flex-col gap-3 rounded-2xl border bg-gradient-to-r from-primary/5 via-background to-violet-500/5 p-5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex flex-col gap-2">
                   <h2 className="text-xl font-semibold">Test Cases Impacted by Change</h2>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(() => {
+                      const visibleImpacted = displayResult.impacted_test_cases?.filter((tc) => !tc.excluded_from_primary_regression) ?? [];
+                      const priorityCounts = [
+                        { key: "Mandatory", count: visibleImpacted.filter((tc) => tc.priority === "Mandatory").length },
+                        { key: "High", count: visibleImpacted.filter((tc) => tc.priority === "High").length },
+                        { key: "Medium", count: visibleImpacted.filter((tc) => tc.priority === "Medium").length },
+                        { key: "Low", count: visibleImpacted.filter((tc) => tc.priority === "Low").length },
+                      ];
+
+                      return (
+                        <>
                     <Badge variant="outline" className="font-mono text-xs">
-                      {(displayResult.impacted_test_cases?.filter((tc) => !tc.excluded_from_primary_regression)?.length ?? 0)} impacted tests
+                      {visibleImpacted.length} impacted tests
                     </Badge>
+                    {priorityCounts.map(({ key, count }) => (
+                      count > 0 ? (
+                        <Badge key={key} variant="outline" className="text-xs">
+                          {formatPriorityLabel(key)}: {count}
+                        </Badge>
+                      ) : null
+                    ))}
                     <Badge variant="outline" className="font-mono text-xs">
                       {(displayResult.impacted_test_cases?.filter((tc) => tc.excluded_from_primary_regression)?.length ?? 0)} exclusions
                     </Badge>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
