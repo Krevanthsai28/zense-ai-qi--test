@@ -9329,16 +9329,31 @@ function pruneIsolatedBusinessRuleAndRoleNodes(graph: KnowledgeGraph): void {
 
 export async function getKnowledgeGraph(
   projectId: string,
-  options?: { forceRebuild?: boolean; preferSnapshotOnly?: boolean },
+  options?: {
+    forceRebuild?: boolean;
+    preferSnapshotOnly?: boolean;
+    onProgress?: (stage: string, percent: number) => void;
+  },
 ): Promise<KnowledgeGraph> {
   const forceRebuild = options?.forceRebuild === true;
   const preferSnapshotOnly = options?.preferSnapshotOnly === true;
+  const onProgress = options?.onProgress;
+  const report = (stage: string, percent: number) => {
+    try {
+      onProgress?.(stage, percent);
+    } catch {
+      // Progress display must never break the graph build.
+    }
+  };
+
+  report('Fetching documents and trace links', 5);
   const [itemsResponse, links] = await Promise.all([
     listItems(projectId, { limit: 1000 }),
     getTraceLinks(projectId),
   ]);
   const items = itemsResponse.items;
   const ruleSelectionSourceItems = items.filter((item) => shouldItemCreateBusinessRules(item));
+  report('Selecting business rules', 16);
   const llmBusinessRuleSelections = await getLLMBusinessRuleLineSelections(projectId, ruleSelectionSourceItems);
   const itemsWithRuleSelections = applyBusinessRuleLineSelectionsToItems(items, llmBusinessRuleSelections);
   // Process ALL items for business capability extraction, not just enterprise_spec,
@@ -9403,6 +9418,7 @@ export async function getKnowledgeGraph(
 
     if (!forceRebuild) {
       try {
+        report('Checking for a saved graph snapshot', 20);
         const snapshot = await apiGet<ProjectGraphSnapshotResponse>(`/projects/${projectId}/knowledge-graph`);
         const expectedSchemaVersion = `${GRAPH_BUILD_VERSION}:${EXTRACTION_PROMPT_VERSION}`;
         if (
@@ -9421,6 +9437,7 @@ export async function getKnowledgeGraph(
             edgeCount: snapshot.graph.edges.length,
           });
           graphBuildCache.set(graphCacheKey, snapshot.graph);
+          report('Graph ready', 100);
           return snapshot.graph;
         }
 
@@ -9468,6 +9485,7 @@ export async function getKnowledgeGraph(
     });
 
   // Stage 1: Build baseline enterprise ontology from enterprise specs and other non-constrained docs.
+  report('Extracting entities and capabilities from documents', 32);
   await appendEnterpriseExtractionForItems(
     graph,
     baselineSeedItems,
@@ -9495,7 +9513,11 @@ export async function getKnowledgeGraph(
   if (constrainedItems.length > 0) {
     // Stage 2: Constrained classes must only map within their allowed relation families.
     // If no enterprise baseline exists, constrained classes can only contribute their own nodes.
-    for (const item of constrainedItems) {
+    for (const [constrainedIndex, item] of constrainedItems.entries()) {
+      report(
+        `Mapping relationships (${constrainedIndex + 1}/${constrainedItems.length})`,
+        56 + Math.round((constrainedIndex / constrainedItems.length) * 20),
+      );
       const cls = inferExtractionClass(item);
       if (!hasEnterpriseBaseline && cls !== 'user_story') {
         // Without baseline, test case/defect can only materialize their own node identity.
@@ -9510,10 +9532,12 @@ export async function getKnowledgeGraph(
   pruneIsolatedBusinessRuleAndRoleNodes(graph);
 
   attachTraceLinks(graph, links);
+  report('Linking related concepts', 78);
   await appendIntraTypeRelationsWithLLM(graph, itemsWithRuleSelections);
   appendImpactHopRelations(graph);
   attachProjectUmbrellaNode(graph, projectId);
 
+  report('Deduplicating capabilities', 86);
   const capabilityCanonicalMap = await getLLMCapabilityCanonicalMap(projectId, graph);
   const mergedCapabilityCount = applyLLMCapabilityDedupMappings(graph, capabilityCanonicalMap);
   if (mergedCapabilityCount > 0) {
@@ -9541,6 +9565,7 @@ export async function getKnowledgeGraph(
   }
 
   // Deterministic ordering
+  report('Assembling and saving the graph', 93);
   graph.nodes.sort((a, b) => {
     const typeCmp = a.type.localeCompare(b.type);
     if (typeCmp !== 0) return typeCmp;
@@ -9604,6 +9629,7 @@ export async function getKnowledgeGraph(
     });
   }
 
+  report('Graph ready', 100);
   return graph;
   })().finally(() => {
     buildInProgress.delete(buildKey);

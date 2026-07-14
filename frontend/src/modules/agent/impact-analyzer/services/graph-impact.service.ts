@@ -1182,6 +1182,7 @@ function computeGeneratedPrioritySignals(changeRequest: string, testCase: Genera
     High: 0.8,
     Medium: 0.58,
     Low: 0.36,
+    Exclusions: 0.2,
   }[testCase.priority] ?? 0.58;
 
   const sourceSignal = testCase.source === "bdd_generated" ? 0.18 : 0.1;

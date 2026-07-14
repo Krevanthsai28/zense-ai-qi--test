@@ -5,7 +5,7 @@ import { Position, type Node, type Edge } from '@xyflow/react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { AgentLoading } from '@/components/ui/agent-loading';
+import { GraphBuildProgress } from './GraphBuildProgress';
 import {
   Select,
   SelectContent,
@@ -1219,6 +1219,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [sideInfo, setSideInfo] = useState<GraphSideInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [buildProgress, setBuildProgress] = useState<{ stage: string; percent: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedModuleId, setSelectedModuleId] = useState<string>('all');
   const [selectedComponentId, setSelectedComponentId] = useState<string>('all');
@@ -1382,10 +1383,16 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     }
 
     try {
-      if (!cachedGraph) setLoading(true);
+      if (!cachedGraph) {
+        setBuildProgress(null);
+        setLoading(true);
+      }
       setError(null);
       const [data, itemList] = await Promise.all([
-        getKnowledgeGraph(projectId, { forceRebuild }),
+        getKnowledgeGraph(projectId, {
+          forceRebuild,
+          onProgress: (stage, percent) => setBuildProgress({ stage, percent }),
+        }),
         listItems(projectId, { limit: 1000 }),
       ]);
 
@@ -1779,9 +1786,9 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
   if (loading) {
     return (
-      <AgentLoading
-        message="Loading knowledge graph…"
-        subMessage="Fetching graph data and computing relationships"
+      <GraphBuildProgress
+        stage={buildProgress?.stage ?? 'Fetching documents and trace links'}
+        percent={buildProgress?.percent ?? 0}
       />
     );
   }
