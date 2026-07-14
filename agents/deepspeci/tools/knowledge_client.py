@@ -12,6 +12,12 @@ from typing import Optional, List, Dict, Any
 # Default Knowledge Base URL (can be overridden via environment)
 KB_BASE_URL = os.getenv("KB_BASE_URL", "http://localhost:8009")
 
+# Projects with at most this many items get ALL their content included
+# (no similarity ranking, so nothing can be dropped) instead of top-K search.
+# Above this, top-K search is used since exhaustive inclusion would blow up
+# prompt size for little added benefit.
+SMALL_PROJECT_ITEM_THRESHOLD = 150
+
 def get_embedding_integration_config() -> Optional[Dict[str, Any]]:
     """
     Load embedding integration config from environment variables.
@@ -136,6 +142,49 @@ class KnowledgeBaseClient:
         except Exception as e:
             print(f"[KnowledgeBaseClient] Search failed (project={project_id!r}): {e}")
             return {"items": [], "error": str(e)}
+
+    def list_all_items(self, project_id: str, limit: int) -> Dict[str, Any]:
+        """
+        List up to `limit` items for a project with NO similarity ranking —
+        used to fetch a project's entire content when it's small enough that
+        exhaustive inclusion beats top-K search (top-K can drop a fact-bearing
+        chunk that never scores highly enough against a generic query).
+
+        Returns {"items": [...], "total_count": int}. total_count reflects the
+        project's TRUE total regardless of `limit`, so callers can tell
+        whether this call actually captured everything.
+        """
+        try:
+            response = self._get_client().get(
+                f"{self.base_url}/api/items/{project_id}",
+                params={"limit": limit},
+            )
+            response.raise_for_status()
+            data = response.json() or {}
+            items = data.get("items") or data.get("results") or data.get("chunks") or []
+            norm = [
+                {
+                    "title": it.get("title") or it.get("source") or it.get("document") or "",
+                    "content": it.get("content") or it.get("text") or it.get("chunk") or "",
+                    "agent_source": it.get("agent_source", ""),
+                    "content_type": it.get("content_type", ""),
+                    "similarity_score": it.get("score") or it.get("similarity_score") or None,
+                    "external_id": it.get("external_id", ""),
+                    "external_url": it.get("external_url", ""),
+                    "metadata": it.get("metadata", {}),
+                }
+                for it in items
+                if isinstance(it, dict)
+            ]
+            total_count = data.get("total_count", len(norm))
+            print(
+                f"[KnowledgeBaseClient] /api/items project={project_id!r} "
+                f"returned {len(norm)}/{total_count} item(s)"
+            )
+            return {"items": norm, "total_count": total_count}
+        except Exception as e:
+            print(f"[KnowledgeBaseClient] list_all_items failed (project={project_id!r}): {e}")
+            return {"items": [], "total_count": 0, "error": str(e)}
 
     def smart_search(
         self,
@@ -436,14 +485,41 @@ def retrieve_knowledge_context(
                     context_parts.append(content)
     
     # ── Step 2: Get Project-Specific Knowledge for each non-global project ──
+    # Prefer the caller-supplied query (typically the source document text) so
+    # search matches on actual content instead of generic domain/doc_type terms.
+    project_query = query or f"{domain} {doc_type} requirements guidelines templates acceptance criteria"
     for project_id in project_ids:
         if project_id == "global":
             continue  # Already handled above
-            
+
+        # Small projects: include EVERYTHING, no similarity ranking — top-K
+        # search can drop a fact-bearing chunk (e.g. one field's validation
+        # rule) that never scores highly enough against a generic query.
+        # Large projects: fall back to top-K search to bound prompt size.
+        listing = client.list_all_items(project_id, limit=SMALL_PROJECT_ITEM_THRESHOLD + 1)
+        total_count = listing.get("total_count", 0)
+        if listing.get("items") and total_count <= SMALL_PROJECT_ITEM_THRESHOLD:
+            print(
+                f"[Knowledge Base] Project '{project_id}' has {total_count} items "
+                f"(<= {SMALL_PROJECT_ITEM_THRESHOLD}) — including ALL of them, no ranking",
+                flush=True,
+            )
+            context_parts.append(
+                f"\n\n=== PROJECT KNOWLEDGE ({project_id.upper()}) — ALL {total_count} ITEMS ==="
+            )
+            for item in listing["items"]:
+                context_parts.append(f"\n📁 {item.get('title', 'Untitled')}")
+                content = item.get('content', '')[:2000]
+                if content:
+                    context_parts.append(content)
+            continue
+
         result = client.search(
-            query=f"{domain} {doc_type} requirements guidelines templates acceptance criteria",
+            query=project_query,
             project_id=project_id,
-            limit=5,
+            limit=8,  # Wide enough that a multi-field story (e.g. first name +
+                      # surname + phone) doesn't have one field's chunk squeezed
+                      # out by others competing for a small top-N.
             min_score=0.1,  # Semantic similarity threshold (lower = more results)
             integration=integration,  # Pass embedding config for correct provider
         )
@@ -456,10 +532,12 @@ def retrieve_knowledge_context(
                     context_parts.append(content)
 
     # ── Step 3: Get Connector-Specific Knowledge (e.g., Azure AI Search / Guidewire) ──
+    # Also prefers the caller-supplied query for the same reason as Step 2.
     if connector_ids:
+        connector_query = query or f"{domain} {doc_type} requirements guidelines acceptance criteria"
         print(f"[Knowledge Base] Querying connector data sources: {connector_ids}", flush=True)
         result = client.search(
-            query=f"{domain} {doc_type} requirements guidelines acceptance criteria",
+            query=connector_query,
             project_id=None,
             limit=8,
             min_score=0.15,  # Lower threshold for external connector docs
@@ -473,29 +551,6 @@ def retrieve_knowledge_context(
                 content = item.get('content', '')[:500]
                 if content:
                     context_parts.append(content)
-
-    # ── Step 4: Handle specific query if provided ──
-    if query:
-        # Search in all selected projects
-        for pid in project_ids:
-            specific_results = client.search(query=query, project_id=pid, limit=2, integration=integration)
-            if specific_results.get("items"):
-                context_parts.append(f"\n\n=== SEARCH RESULTS ({pid.upper()}) ===")
-                for item in specific_results["items"]:
-                    context_parts.append(f"\n🔍 {item.get('title', 'Untitled')}")
-                    content = item.get('content', '')[:300]
-                    if content:
-                        context_parts.append(content)
-        # Also search connectors with specific query
-        if connector_ids:
-            specific_results = client.search(query=query, project_id=None, limit=3, min_score=0.15, data_source_ids=connector_ids, integration=integration)
-            if specific_results.get("items"):
-                context_parts.append("\n\n=== CONNECTOR SEARCH RESULTS ===")
-                for item in specific_results["items"]:
-                    context_parts.append(f"\n🔍 {item.get('title', 'Untitled')}")
-                    content = item.get('content', '')[:300]
-                    if content:
-                        context_parts.append(content)
 
     context = "\n".join(context_parts)
     

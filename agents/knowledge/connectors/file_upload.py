@@ -4,6 +4,7 @@ ZenseAI.QI Knowledge Service - File Upload Handler
 Handles file uploads and extracts content from various file types.
 """
 
+import csv
 import hashlib
 import io
 import mimetypes
@@ -208,6 +209,9 @@ class FileUploadHandler(BaseConnector):
 
         elif content_type == "text/html" or suffix in (".html", ".htm"):
             return self._extract_html(file_path)
+
+        elif content_type == "text/csv" or suffix == ".csv":
+            return self._extract_csv(file_path)
 
         elif content_type.startswith("image/") or suffix in (".png", ".jpg", ".jpeg", ".tiff", ".bmp"):
             return self._extract_image_ocr(file_path)
@@ -643,6 +647,38 @@ class FileUploadHandler(BaseConnector):
 
         return "\n\n".join(slide_parts)
 
+    def _extract_csv(self, file_path: Path) -> str:
+        """Extract CSV content as one labeled block per data row (Column: Value
+        pairs), so downstream chunking can keep each row semantically intact
+        instead of character-splitting across row/column boundaries."""
+        with file_path.open("r", encoding="utf-8-sig", newline="") as f:
+            sample = f.read(4096)
+            f.seek(0)
+            try:
+                dialect = csv.Sniffer().sniff(sample)
+            except csv.Error:
+                dialect = csv.excel
+            reader = csv.reader(f, dialect)
+            rows = [row for row in reader if any(cell.strip() for cell in row)]
+
+        if not rows:
+            return "[Empty CSV file]"
+
+        header, *data_rows = rows
+        row_blocks = []
+        for row_num, row in enumerate(data_rows, start=1):
+            fields = []
+            for col_idx, value in enumerate(row):
+                value = value.strip()
+                if not value:
+                    continue
+                col_name = header[col_idx].strip() if col_idx < len(header) else f"Column {col_idx + 1}"
+                fields.append(f"{col_name}: {value}")
+            if fields:
+                row_blocks.append(f"--- Row {row_num} ---\n" + "\n".join(fields))
+
+        return "\n\n".join(row_blocks) if row_blocks else "[No data rows found in CSV]"
+
     def _extract_html(self, file_path: Path) -> str:
         """Extract text from HTML file."""
         html_content = file_path.read_text(encoding="utf-8")
@@ -672,6 +708,13 @@ class FileUploadHandler(BaseConnector):
 
     def _determine_content_type(self, filename: str, content: str) -> str:
         """Determine content type based on filename and content."""
+        # CSV/tabular uploads always get row-based chunking (one row = one
+        # chunk) regardless of buzzwords in cell text, so records like
+        # per-field validation rules stay intact instead of being
+        # character-split or misrouted to a section/requirement chunker.
+        if Path(filename).suffix.lower() == ".csv":
+            return "structured_data"
+
         stem = Path(filename).stem.lower()
         normalized_name = re.sub(r"[^a-z0-9]+", " ", stem).strip()
         filename_tokens = set(normalized_name.split())
