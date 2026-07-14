@@ -147,6 +147,11 @@ export type SourceProvider = Prisma.SourceProviderModel
  */
 export type TenantSourceConfig = Prisma.TenantSourceConfigModel
 /**
+ * Model KBConnector
+ * 
+ */
+export type KBConnector = Prisma.KBConnectorModel
+/**
  * Model VisualDetectorRun
  * 
  */

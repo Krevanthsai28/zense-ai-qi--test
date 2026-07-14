@@ -206,9 +206,9 @@ class TraceabilityEngine:
                 target_id=str(target.id),
                 target_title=target.title,
                 target_type=target.content_type.value,
-                relationship=rel.relationship_type,
+                relationship=rel.relationship_type.value if hasattr(rel.relationship_type, "value") else str(rel.relationship_type),
                 confidence=rel.confidence_score,
-                auto_inferred=rel.auto_inferred,
+                auto_inferred=bool(getattr(rel, "auto_inferred", False)),
             ))
 
         return links

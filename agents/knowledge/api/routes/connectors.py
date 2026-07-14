@@ -10,8 +10,9 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
+from pydantic import ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,8 +22,10 @@ from db import (
     ConnectorType as DBConnectorType,
     Project,
     KnowledgeItem,
+    KnowledgeRelationship,
     AgentSource,
     ContentType as DBContentType,
+    RelationshipType,
     SyncStatus as DBSyncStatus,
 )
 from core.embeddings import get_embedding_service, EmbeddingService, set_embedding_config, clear_embedding_config
@@ -83,6 +86,55 @@ def _read_connector_config(data_source: DataSource) -> Dict[str, Any]:
     return {}
 
 
+def _normalize_credentials(creds: Dict[str, Any]) -> Dict[str, Any]:
+    normalized = dict(creds or {})
+
+    alias_map = {
+        "apiToken": "api_token",
+        "baseUrl": "base_url",
+        "adminKey": "admin_key",
+        "indexName": "index_name",
+    }
+
+    for alias, canonical in alias_map.items():
+        if canonical not in normalized and alias in normalized:
+            normalized[canonical] = normalized[alias]
+
+    return normalized
+
+
+def _normalize_filters(filters: Dict[str, Any]) -> Dict[str, Any]:
+    normalized = dict(filters or {})
+
+    alias_map = {
+        "projectKeys": "project_keys",
+        "issueTypes": "issue_types",
+        "sprintIds": "sprint_ids",
+        "includeComments": "include_comments",
+        "spaceKeys": "space_keys",
+        "pageIds": "page_ids",
+        "contentTypes": "content_types",
+        "labelFilter": "label_filter",
+        "includeIssues": "include_issues",
+        "includePrs": "include_prs",
+        "includeDocs": "include_docs",
+        "includeReadme": "include_readme",
+        "issueLabels": "issue_labels",
+        "maxDepth": "max_depth",
+        "maxPages": "max_pages",
+        "followExternal": "follow_external",
+        "allowedDomains": "allowed_domains",
+        "maxFileSizeMb": "max_file_size_mb",
+        "enableOcr": "enable_ocr",
+    }
+
+    for alias, canonical in alias_map.items():
+        if canonical not in normalized and alias in normalized:
+            normalized[canonical] = normalized[alias]
+
+    return normalized
+
+
 async def _azure_live_document_count(creds: Dict[str, Any]) -> Optional[int]:
     """Query an Azure AI Search index for its live document count.
 
@@ -115,17 +167,19 @@ async def _azure_live_document_count(creds: Dict[str, Any]) -> Optional[int]:
 
 class ConnectorCredentials(BaseModel):
     """Connector credentials."""
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
     # Jira/Confluence
     server: Optional[str] = None
     email: Optional[str] = None
-    api_token: Optional[str] = None
+    api_token: Optional[str] = Field(default=None, alias="apiToken")
     # GitHub
     token: Optional[str] = None
-    base_url: Optional[str] = None
+    base_url: Optional[str] = Field(default=None, alias="baseUrl")
     # Azure AI Search
     endpoint: Optional[str] = None
-    admin_key: Optional[str] = None
-    index_name: Optional[str] = None
+    admin_key: Optional[str] = Field(default=None, alias="adminKey")
+    index_name: Optional[str] = Field(default=None, alias="indexName")
     # Generic
     headers: Optional[Dict[str, str]] = None
     cookies: Optional[Dict[str, str]] = None
@@ -133,31 +187,79 @@ class ConnectorCredentials(BaseModel):
 
 class ConnectorFilters(BaseModel):
     """Connector filters."""
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
     # Jira
-    project_keys: Optional[List[str]] = None
-    issue_types: Optional[List[str]] = None
+    project_keys: Optional[List[str]] = Field(default=None, alias="projectKeys")
+    issue_types: Optional[List[str]] = Field(default=None, alias="issueTypes")
+    sprint_ids: Optional[List[str]] = Field(default=None, alias="sprintIds")
     jql: Optional[str] = None
-    include_comments: bool = True
+    include_comments: bool = Field(default=False, alias="includeComments")
     # Confluence
-    space_keys: Optional[List[str]] = None
-    content_types: Optional[List[str]] = None
-    label_filter: Optional[List[str]] = None
+    space_keys: Optional[List[str]] = Field(default=None, alias="spaceKeys")
+    page_ids: Optional[List[str]] = Field(default=None, alias="pageIds")
+    content_types: Optional[List[str]] = Field(default=None, alias="contentTypes")
+    label_filter: Optional[List[str]] = Field(default=None, alias="labelFilter")
     # GitHub
     repos: Optional[List[str]] = None
-    include_issues: bool = True
-    include_prs: bool = True
-    include_docs: bool = True
-    include_readme: bool = True
-    issue_labels: Optional[List[str]] = None
+    include_issues: bool = Field(default=True, alias="includeIssues")
+    include_prs: bool = Field(default=True, alias="includePrs")
+    include_docs: bool = Field(default=True, alias="includeDocs")
+    include_readme: bool = Field(default=True, alias="includeReadme")
+    issue_labels: Optional[List[str]] = Field(default=None, alias="issueLabels")
     # URL Crawler
     urls: Optional[List[str]] = None
-    max_depth: int = 1
-    max_pages: int = 100
-    follow_external: bool = False
-    allowed_domains: Optional[List[str]] = None
+    max_depth: int = Field(default=1, alias="maxDepth")
+    max_pages: int = Field(default=100, alias="maxPages")
+    follow_external: bool = Field(default=False, alias="followExternal")
+    allowed_domains: Optional[List[str]] = Field(default=None, alias="allowedDomains")
     # File Upload
-    max_file_size_mb: int = 50
-    enable_ocr: bool = False
+    max_file_size_mb: int = Field(default=50, alias="maxFileSizeMb")
+    enable_ocr: bool = Field(default=False, alias="enableOcr")
+
+
+def _map_connector_content_type(raw_type: str) -> DBContentType:
+    normalized = (raw_type or "").strip().lower()
+    mapping = {
+        "requirement": DBContentType.REQUIREMENT,
+        "epic": DBContentType.REQUIREMENT,
+        "feature": DBContentType.REQUIREMENT,
+        "user_story": DBContentType.USER_STORY,
+        "story": DBContentType.USER_STORY,
+        "task": DBContentType.USER_STORY,
+        "sub-task": DBContentType.USER_STORY,
+        "sub_task": DBContentType.USER_STORY,
+        "test_case": DBContentType.TEST_CASE,
+        "test": DBContentType.TEST_CASE,
+        "test_scenario": DBContentType.TEST_SCENARIO,
+        "documentation": DBContentType.DOCUMENTATION,
+        "doc": DBContentType.DOCUMENTATION,
+        "comment": DBContentType.DOCUMENTATION,
+        "bug": DBContentType.OTHER,
+        "defect": DBContentType.OTHER,
+    }
+    return mapping.get(normalized, DBContentType.OTHER)
+
+
+def _build_relationship_candidates(item: Any, source_item_type: DBContentType) -> List[tuple[str, RelationshipType]]:
+    edges: List[tuple[str, RelationshipType]] = []
+
+    parent_id = getattr(item, "parent_id", None)
+    if parent_id:
+        if source_item_type == DBContentType.TEST_CASE:
+            edges.append((str(parent_id), RelationshipType.TESTS))
+        else:
+            edges.append((str(parent_id), RelationshipType.DERIVES_FROM))
+
+    for child_id in getattr(item, "children_ids", []) or []:
+        if child_id:
+            edges.append((str(child_id), RelationshipType.PARENT_OF))
+
+    for related_id in getattr(item, "related_ids", []) or []:
+        if related_id:
+            edges.append((str(related_id), RelationshipType.REFERENCES))
+
+    return edges
 
 
 class CreateConnectorRequest(BaseModel):
@@ -202,6 +304,25 @@ def _mask_credentials(creds: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _is_masked_secret_placeholder(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    trimmed = value.strip()
+    if not trimmed:
+        return False
+    return trimmed.startswith("\u2022\u2022\u2022\u2022") or trimmed.startswith("****")
+
+
+def _sanitize_incoming_credentials(creds: Dict[str, Any]) -> Dict[str, Any]:
+    sanitized: Dict[str, Any] = {}
+    for key, value in (creds or {}).items():
+        key_l = key.lower()
+        if key_l in _SECRET_KEYS and _is_masked_secret_placeholder(value):
+            continue
+        sanitized[key] = value
+    return sanitized
+
+
 def _connector_config_for_response(data_source: "DataSource") -> tuple[Dict[str, Any], Dict[str, Any]]:
     cfg = _read_connector_config(data_source) or {}
     creds = _mask_credentials(cfg.get("credentials") or {})
@@ -219,6 +340,11 @@ class SyncResponse(BaseModel):
     errors: List[str] = []
     started_at: datetime
     completed_at: Optional[datetime] = None
+
+
+class SyncConnectorRequest(BaseModel):
+    """Optional overrides for sync execution."""
+    credentials: Optional[ConnectorCredentials] = None
 
 
 class TestConnectionRequest(BaseModel):
@@ -376,6 +502,7 @@ async def list_connectors(
 @router.post("/{connector_id}/sync", response_model=SyncResponse)
 async def sync_connector(
     connector_id: UUID,
+    request: Optional[SyncConnectorRequest] = Body(default=None),
     db: AsyncSession = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
@@ -387,6 +514,16 @@ async def sync_connector(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Connector not found"
         )
+
+    if request and request.credentials is not None:
+        cfg = dict(_read_connector_config(data_source) or {})
+        existing_creds = dict(cfg.get("credentials") or {})
+        incoming_creds = _sanitize_incoming_credentials(
+            _normalize_credentials(request.credentials.model_dump(exclude_none=True))
+        )
+        existing_creds.update(incoming_creds)
+        cfg["credentials"] = existing_creds
+        data_source.connection_config = cfg
 
     started_at = datetime.utcnow()
     data_source.sync_status = DBSyncStatus.SYNCING
@@ -420,10 +557,46 @@ async def sync_connector(
         items_failed = 0
         errors = []
 
+        now = datetime.utcnow()
+        external_ids = [str(item.external_id) for item in items if getattr(item, "external_id", None)]
+        existing_by_external_id: Dict[str, KnowledgeItem] = {}
+        if external_ids:
+            existing_result = await db.execute(
+                select(KnowledgeItem).where(
+                    KnowledgeItem.data_source_id == data_source.id,
+                    KnowledgeItem.external_id.in_(external_ids),
+                )
+            )
+            for existing_item in existing_result.scalars().all():
+                if existing_item.external_id:
+                    existing_by_external_id[existing_item.external_id] = existing_item
+
+        external_to_knowledge: Dict[str, KnowledgeItem] = {}
+
         # Dedup: collect items that need embedding
         items_to_embed = []
         for item in items:
+            mapped_content_type = _map_connector_content_type(getattr(item, "content_type", ""))
             content_hash = hashlib.sha256(item.content.encode("utf-8")).hexdigest()
+
+            existing_item = None
+            if item.external_id:
+                existing_item = existing_by_external_id.get(str(item.external_id))
+
+            if existing_item:
+                if (
+                    existing_item.content_hash == content_hash
+                    and existing_item.title == item.title
+                    and existing_item.content_type == mapped_content_type
+                ):
+                    existing_item.last_synced_at = now
+                    external_to_knowledge[str(item.external_id)] = existing_item
+                    items_skipped += 1
+                    continue
+
+                items_to_embed.append((item, content_hash, mapped_content_type, existing_item))
+                continue
+
             existing = await db.execute(
                 select(KnowledgeItem).where(
                     KnowledgeItem.project_id == data_source.project_id,
@@ -433,11 +606,18 @@ async def sync_connector(
             if existing.scalar_one_or_none():
                 items_skipped += 1
                 continue
-            items_to_embed.append((item, content_hash))
+            items_to_embed.append((item, content_hash, mapped_content_type, None))
 
         # Batch embed
         if items_to_embed:
-            texts = [item.content[:2000] for (item, _) in items_to_embed]
+            texts = []
+            for (item, _, _, _) in items_to_embed:
+                text = (item.content or "").strip()
+                if not text:
+                    text = (item.title or "").strip()
+                if not text:
+                    text = "(empty content)"
+                texts.append(text[:2000])
             try:
                 embeddings = await embedding_service.embed_texts(texts)
             except Exception as e:
@@ -456,26 +636,100 @@ async def sync_connector(
                 )
 
             # Store each item
-            for idx, (item, content_hash) in enumerate(items_to_embed):
+            for idx, (item, content_hash, mapped_content_type, existing_item) in enumerate(items_to_embed):
                 try:
-                    knowledge_item = KnowledgeItem(
-                        project_id=data_source.project_id,
-                        data_source_id=data_source.id,
-                        agent_source=AgentSource.MANUAL,
-                        content_type=DBContentType.DOCUMENTATION,
-                        title=item.title,
-                        content=item.content[:8000],
-                        content_hash=content_hash,
-                        embedding=embeddings[idx],
-                        external_id=item.external_id,
-                        external_url=item.external_url,
-                        metadata_=item.metadata or {},
-                    )
-                    db.add(knowledge_item)
+                    if existing_item:
+                        existing_item.title = item.title
+                        existing_item.content = item.content[:8000]
+                        existing_item.content_type = mapped_content_type
+                        existing_item.content_hash = content_hash
+                        existing_item.embedding = embeddings[idx]
+                        existing_item.external_url = item.external_url
+                        existing_item.metadata_ = item.metadata or {}
+                        existing_item.version = (existing_item.version or 1) + 1
+                        existing_item.last_synced_at = now
+                        knowledge_item = existing_item
+                    else:
+                        knowledge_item = KnowledgeItem(
+                            project_id=data_source.project_id,
+                            data_source_id=data_source.id,
+                            agent_source=AgentSource.MANUAL,
+                            content_type=mapped_content_type,
+                            title=item.title,
+                            content=item.content[:8000],
+                            content_hash=content_hash,
+                            embedding=embeddings[idx],
+                            external_id=item.external_id,
+                            external_url=item.external_url,
+                            metadata_=item.metadata or {},
+                            last_synced_at=now,
+                        )
+                        db.add(knowledge_item)
+
+                    if item.external_id:
+                        external_to_knowledge[str(item.external_id)] = knowledge_item
                     items_synced += 1
                 except Exception as e:
                     items_failed += 1
                     errors.append(f"Item '{item.title}': {str(e)}")
+
+        await db.flush()
+
+        # Resolve additional relationship targets in project (including prior sync data)
+        relationship_targets: set[str] = set()
+        for item in items:
+            for rel_target, _ in _build_relationship_candidates(
+                item,
+                _map_connector_content_type(getattr(item, "content_type", "")),
+            ):
+                relationship_targets.add(rel_target)
+
+        if relationship_targets:
+            rel_target_result = await db.execute(
+                select(KnowledgeItem).where(
+                    KnowledgeItem.project_id == data_source.project_id,
+                    KnowledgeItem.external_id.in_(list(relationship_targets)),
+                )
+            )
+            for target_item in rel_target_result.scalars().all():
+                if target_item.external_id:
+                    external_to_knowledge[target_item.external_id] = target_item
+
+        relationships_created = 0
+        for item in items:
+            source_external_id = getattr(item, "external_id", None)
+            if not source_external_id:
+                continue
+            source_knowledge = external_to_knowledge.get(str(source_external_id))
+            if not source_knowledge:
+                continue
+
+            source_type = _map_connector_content_type(getattr(item, "content_type", ""))
+            for target_external_id, relationship_type in _build_relationship_candidates(item, source_type):
+                target_knowledge = external_to_knowledge.get(target_external_id)
+                if not target_knowledge:
+                    continue
+
+                existing_rel = await db.execute(
+                    select(KnowledgeRelationship).where(
+                        KnowledgeRelationship.source_item_id == source_knowledge.id,
+                        KnowledgeRelationship.target_item_id == target_knowledge.id,
+                        KnowledgeRelationship.relationship_type == relationship_type,
+                    )
+                )
+                if existing_rel.scalar_one_or_none():
+                    continue
+
+                db.add(
+                    KnowledgeRelationship(
+                        source_item_id=source_knowledge.id,
+                        target_item_id=target_knowledge.id,
+                        relationship_type=relationship_type,
+                        confidence_score=1.0,
+                        metadata_={"source": "connector_sync", "connector": data_source.connector_type.value},
+                    )
+                )
+                relationships_created += 1
 
         await db.commit()
 
@@ -490,7 +744,7 @@ async def sync_connector(
             items_synced=items_synced,
             items_updated=items_skipped,
             items_failed=items_failed,
-            errors=errors,
+            errors=errors + ([f"relationships_created={relationships_created}"] if relationships_created > 0 else []),
             started_at=started_at,
             completed_at=datetime.utcnow(),
         )
@@ -696,7 +950,9 @@ async def update_connector(
         cfg = dict(_read_connector_config(data_source) or {})
         if request.credentials is not None:
             existing_creds = dict(cfg.get("credentials") or {})
-            new_creds = request.credentials.model_dump(exclude_none=True)
+            new_creds = _sanitize_incoming_credentials(
+                _normalize_credentials(request.credentials.model_dump(exclude_none=True))
+            )
             existing_creds.update(new_creds)
             cfg["credentials"] = existing_creds
         if request.filters is not None:
@@ -827,6 +1083,7 @@ async def upload_file(
     document_llm_api_key: Optional[str] = Form(None),
     document_llm_endpoint: Optional[str] = Form(None),
     extraction_mode: Optional[str] = Form(None),  # "native" | "llm-assisted"
+    document_domain: Optional[str] = Form(None),  # "payments" | None → generic chunker
     db: AsyncSession = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
@@ -940,11 +1197,13 @@ async def upload_file(
                 llm_config=doc_llm_cfg,
             )
 
-        # ── Payments domain detection ────────────────────────────────────
-        detection = detect_payments_domain(content_item.content)
-        is_payments_doc = detection.is_payments
+        # ── Domain routing: payments chunker only when user explicitly requests it ──
+        # Auto-detection is intentionally disabled — generic BRDs (policy, insurance,
+        # HR, etc.) contain words like "payment", "transaction", "beneficiary" that
+        # triggered false positives. PaymentsFlowExtractor now requires explicit opt-in.
+        is_payments_doc = (document_domain == "payments")
+        detection = detect_payments_domain(content_item.content) if is_payments_doc else None
         if is_payments_doc:
-            # Override content_type so chunker routes to PaymentsFlowExtractor
             content_item.content_type = "payment_flow"
 
         # Chunk the document for optimal RAG retrieval
@@ -1077,8 +1336,8 @@ async def upload_file(
                 "document_llm_provider": document_llm_provider,
             } if document_llm_provider else {}),
             **({"is_payments_document": True, "payments_detection": {
-                "confidence": detection.confidence,
-                "domains_detected": detection.domains_detected,
+                "confidence": detection.confidence if detection else 1.0,
+                "domains_detected": detection.domains_detected if detection else ["payments"],
             }, "payments_audit": payments_audit} if is_payments_doc else {}),
         }
 
@@ -1270,8 +1529,8 @@ def _create_connector(data_source: DataSource):
     config = ConnectorConfig(
         connector_type=ConnectorType(data_source.connector_type.value),
         project_id=str(data_source.project_id),
-        credentials=config_blob.get("credentials", {}),
-        filters=config_blob.get("filters", {}),
+        credentials=_normalize_credentials(config_blob.get("credentials", {})),
+        filters=_normalize_filters(config_blob.get("filters", {})),
         sync_schedule=(getattr(data_source, "sync_config", {}) or {}).get("schedule"),
     )
     return _create_connector_from_config(config)

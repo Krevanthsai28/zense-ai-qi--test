@@ -141,4 +141,11 @@ export const agents: Agent[] = [
       "Validates and compares PDF documents with AI-powered content diff, smart exclusion rules for dynamic data, table structure analysis, and side-by-side visual reports",
     personas: ["test-analyst", "business-analyst", "automation-engineer"],
   },
+  {
+    id: "impact-analyzer",
+    name: "Impact Analyzer",
+    description:
+      "Analyzes change request impact on existing test cases using Knowledge Graph relations — identifies impacted tests by priority, surfaces coverage gaps, and generates new tests automatically",
+    personas: ["test-analyst", "business-analyst", "product-owner"],
+  },
 ];

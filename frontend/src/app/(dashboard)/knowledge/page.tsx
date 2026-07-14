@@ -12,11 +12,12 @@
 
 import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { KnowledgeExplorer } from './components/KnowledgeExplorer';
 import { TraceabilityMatrix } from './components/TraceabilityMatrix';
 import { CoverageDashboard } from './components/CoverageDashboard';
 import { ConnectorManager } from './components/ConnectorManager';
+import { KnowledgeGraphView } from './components/KnowledgeGraphView';
 import { KnowledgeBaseSelector } from './components/KnowledgeBaseSelector';
 import { 
   Search, 
@@ -24,7 +25,8 @@ import {
   BarChart3, 
   Plug, 
   Database,
-  Brain
+  Brain,
+  Share2,
 } from 'lucide-react';
 
 export default function KnowledgeBasePage() {
@@ -84,7 +86,7 @@ export default function KnowledgeBasePage() {
               </TabsList>
             ) : (
               // Regular knowledge bases: All tabs
-              <TabsList className="grid grid-cols-4 w-full max-w-2xl">
+              <TabsList className="grid grid-cols-5 w-full max-w-4xl">
                 <TabsTrigger value="explorer" className="flex items-center gap-2 data-[state=active]:bg-violet-600 data-[state=active]:text-white hover:bg-violet-500/20 transition-all">
                   <Search className="h-4 w-4" />
                   Explorer
@@ -96,6 +98,10 @@ export default function KnowledgeBasePage() {
                 <TabsTrigger value="coverage" className="flex items-center gap-2 data-[state=active]:bg-violet-600 data-[state=active]:text-white hover:bg-violet-500/20 transition-all">
                   <BarChart3 className="h-4 w-4" />
                   Coverage
+                </TabsTrigger>
+                <TabsTrigger value="knowledge-graph" className="flex items-center gap-2 data-[state=active]:bg-violet-600 data-[state=active]:text-white hover:bg-violet-500/20 transition-all">
+                  <Share2 className="h-4 w-4" />
+                  Knowledge Graph
                 </TabsTrigger>
                 <TabsTrigger value="connectors" className="flex items-center gap-2 data-[state=active]:bg-violet-600 data-[state=active]:text-white hover:bg-violet-500/20 transition-all">
                   <Plug className="h-4 w-4" />
@@ -117,6 +123,10 @@ export default function KnowledgeBasePage() {
 
                 <TabsContent value="coverage">
                   <CoverageDashboard projectId={selectedKnowledgeBase} />
+                </TabsContent>
+
+                <TabsContent value="knowledge-graph">
+                  <KnowledgeGraphView projectId={selectedKnowledgeBase} />
                 </TabsContent>
               </>
             )}

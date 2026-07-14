@@ -34,11 +34,11 @@ app.use(
 
 // Global middleware
 app.use(cors({ origin: appConfig.corsOrigin, credentials: true }));
-// Global JSON limit is 2mb — KB bulk-save runs its own 10mb parser ahead of
+// Global JSON limit is 25mb — KB bulk-save runs its own 10mb parser ahead of
 // this one (registered inside kb.routes.ts), so this never fires for it.
 app.use((req, res, next) => {
   if (req.path === "/api/kb/items/bulk") return next();
-  return express.json({ limit: "2mb" })(req, res, next);
+  return express.json({ limit: "25mb" })(req, res, next);
 });
 app.use(cookieParser());
 

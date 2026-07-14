@@ -245,6 +245,7 @@ export type TenantSourceConfigWhereInput = {
   tenant?: Prisma.XOR<Prisma.TenantScalarRelationFilter, Prisma.TenantWhereInput>
   provider?: Prisma.XOR<Prisma.SourceProviderScalarRelationFilter, Prisma.SourceProviderWhereInput>
   configuredByUser?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
+  kbConnectors?: Prisma.KBConnectorListRelationFilter
 }
 
 export type TenantSourceConfigOrderByWithRelationInput = {
@@ -264,6 +265,7 @@ export type TenantSourceConfigOrderByWithRelationInput = {
   tenant?: Prisma.TenantOrderByWithRelationInput
   provider?: Prisma.SourceProviderOrderByWithRelationInput
   configuredByUser?: Prisma.UserOrderByWithRelationInput
+  kbConnectors?: Prisma.KBConnectorOrderByRelationAggregateInput
 }
 
 export type TenantSourceConfigWhereUniqueInput = Prisma.AtLeast<{
@@ -287,6 +289,7 @@ export type TenantSourceConfigWhereUniqueInput = Prisma.AtLeast<{
   tenant?: Prisma.XOR<Prisma.TenantScalarRelationFilter, Prisma.TenantWhereInput>
   provider?: Prisma.XOR<Prisma.SourceProviderScalarRelationFilter, Prisma.SourceProviderWhereInput>
   configuredByUser?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
+  kbConnectors?: Prisma.KBConnectorListRelationFilter
 }, "id" | "tenantId_providerId">
 
 export type TenantSourceConfigOrderByWithAggregationInput = {
@@ -341,6 +344,7 @@ export type TenantSourceConfigCreateInput = {
   tenant: Prisma.TenantCreateNestedOneWithoutSourceConfigsInput
   provider: Prisma.SourceProviderCreateNestedOneWithoutTenantConfigsInput
   configuredByUser?: Prisma.UserCreateNestedOneWithoutConfiguredSourcesInput
+  kbConnectors?: Prisma.KBConnectorCreateNestedManyWithoutSourceConfigInput
 }
 
 export type TenantSourceConfigUncheckedCreateInput = {
@@ -357,6 +361,7 @@ export type TenantSourceConfigUncheckedCreateInput = {
   configuredAt?: Date | string
   createdAt?: Date | string
   updatedAt?: Date | string
+  kbConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutSourceConfigInput
 }
 
 export type TenantSourceConfigUpdateInput = {
@@ -373,6 +378,7 @@ export type TenantSourceConfigUpdateInput = {
   tenant?: Prisma.TenantUpdateOneRequiredWithoutSourceConfigsNestedInput
   provider?: Prisma.SourceProviderUpdateOneRequiredWithoutTenantConfigsNestedInput
   configuredByUser?: Prisma.UserUpdateOneWithoutConfiguredSourcesNestedInput
+  kbConnectors?: Prisma.KBConnectorUpdateManyWithoutSourceConfigNestedInput
 }
 
 export type TenantSourceConfigUncheckedUpdateInput = {
@@ -389,6 +395,7 @@ export type TenantSourceConfigUncheckedUpdateInput = {
   configuredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  kbConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutSourceConfigNestedInput
 }
 
 export type TenantSourceConfigCreateManyInput = {
@@ -495,6 +502,11 @@ export type TenantSourceConfigMinOrderByAggregateInput = {
   configuredAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+}
+
+export type TenantSourceConfigScalarRelationFilter = {
+  is?: Prisma.TenantSourceConfigWhereInput
+  isNot?: Prisma.TenantSourceConfigWhereInput
 }
 
 export type TenantSourceConfigCreateNestedManyWithoutTenantInput = {
@@ -623,6 +635,20 @@ export type TenantSourceConfigUncheckedUpdateManyWithoutProviderNestedInput = {
   deleteMany?: Prisma.TenantSourceConfigScalarWhereInput | Prisma.TenantSourceConfigScalarWhereInput[]
 }
 
+export type TenantSourceConfigCreateNestedOneWithoutKbConnectorsInput = {
+  create?: Prisma.XOR<Prisma.TenantSourceConfigCreateWithoutKbConnectorsInput, Prisma.TenantSourceConfigUncheckedCreateWithoutKbConnectorsInput>
+  connectOrCreate?: Prisma.TenantSourceConfigCreateOrConnectWithoutKbConnectorsInput
+  connect?: Prisma.TenantSourceConfigWhereUniqueInput
+}
+
+export type TenantSourceConfigUpdateOneRequiredWithoutKbConnectorsNestedInput = {
+  create?: Prisma.XOR<Prisma.TenantSourceConfigCreateWithoutKbConnectorsInput, Prisma.TenantSourceConfigUncheckedCreateWithoutKbConnectorsInput>
+  connectOrCreate?: Prisma.TenantSourceConfigCreateOrConnectWithoutKbConnectorsInput
+  upsert?: Prisma.TenantSourceConfigUpsertWithoutKbConnectorsInput
+  connect?: Prisma.TenantSourceConfigWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.TenantSourceConfigUpdateToOneWithWhereWithoutKbConnectorsInput, Prisma.TenantSourceConfigUpdateWithoutKbConnectorsInput>, Prisma.TenantSourceConfigUncheckedUpdateWithoutKbConnectorsInput>
+}
+
 export type TenantSourceConfigCreateWithoutTenantInput = {
   id?: string
   isEnabled?: boolean
@@ -636,6 +662,7 @@ export type TenantSourceConfigCreateWithoutTenantInput = {
   updatedAt?: Date | string
   provider: Prisma.SourceProviderCreateNestedOneWithoutTenantConfigsInput
   configuredByUser?: Prisma.UserCreateNestedOneWithoutConfiguredSourcesInput
+  kbConnectors?: Prisma.KBConnectorCreateNestedManyWithoutSourceConfigInput
 }
 
 export type TenantSourceConfigUncheckedCreateWithoutTenantInput = {
@@ -651,6 +678,7 @@ export type TenantSourceConfigUncheckedCreateWithoutTenantInput = {
   configuredAt?: Date | string
   createdAt?: Date | string
   updatedAt?: Date | string
+  kbConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutSourceConfigInput
 }
 
 export type TenantSourceConfigCreateOrConnectWithoutTenantInput = {
@@ -711,6 +739,7 @@ export type TenantSourceConfigCreateWithoutConfiguredByUserInput = {
   updatedAt?: Date | string
   tenant: Prisma.TenantCreateNestedOneWithoutSourceConfigsInput
   provider: Prisma.SourceProviderCreateNestedOneWithoutTenantConfigsInput
+  kbConnectors?: Prisma.KBConnectorCreateNestedManyWithoutSourceConfigInput
 }
 
 export type TenantSourceConfigUncheckedCreateWithoutConfiguredByUserInput = {
@@ -726,6 +755,7 @@ export type TenantSourceConfigUncheckedCreateWithoutConfiguredByUserInput = {
   configuredAt?: Date | string
   createdAt?: Date | string
   updatedAt?: Date | string
+  kbConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutSourceConfigInput
 }
 
 export type TenantSourceConfigCreateOrConnectWithoutConfiguredByUserInput = {
@@ -767,6 +797,7 @@ export type TenantSourceConfigCreateWithoutProviderInput = {
   updatedAt?: Date | string
   tenant: Prisma.TenantCreateNestedOneWithoutSourceConfigsInput
   configuredByUser?: Prisma.UserCreateNestedOneWithoutConfiguredSourcesInput
+  kbConnectors?: Prisma.KBConnectorCreateNestedManyWithoutSourceConfigInput
 }
 
 export type TenantSourceConfigUncheckedCreateWithoutProviderInput = {
@@ -782,6 +813,7 @@ export type TenantSourceConfigUncheckedCreateWithoutProviderInput = {
   configuredAt?: Date | string
   createdAt?: Date | string
   updatedAt?: Date | string
+  kbConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutSourceConfigInput
 }
 
 export type TenantSourceConfigCreateOrConnectWithoutProviderInput = {
@@ -808,6 +840,86 @@ export type TenantSourceConfigUpdateWithWhereUniqueWithoutProviderInput = {
 export type TenantSourceConfigUpdateManyWithWhereWithoutProviderInput = {
   where: Prisma.TenantSourceConfigScalarWhereInput
   data: Prisma.XOR<Prisma.TenantSourceConfigUpdateManyMutationInput, Prisma.TenantSourceConfigUncheckedUpdateManyWithoutProviderInput>
+}
+
+export type TenantSourceConfigCreateWithoutKbConnectorsInput = {
+  id?: string
+  isEnabled?: boolean
+  email?: string | null
+  apiTokenEncrypted: string
+  apiTokenHint: string
+  baseUrl?: string | null
+  extraConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  configuredAt?: Date | string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  tenant: Prisma.TenantCreateNestedOneWithoutSourceConfigsInput
+  provider: Prisma.SourceProviderCreateNestedOneWithoutTenantConfigsInput
+  configuredByUser?: Prisma.UserCreateNestedOneWithoutConfiguredSourcesInput
+}
+
+export type TenantSourceConfigUncheckedCreateWithoutKbConnectorsInput = {
+  id?: string
+  tenantId: string
+  providerId: string
+  isEnabled?: boolean
+  email?: string | null
+  apiTokenEncrypted: string
+  apiTokenHint: string
+  baseUrl?: string | null
+  extraConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  configuredBy?: string | null
+  configuredAt?: Date | string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+}
+
+export type TenantSourceConfigCreateOrConnectWithoutKbConnectorsInput = {
+  where: Prisma.TenantSourceConfigWhereUniqueInput
+  create: Prisma.XOR<Prisma.TenantSourceConfigCreateWithoutKbConnectorsInput, Prisma.TenantSourceConfigUncheckedCreateWithoutKbConnectorsInput>
+}
+
+export type TenantSourceConfigUpsertWithoutKbConnectorsInput = {
+  update: Prisma.XOR<Prisma.TenantSourceConfigUpdateWithoutKbConnectorsInput, Prisma.TenantSourceConfigUncheckedUpdateWithoutKbConnectorsInput>
+  create: Prisma.XOR<Prisma.TenantSourceConfigCreateWithoutKbConnectorsInput, Prisma.TenantSourceConfigUncheckedCreateWithoutKbConnectorsInput>
+  where?: Prisma.TenantSourceConfigWhereInput
+}
+
+export type TenantSourceConfigUpdateToOneWithWhereWithoutKbConnectorsInput = {
+  where?: Prisma.TenantSourceConfigWhereInput
+  data: Prisma.XOR<Prisma.TenantSourceConfigUpdateWithoutKbConnectorsInput, Prisma.TenantSourceConfigUncheckedUpdateWithoutKbConnectorsInput>
+}
+
+export type TenantSourceConfigUpdateWithoutKbConnectorsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  isEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  apiTokenEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  apiTokenHint?: Prisma.StringFieldUpdateOperationsInput | string
+  baseUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  extraConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  configuredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  tenant?: Prisma.TenantUpdateOneRequiredWithoutSourceConfigsNestedInput
+  provider?: Prisma.SourceProviderUpdateOneRequiredWithoutTenantConfigsNestedInput
+  configuredByUser?: Prisma.UserUpdateOneWithoutConfiguredSourcesNestedInput
+}
+
+export type TenantSourceConfigUncheckedUpdateWithoutKbConnectorsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  tenantId?: Prisma.StringFieldUpdateOperationsInput | string
+  providerId?: Prisma.StringFieldUpdateOperationsInput | string
+  isEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  apiTokenEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  apiTokenHint?: Prisma.StringFieldUpdateOperationsInput | string
+  baseUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  extraConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  configuredBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  configuredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type TenantSourceConfigCreateManyTenantInput = {
@@ -838,6 +950,7 @@ export type TenantSourceConfigUpdateWithoutTenantInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   provider?: Prisma.SourceProviderUpdateOneRequiredWithoutTenantConfigsNestedInput
   configuredByUser?: Prisma.UserUpdateOneWithoutConfiguredSourcesNestedInput
+  kbConnectors?: Prisma.KBConnectorUpdateManyWithoutSourceConfigNestedInput
 }
 
 export type TenantSourceConfigUncheckedUpdateWithoutTenantInput = {
@@ -853,6 +966,7 @@ export type TenantSourceConfigUncheckedUpdateWithoutTenantInput = {
   configuredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  kbConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutSourceConfigNestedInput
 }
 
 export type TenantSourceConfigUncheckedUpdateManyWithoutTenantInput = {
@@ -898,6 +1012,7 @@ export type TenantSourceConfigUpdateWithoutConfiguredByUserInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenant?: Prisma.TenantUpdateOneRequiredWithoutSourceConfigsNestedInput
   provider?: Prisma.SourceProviderUpdateOneRequiredWithoutTenantConfigsNestedInput
+  kbConnectors?: Prisma.KBConnectorUpdateManyWithoutSourceConfigNestedInput
 }
 
 export type TenantSourceConfigUncheckedUpdateWithoutConfiguredByUserInput = {
@@ -913,6 +1028,7 @@ export type TenantSourceConfigUncheckedUpdateWithoutConfiguredByUserInput = {
   configuredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  kbConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutSourceConfigNestedInput
 }
 
 export type TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserInput = {
@@ -958,6 +1074,7 @@ export type TenantSourceConfigUpdateWithoutProviderInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenant?: Prisma.TenantUpdateOneRequiredWithoutSourceConfigsNestedInput
   configuredByUser?: Prisma.UserUpdateOneWithoutConfiguredSourcesNestedInput
+  kbConnectors?: Prisma.KBConnectorUpdateManyWithoutSourceConfigNestedInput
 }
 
 export type TenantSourceConfigUncheckedUpdateWithoutProviderInput = {
@@ -973,6 +1090,7 @@ export type TenantSourceConfigUncheckedUpdateWithoutProviderInput = {
   configuredAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  kbConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutSourceConfigNestedInput
 }
 
 export type TenantSourceConfigUncheckedUpdateManyWithoutProviderInput = {
@@ -990,6 +1108,35 @@ export type TenantSourceConfigUncheckedUpdateManyWithoutProviderInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
+
+/**
+ * Count Type TenantSourceConfigCountOutputType
+ */
+
+export type TenantSourceConfigCountOutputType = {
+  kbConnectors: number
+}
+
+export type TenantSourceConfigCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  kbConnectors?: boolean | TenantSourceConfigCountOutputTypeCountKbConnectorsArgs
+}
+
+/**
+ * TenantSourceConfigCountOutputType without action
+ */
+export type TenantSourceConfigCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the TenantSourceConfigCountOutputType
+   */
+  select?: Prisma.TenantSourceConfigCountOutputTypeSelect<ExtArgs> | null
+}
+
+/**
+ * TenantSourceConfigCountOutputType without action
+ */
+export type TenantSourceConfigCountOutputTypeCountKbConnectorsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.KBConnectorWhereInput
+}
 
 
 export type TenantSourceConfigSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -1009,6 +1156,8 @@ export type TenantSourceConfigSelect<ExtArgs extends runtime.Types.Extensions.In
   tenant?: boolean | Prisma.TenantDefaultArgs<ExtArgs>
   provider?: boolean | Prisma.SourceProviderDefaultArgs<ExtArgs>
   configuredByUser?: boolean | Prisma.TenantSourceConfig$configuredByUserArgs<ExtArgs>
+  kbConnectors?: boolean | Prisma.TenantSourceConfig$kbConnectorsArgs<ExtArgs>
+  _count?: boolean | Prisma.TenantSourceConfigCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["tenantSourceConfig"]>
 
 export type TenantSourceConfigSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -1070,6 +1219,8 @@ export type TenantSourceConfigInclude<ExtArgs extends runtime.Types.Extensions.I
   tenant?: boolean | Prisma.TenantDefaultArgs<ExtArgs>
   provider?: boolean | Prisma.SourceProviderDefaultArgs<ExtArgs>
   configuredByUser?: boolean | Prisma.TenantSourceConfig$configuredByUserArgs<ExtArgs>
+  kbConnectors?: boolean | Prisma.TenantSourceConfig$kbConnectorsArgs<ExtArgs>
+  _count?: boolean | Prisma.TenantSourceConfigCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type TenantSourceConfigIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   tenant?: boolean | Prisma.TenantDefaultArgs<ExtArgs>
@@ -1088,6 +1239,7 @@ export type $TenantSourceConfigPayload<ExtArgs extends runtime.Types.Extensions.
     tenant: Prisma.$TenantPayload<ExtArgs>
     provider: Prisma.$SourceProviderPayload<ExtArgs>
     configuredByUser: Prisma.$UserPayload<ExtArgs> | null
+    kbConnectors: Prisma.$KBConnectorPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1500,6 +1652,7 @@ export interface Prisma__TenantSourceConfigClient<T, Null = never, ExtArgs exten
   tenant<T extends Prisma.TenantDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.TenantDefaultArgs<ExtArgs>>): Prisma.Prisma__TenantClient<runtime.Types.Result.GetResult<Prisma.$TenantPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   provider<T extends Prisma.SourceProviderDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.SourceProviderDefaultArgs<ExtArgs>>): Prisma.Prisma__SourceProviderClient<runtime.Types.Result.GetResult<Prisma.$SourceProviderPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   configuredByUser<T extends Prisma.TenantSourceConfig$configuredByUserArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.TenantSourceConfig$configuredByUserArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  kbConnectors<T extends Prisma.TenantSourceConfig$kbConnectorsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.TenantSourceConfig$kbConnectorsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$KBConnectorPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1959,6 +2112,30 @@ export type TenantSourceConfig$configuredByUserArgs<ExtArgs extends runtime.Type
    */
   include?: Prisma.UserInclude<ExtArgs> | null
   where?: Prisma.UserWhereInput
+}
+
+/**
+ * TenantSourceConfig.kbConnectors
+ */
+export type TenantSourceConfig$kbConnectorsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the KBConnector
+   */
+  select?: Prisma.KBConnectorSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the KBConnector
+   */
+  omit?: Prisma.KBConnectorOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.KBConnectorInclude<ExtArgs> | null
+  where?: Prisma.KBConnectorWhereInput
+  orderBy?: Prisma.KBConnectorOrderByWithRelationInput | Prisma.KBConnectorOrderByWithRelationInput[]
+  cursor?: Prisma.KBConnectorWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.KBConnectorScalarFieldEnum | Prisma.KBConnectorScalarFieldEnum[]
 }
 
 /**

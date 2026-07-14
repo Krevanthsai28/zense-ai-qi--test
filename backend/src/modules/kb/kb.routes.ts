@@ -3,6 +3,7 @@ import type { RequestHandler } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { kbController } from "./kb.controller.js";
+import { kbConnectorRoutes } from "./kb-connector.routes.js";
 import { validate } from "../../middlewares/validate.middleware.js";
 import { AppError, BadRequestError } from "../../core/errors/index.js";
 
@@ -79,6 +80,9 @@ const uploadAny: RequestHandler = (req, res, next) => {
 };
 
 const router = Router();
+
+// ── Connector management ──────────────────────────────────
+router.use("/connectors", kbConnectorRoutes);
 
 // ── Typed helpers (used by kbClient.ts in shared agent flows) ──
 router.get("/projects", kbController.listProjects);

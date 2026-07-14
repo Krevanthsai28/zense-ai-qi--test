@@ -249,13 +249,35 @@ install_node "frontend" "$ROOT/frontend"
 echo ""
 echo "▶ Discovering agents from ecosystem.config.js..."
 DISCOVERED=$(node -e "
+  const fs = require('fs');
+  const path = require('path');
   const config = require('$ROOT/ecosystem.config.js');
+  const ROOT = '$ROOT';
+
+  function resolveCwd(rawCwd) {
+    if (!rawCwd) return rawCwd;
+    if (fs.existsSync(rawCwd)) return rawCwd;
+
+    const prodPrefix = '/opt/zenseai';
+    if (rawCwd.startsWith(prodPrefix)) {
+      const suffix = rawCwd.slice(prodPrefix.length).replace(/^\\/+/, '');
+      const localFromProd = path.join(ROOT, suffix);
+      if (fs.existsSync(localFromProd)) return localFromProd;
+    }
+
+    const localRelative = path.join(ROOT, rawCwd);
+    if (fs.existsSync(localRelative)) return localRelative;
+
+    return rawCwd;
+  }
+
   for (const app of config.apps) {
     if (app.name === 'backend' || app.name === 'frontend') continue;
     const isPython = app.interpreter === 'none' || (app.script || '').endsWith('uvicorn');
+    const cwd = resolveCwd(app.cwd);
     // Emit forward slashes so Git Bash 'cd' accepts the cwd on Windows
     // (node builds app.cwd from __dirname, which uses backslashes there).
-    console.log((isPython ? 'python' : 'node') + '|' + app.name + '|' + app.cwd.replace(/\\\\/g, '/'));
+    console.log((isPython ? 'python' : 'node') + '|' + app.name + '|' + cwd.replace(/\\\\/g, '/'));
   }
 ")
 if [[ -z "$DISCOVERED" ]]; then
@@ -495,10 +517,46 @@ PY
 
 run_prisma_setup() {
   cd "$BACKEND_DIR"
+  local prisma_log
+  prisma_log="$(mktemp)"
+
+  run_with_tail() {
+    local lines="$1"
+    shift
+    : >"$prisma_log"
+    "$@" >"$prisma_log" 2>&1
+    local status=$?
+    tail -n "$lines" "$prisma_log" | sed 's/^/    /'
+    return $status
+  }
+
+  recover_failed_migration() {
+    local migration_name="$1"
+    if [ -z "$migration_name" ]; then
+      return 1
+    fi
+
+    echo "  ⚠ [backend] Detected failed migration state (P3009) for '$migration_name'"
+    echo "  ▶ [backend] Marking migration as rolled back..."
+    if ! run_with_tail 8 npx prisma migrate resolve --rolled-back "$migration_name"; then
+      echo "  ✗ [backend] prisma migrate resolve --rolled-back failed"
+      return 1
+    fi
+
+    echo "  ▶ [backend] Retrying Prisma deploy..."
+    if ! run_with_tail 10 npx prisma migrate deploy; then
+      echo "  ✗ [backend] prisma migrate deploy failed after recovery"
+      return 1
+    fi
+
+    return 0
+  }
+
   echo ""
   echo "▶ [backend] Generating Prisma client..."
   if ! ( set -o pipefail; npm run prisma:generate --silent 2>&1 | tail -3 | sed 's/^/    /' ); then
     echo "  ✗ [backend] prisma:generate failed"
+    rm -f "$prisma_log"
     cd "$ROOT"
     return 1
   fi
@@ -519,6 +577,7 @@ run_prisma_setup() {
   else
     if ! ( set -o pipefail; npx prisma migrate dev --name init --skip-seed 2>&1 | tail -10 | sed 's/^/    /' ); then
       echo "  ✗ [backend] prisma migrate dev failed"
+      rm -f "$prisma_log"
       cd "$ROOT"
       return 1
     fi
@@ -530,6 +589,8 @@ run_prisma_setup() {
   else
     echo "  ⚠ [backend] prisma:seed reported issues — re-run after fixing"
   fi
+
+  rm -f "$prisma_log"
   cd "$ROOT"
 }
 
@@ -607,6 +668,16 @@ else
     bash "$AGENTS/knowledge/podman-setup.sh" restore
     echo "  ✓ [knowledge] Knowledge data restored"
   fi
+fi
+
+# ── Neo4j Podman graph database setup ─────────────────────────────────────────
+echo ""
+if ! command -v podman &>/dev/null; then
+  echo "⚠ [neo4j] Podman not found — skipping Neo4j setup."
+  echo "  Install Podman and re-run install.sh to enable graph persistence."
+else
+  echo "▶ [neo4j] Starting Neo4j container..."
+  bash "$ROOT/scripts/neo4j-podman-setup.sh" start
 fi
 
 echo ""

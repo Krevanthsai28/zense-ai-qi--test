@@ -122,6 +122,13 @@ export const AVAILABLE_AGENTS: AvailableAgent[] = [
     route: "/agents/pdf-validator",
     category: "execution",
   },
+  {
+    id: "impact-analyzer",
+    name: "Impact Analyzer",
+    description: "Analyze change request impact on existing test cases via Knowledge Graph — prioritized impacted tests, coverage gaps, and auto-generated new tests",
+    route: "/agents/impact-analyzer",
+    category: "analysis",
+  },
 ];
 
 /** Lookup an available agent (including sub-path variants) by id. */

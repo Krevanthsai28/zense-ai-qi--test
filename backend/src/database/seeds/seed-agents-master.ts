@@ -310,6 +310,13 @@ const AGENTS: AgentSeed[] = [
     baseUrlEnv: "PDF_VALIDATOR_URL",
     transport: AgentTransport.SSE,
   },
+  {
+    code: "impact-analyzer",
+    name: "Impact Analyzer",
+    description: "AI-powered change request impact analysis — identifies impacted test cases, coverage gaps, and generates new tests via Knowledge Graph relations",
+    baseUrlEnv: "IMPACT_ANALYZER_URL",
+    transport: AgentTransport.SSE,
+  },
 ];
 
 async function main() {

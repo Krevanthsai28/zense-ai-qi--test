@@ -405,6 +405,7 @@ export const ModelName = {
   TenantLLMConfig: 'TenantLLMConfig',
   SourceProvider: 'SourceProvider',
   TenantSourceConfig: 'TenantSourceConfig',
+  KBConnector: 'KBConnector',
   VisualDetectorRun: 'VisualDetectorRun',
   VisualDetectorIgnoreRegion: 'VisualDetectorIgnoreRegion',
   VisualDetectorSnapshot: 'VisualDetectorSnapshot'
@@ -423,7 +424,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "tenant" | "user" | "userPreferences" | "customPrompt" | "session" | "refreshToken" | "agent" | "tenantAgent" | "execution" | "sector" | "tenantSector" | "project" | "pipeline" | "pipelineAgent" | "projectActivity" | "pipelineRun" | "agentOutput" | "lLMProvider" | "tenantLLMConfig" | "sourceProvider" | "tenantSourceConfig" | "visualDetectorRun" | "visualDetectorIgnoreRegion" | "visualDetectorSnapshot"
+    modelProps: "tenant" | "user" | "userPreferences" | "customPrompt" | "session" | "refreshToken" | "agent" | "tenantAgent" | "execution" | "sector" | "tenantSector" | "project" | "pipeline" | "pipelineAgent" | "projectActivity" | "pipelineRun" | "agentOutput" | "lLMProvider" | "tenantLLMConfig" | "sourceProvider" | "tenantSourceConfig" | "kBConnector" | "visualDetectorRun" | "visualDetectorIgnoreRegion" | "visualDetectorSnapshot"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1981,6 +1982,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    KBConnector: {
+      payload: Prisma.$KBConnectorPayload<ExtArgs>
+      fields: Prisma.KBConnectorFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.KBConnectorFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.KBConnectorFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload>
+        }
+        findFirst: {
+          args: Prisma.KBConnectorFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.KBConnectorFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload>
+        }
+        findMany: {
+          args: Prisma.KBConnectorFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload>[]
+        }
+        create: {
+          args: Prisma.KBConnectorCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload>
+        }
+        createMany: {
+          args: Prisma.KBConnectorCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.KBConnectorCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload>[]
+        }
+        delete: {
+          args: Prisma.KBConnectorDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload>
+        }
+        update: {
+          args: Prisma.KBConnectorUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload>
+        }
+        deleteMany: {
+          args: Prisma.KBConnectorDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.KBConnectorUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.KBConnectorUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload>[]
+        }
+        upsert: {
+          args: Prisma.KBConnectorUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$KBConnectorPayload>
+        }
+        aggregate: {
+          args: Prisma.KBConnectorAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateKBConnector>
+        }
+        groupBy: {
+          args: Prisma.KBConnectorGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.KBConnectorGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.KBConnectorCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.KBConnectorCountAggregateOutputType> | number
+        }
+      }
+    }
     VisualDetectorRun: {
       payload: Prisma.$VisualDetectorRunPayload<ExtArgs>
       fields: Prisma.VisualDetectorRunFieldRefs
@@ -2581,6 +2656,25 @@ export const TenantSourceConfigScalarFieldEnum = {
 export type TenantSourceConfigScalarFieldEnum = (typeof TenantSourceConfigScalarFieldEnum)[keyof typeof TenantSourceConfigScalarFieldEnum]
 
 
+export const KBConnectorScalarFieldEnum = {
+  id: 'id',
+  tenantId: 'tenantId',
+  sourceConfigId: 'sourceConfigId',
+  name: 'name',
+  connectorType: 'connectorType',
+  isEnabled: 'isEnabled',
+  connectorConfig: 'connectorConfig',
+  lastSyncAt: 'lastSyncAt',
+  lastSyncStatus: 'lastSyncStatus',
+  lastSyncErrorMsg: 'lastSyncErrorMsg',
+  createdBy: 'createdBy',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type KBConnectorScalarFieldEnum = (typeof KBConnectorScalarFieldEnum)[keyof typeof KBConnectorScalarFieldEnum]
+
+
 export const VisualDetectorRunScalarFieldEnum = {
   id: 'id',
   tenantId: 'tenantId',
@@ -3057,6 +3151,7 @@ export type GlobalOmitConfig = {
   tenantLLMConfig?: Prisma.TenantLLMConfigOmit
   sourceProvider?: Prisma.SourceProviderOmit
   tenantSourceConfig?: Prisma.TenantSourceConfigOmit
+  kBConnector?: Prisma.KBConnectorOmit
   visualDetectorRun?: Prisma.VisualDetectorRunOmit
   visualDetectorIgnoreRegion?: Prisma.VisualDetectorIgnoreRegionOmit
   visualDetectorSnapshot?: Prisma.VisualDetectorSnapshotOmit
