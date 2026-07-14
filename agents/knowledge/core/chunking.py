@@ -54,6 +54,8 @@ class ContentChunker:
             chunks = self._chunk_test_cases(text)
         elif content_type in ("documentation", "domain_knowledge"):
             chunks = self._chunk_by_sections(text)
+        elif content_type == "structured_data":
+            chunks = self._chunk_by_rows(text)
         else:
             chunks = self._chunk_recursive(text)
         
@@ -187,6 +189,29 @@ class ContentChunker:
         
         return chunks if chunks else [text]
     
+    def _chunk_by_rows(self, text: str) -> List[str]:
+        """
+        Chunk row-oriented tabular content (e.g. CSV, one "--- Row N ---"
+        block per record, as produced by FileUploadHandler._extract_csv).
+
+        Strategy: one row = one chunk, so each record's fields stay
+        semantically intact for embedding/retrieval instead of being
+        split mid-field or merged with unrelated rows.
+        """
+        parts = re.split(r'(?=\n?--- Row \d+ ---)', text)
+
+        chunks = []
+        for part in parts:
+            part = part.strip()
+            if not part:
+                continue
+            if len(part) > self.chunk_size:
+                chunks.extend(self._chunk_recursive(part))
+            else:
+                chunks.append(part)
+
+        return chunks if chunks else [text]
+
     def _chunk_recursive(self, text: str) -> List[str]:
         """
         Recursive character-based chunking with overlap.
