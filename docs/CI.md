@@ -61,6 +61,9 @@ Any model/column in `schema.prisma` not covered by a migration fails the PR.
   Path selection must stay in the `changes` job (`dorny/paths-filter`) with
   job-level `if:` conditions (skipped *jobs* count as passed).
 - Don't rename the `CI OK` job without updating both rulesets.
+- Keep `predicate-quantifier: 'every'` on the paths-filter step — without it,
+  negated patterns (`!agents/...`) match every file *outside* that path and
+  the python job fires on unrelated PRs.
 - New Node project → copy one of the build jobs + add a filter. New Python
   agent → nothing to do; it's picked up from `ecosystem.config.js`.
 
