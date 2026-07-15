@@ -31,7 +31,9 @@ if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; t
   PIP="pip"
 else
   IS_WINDOWS=false
-  SYS_PY="$(command -v python3 || command -v python)"
+  # Prefer CPython 3.14 — agents are developed and CI-checked on 3.14; older
+  # interpreters reject 3.12+ syntax already present in the codebase.
+  SYS_PY="$(command -v python3.14 || command -v python3 || command -v python)"
   PY=".venv/bin/python3"
   PIP=".venv/bin/pip"
 fi

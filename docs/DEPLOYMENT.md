@@ -30,6 +30,7 @@ The current production VM (`ze-az-qilabs1`, `10.3.9.4`) is set up like this. New
 | App directory | `/opt/zenseai` → symlink to `/data/zenseai/zense-ai-qi-demo` (the repo lives on the big `/data` volume; `/opt/zenseai` is the stable mount point referenced by every script) |
 | Repo branch deployed | `main` |
 | Node.js | `v22.x` (NodeSource RPM, **not** the RHEL `nodejs:20` module — see Prerequisites) |
+| Python (agents) | `3.14.6` at `/usr/local/bin/python3.14`, built from python.org source (`make altinstall` — RHEL 9 AppStream tops out at 3.12). All agent venvs are created from it; `deploy.sh`/`install.sh` prefer `python3.14` automatically. System `/usr/bin/python3` stays at 3.9 — **never** repoint it via `alternatives`, dnf depends on it |
 | PM2 daemon home | `/data/pm2` (override `PM2_HOME`; the default `~/.pm2` will spawn a second daemon and break port binds) |
 | GitHub Actions runner | `/data/actions-runner` (also linked at `/opt/actions-runner`), systemd service `actions.runner.QE-CoE-zense-ai-qi-demo.<hostname>.service` |
 | Auto-deploy trigger | Push to `main` → `.github/workflows/deploy.yml` → runner executes `deploy.sh` |
@@ -44,8 +45,8 @@ Ensure these are installed before proceeding:
 |------|---------|--------|
 | Node.js | **22+** (required by backend's `undici@^8.3.0` — Node 20 crashes with `webidl.util.markAsUncloneable is not a function`) | `node -v` |
 | npm | 10+ | `npm -v` |
-| Python | 3.10+ | `python3 --version` |
-| pip | latest | `pip3 --version` |
+| Python | **3.14** (agents are developed and CI-checked on 3.14 and use 3.12+ syntax — older interpreters fail with `SyntaxError` at import time) | `python3.14 --version` |
+| pip | latest | `python3.14 -m pip --version` |
 | PM2 | latest | `pm2 -v` (install: `npm install -g pm2`) |
 | Nginx | any | `nginx -v` |
 | Podman | any | `podman -v` |
@@ -66,9 +67,32 @@ curl -fsSL https://rpm.nodesource.com/setup_20.x | sudo bash - && sudo dnf insta
 sudo npm install -g pm2
 ```
 
+Python 3.14 is not in RHEL 9 AppStream (which tops out at 3.12), so build it
+from the official python.org source. **Do not** repoint `python3` with
+`alternatives` — `dnf` depends on the system 3.9; `make altinstall` installs
+`python3.14` side-by-side without touching it.
+
 ```bash
-sudo dnf install -y python3.11 python3.11-pip python3.11-devel && sudo alternatives --set python3 /usr/bin/python3.11
+sudo dnf install -y gcc make openssl-devel bzip2-devel libffi-devel zlib-devel xz-devel sqlite-devel readline-devel ncurses-devel
 ```
+
+```bash
+mkdir -p /data/python-build && cd /data/python-build && \
+  curl -fsSL -o Python-3.14.6.tgz https://www.python.org/ftp/python/3.14.6/Python-3.14.6.tgz && \
+  tar xzf Python-3.14.6.tgz && cd Python-3.14.6 && \
+  ./configure --enable-optimizations && make -j"$(nproc)"
+```
+
+```bash
+cd /data/python-build/Python-3.14.6 && sudo make altinstall && python3.14 --version
+```
+
+> `deploy.sh` and `install.sh` pick up `/usr/local/bin/python3.14`
+> automatically (they fall back to `python3` only if 3.14 is absent).
+> After upgrading the interpreter on an existing VM, rebuild every agent venv:
+> for each agent dir, move `.venv` aside, then `bash deploy.sh --all` (its
+> bootstrap recreates missing venvs with the new interpreter) — or swap venvs
+> one agent at a time to keep a rollback path.
 
 ---
 
@@ -212,7 +236,7 @@ cd /opt/zenseai && node -e "
 " | while read -r dir; do
   echo ">>> $dir"
   cd "$dir"
-  python3 -m venv .venv
+  "$(command -v python3.14 || command -v python3)" -m venv .venv
   .venv/bin/pip install --upgrade pip --quiet
   .venv/bin/pip install -r requirements.txt --quiet
   cd /opt/zenseai
@@ -1309,6 +1333,7 @@ sudo openssl x509 -in /etc/nginx/ssl/selfsigned.crt -noout -subject -issuer -dat
 | Browser can't reach VM | Check Azure NSG allows ports 80 + 443 inbound + `firewall-cmd` on VM |
 | Browser shows "Not secure" / "Your connection is not private" | Expected with the self-signed cert. See Step 10 to swap in a CA cert |
 | Python agent: `No module named ...` | `cd <agent-cwd> && .venv/bin/pip install -r requirements.txt`, then `pm2 restart <name>` |
+| Python agent: `SyntaxError` at import (e.g. `f-string expression part cannot include a backslash`) | The agent's venv was built with an old interpreter (pre-3.12) — check `.venv/bin/python --version`. Rebuild the venv with `python3.14`: move `.venv` aside, run `bash deploy.sh --service <name>` |
 | SELinux blocking Nginx | `sudo setsebool -P httpd_can_network_connect 1` |
 | DB credentials mismatch | Ensure `podman run -e POSTGRES_USER/PASSWORD` matches `DATABASE_URL` in `.env` |
 | Secrets placeholder error | Run the `node -e "console.log(...)"` command to generate, paste into `.env` |

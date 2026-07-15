@@ -3,7 +3,10 @@ uvicorn[standard]==0.32.1
 python-multipart==0.0.12
 pdfplumber==0.11.4
 pypdf==5.1.0
-Pillow==11.0.0
+# >=11 so pip can pick a build with wheels for the running interpreter —
+# 11.0.0 has no Python 3.14 wheels and its source build fails on the VM.
+# 12.3.0 is verified working on the prod VM's Python 3.14.6 (visual-detector).
+Pillow>=11.0.0
 pdf2image==1.17.0
 python-dotenv==1.0.1
 httpx>=0.28.1

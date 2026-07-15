@@ -42,11 +42,16 @@ create_ruleset() {
 }
 
 # ─── development: PR + CI OK + 1 review ─────────────────────────────────
+# Repository admins can bypass via the PR flow ("Merge without waiting for
+# requirements") — needed because PR authors can't approve their own PRs and
+# the release owner reviews everyone else's. Direct pushes stay blocked.
 create_ruleset "protect-development" '{
   "name": "protect-development",
   "target": "branch",
   "enforcement": "active",
-  "bypass_actors": [],
+  "bypass_actors": [
+    { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }
+  ],
   "conditions": { "ref_name": { "include": ["refs/heads/development"], "exclude": [] } },
   "rules": [
     { "type": "deletion" },
