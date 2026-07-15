@@ -153,8 +153,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          # Matches the production VM (RHEL python3.11 via alternatives).
-          python-version: '3.11'
+          # Matches the production VM: CPython 3.14 built from source at
+          # /usr/local/bin/python3.14 (docs/DEPLOYMENT.md Prerequisites) and
+          # local dev. Keep this in sync with the VM interpreter.
+          python-version: '3.14'
       - name: Compile all Python agent sources
         run: |
           python -m compileall -q agents -x '(\.venv|node_modules)' || {
