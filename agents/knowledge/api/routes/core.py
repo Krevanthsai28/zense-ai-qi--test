@@ -491,7 +491,10 @@ async def search_content(
         #   a) Explicit connector UUIDs via data_source_ids  → search those
         #      connectors; if results found, return immediately (no pgvector).
         #   b) Project-scoped search (project_id)            → also pull from
-        #      any azure_search connectors on that project and merge below.
+        #      any azure_search connectors on that EXACT project (never
+        #      auto-included "global" connectors — those only fire when the
+        #      caller explicitly searches project_id="global", i.e. the user
+        #      selected Global in the agent's KB option).
         azure_connector_items: List[RetrieveItem] = []
 
         if request.filters and request.filters.data_source_ids:
@@ -510,12 +513,9 @@ async def search_content(
                     total_count=len(azure_connector_items),
                 )
         elif request.project_id:
-            project_ids_to_check = [request.project_id]
-            if request.project_id != "global":
-                project_ids_to_check.append("global")
             azure_connector_items = await _fetch_azure_search_connectors(
                 db, request.query,
-                project_external_ids=project_ids_to_check,
+                project_external_ids=[request.project_id],
                 limit=request.limit,
             )
 

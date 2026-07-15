@@ -118,8 +118,8 @@ export function IntegrationsWorkspace() {
   const [selectedSource, setSelectedSource] = useState<ExternalSource | null>(null);
   const [editingSource, setEditingSource] = useState<ConnectedSource | null>(null);
   const [sourceEmail, setSourceEmail] = useState("");
-  const [sourceToken, setSourceToken] = useState("");
   const [sourceBaseUrl, setSourceBaseUrl] = useState("");
+  const [sourceToken, setSourceToken] = useState("");
   const [sourceSaving, setSourceSaving] = useState(false);
   const [testingConnection, setTestingConnection] = useState<string | null>(null);
   const integrationCtx = useIntegrationContext();
@@ -364,6 +364,7 @@ export function IntegrationsWorkspace() {
   const openSourceConnect = (source: ExternalSource) => {
     setSelectedSource(source);
     setSourceEmail("");
+    setSourceBaseUrl("");
     setSourceToken("");
     setEditingSource(null);
     setSourcePickerOpen(false);
@@ -374,6 +375,7 @@ export function IntegrationsWorkspace() {
     setSelectedSource(connected);
     setEditingSource(connected);
     setSourceEmail(connected.email);
+    setSourceBaseUrl(connected.baseUrl || "");
     setSourceToken("");
     setSourceBaseUrl((connected as ConnectedSource & { baseUrl?: string }).baseUrl || "");
     setSourceDialogOpen(true);
@@ -409,6 +411,7 @@ export function IntegrationsWorkspace() {
     setSourceDialogOpen(false);
     setSelectedSource(null);
     setSourceEmail("");
+    setSourceBaseUrl("");
     setSourceToken("");
     setSourceBaseUrl("");
     setEditingSource(null);
@@ -1632,7 +1635,30 @@ export function IntegrationsWorkspace() {
               ) : (
                 <>
                   {/* Email/Username field — hidden for sources that don't need it (e.g. Figma) */}
-                  {selectedSource.id === "lambdatest" ? (
+                  {selectedSource.id === "jira" ? (
+                    <>
+                      <div className="space-y-2">
+                        <Label htmlFor="source-base-url">Jira Site URL</Label>
+                        <Input
+                          id="source-base-url"
+                          type="url"
+                          placeholder="https://your-company.atlassian.net"
+                          value={sourceBaseUrl}
+                          onChange={(e) => setSourceBaseUrl(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="source-email">Account Email</Label>
+                        <Input
+                          id="source-email"
+                          type="email"
+                          placeholder="your.email@company.com"
+                          value={sourceEmail}
+                          onChange={(e) => setSourceEmail(e.target.value)}
+                        />
+                      </div>
+                    </>
+                  ) : selectedSource.id === "lambdatest" ? (
                     <div className="space-y-2">
                       <Label htmlFor="source-username">Username</Label>
                       <Input

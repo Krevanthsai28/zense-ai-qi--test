@@ -44,7 +44,18 @@ export type ContentType =
   | 'standard'
   | 'template'
   | 'test_scenario'
-  | 'test_data';
+  | 'test_data'
+  // Enterprise Knowledge Model
+  | 'business_capability'
+  | 'business_rule'
+  | 'entity'
+  | 'state'
+  | 'role'
+  | 'system_operation'
+  | 'api'
+  | 'acceptance_criteria'
+  | 'business_process'
+  | 'configuration';
 
 export type ConnectorType =
   | 'jira'
@@ -237,10 +248,12 @@ export interface ConnectorFilters {
   // Jira
   projectKeys?: string[];
   issueTypes?: string[];
+  sprintIds?: string[];
   jql?: string;
   includeComments?: boolean;
   // Confluence
   spaceKeys?: string[];
+  pageIds?: string[];
   contentTypes?: string[];
   labelFilter?: string[];
   // GitHub
@@ -362,9 +375,15 @@ export interface ImpactAnalysis {
 export interface GraphNode {
   id: string;
   label: string;
-  type: ContentType;
-  group: AgentSource;
+  type: ContentType | 'module' | 'component' | 'project';
+  group?: AgentSource | string;
   size?: number;
+  // Scoring & evidence
+  score?: number; // 0..1 confidence/strength
+  hops?: number; // distance from source/origin
+  evidence?: string[]; // list of evidence sources supporting this node
+  // Optional hidden metadata for internal graph consumers (not rendered by FE)
+  metadata?: Record<string, unknown>;
 }
 
 export interface GraphEdge {
@@ -372,6 +391,13 @@ export interface GraphEdge {
   target: string;
   relationship: string;
   weight?: number;
+  strength?: 'strong' | 'weak' | 'high' | 'medium' | 'low';
+  // Numeric scoring for edge thickness
+  score?: number; // 0..1 numeric strength (replaces enum strength, derives visual thickness)
+  confidence?: number; // 0..1 confidence in the extraction
+  hops?: number; // hops traversed to infer this relation
+  isInferred?: boolean; // true if derived from NLP/LLM, false if explicit
+  evidence?: string[]; // reasoning/sources for this edge
 }
 
 export interface KnowledgeGraph {

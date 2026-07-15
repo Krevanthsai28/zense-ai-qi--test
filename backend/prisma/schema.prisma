@@ -29,6 +29,7 @@ model Tenant {
   agentOutputs  AgentOutput[]
   llmConfigs    TenantLLMConfig[]
   sourceConfigs TenantSourceConfig[]
+  kbConnectors  KBConnector[]
 
   // Visual Detector
   visualDetectorRuns          VisualDetectorRun[]
@@ -60,6 +61,7 @@ model User {
   activities        ProjectActivity[]
   configuredLLMs    TenantLLMConfig[]
   configuredSources TenantSourceConfig[]
+  createdKBConnectors KBConnector[]
   preferences       UserPreferences?
   customPrompts     CustomPrompt[]
 
@@ -499,10 +501,43 @@ model TenantSourceConfig {
   tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   provider         SourceProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
   configuredByUser User?          @relation(fields: [configuredBy], references: [id], onDelete: SetNull)
+  kbConnectors     KBConnector[]
 
   @@unique([tenantId, providerId])
   @@index([tenantId])
   @@map("tenant_source_configs")
+}
+
+// ─── KnowledgeBase Connector (KB data sources) ─────────────
+
+model KBConnector {
+  id                  String   @id @default(uuid())
+  tenantId            String   @map("tenant_id")
+  sourceConfigId      String   @map("source_config_id") // FK to TenantSourceConfig
+  name                String   // user-friendly name, e.g., "QA Team Jira"
+  connectorType       String   @map("connector_type") // "jira", "confluence", etc.
+  isEnabled           Boolean  @default(true) @map("is_enabled")
+  
+  // Connector-specific config (e.g., jira: project keys, issue types)
+  connectorConfig     Json?    @map("connector_config")
+  
+  // Last sync metadata
+  lastSyncAt          DateTime? @map("last_sync_at")
+  lastSyncStatus      String?   @map("last_sync_status") // "idle", "syncing", "success", "failed"
+  lastSyncErrorMsg    String?   @map("last_sync_error_msg")
+  
+  createdBy           String?   @map("created_by") // userId
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  tenant              Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sourceConfig        TenantSourceConfig @relation(fields: [sourceConfigId], references: [id], onDelete: Cascade)
+  createdByUser       User?              @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, sourceConfigId, connectorType])
+  @@index([tenantId])
+  @@index([sourceConfigId])
+  @@map("kb_connectors")
 }
 
 // ─── Visual Detector: Run records ─────────────────────────

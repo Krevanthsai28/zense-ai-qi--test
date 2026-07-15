@@ -4,6 +4,7 @@ ZenseAI.QI Knowledge Service - File Upload Handler
 Handles file uploads and extracts content from various file types.
 """
 
+import csv
 import hashlib
 import io
 import mimetypes
@@ -141,21 +142,54 @@ class FileUploadHandler(BaseConnector):
 
         try:
             # Extract content based on file type
-            extracted_content = await self._extract_content(temp_path, content_type)
+            extracted_content, extraction_metadata = await self._extract_content_with_metadata(
+                temp_path,
+                content_type,
+            )
+
+            resolved_content_type = self._determine_content_type(filename, extracted_content)
+
+            detected_story_ids: List[str] = []
+            if resolved_content_type == "user_story":
+                detected_story_ids.extend(self._extract_user_story_ids_from_text(extracted_content))
+
+            xlsx_meta = extraction_metadata.get("xlsx")
+            if isinstance(xlsx_meta, dict):
+                structured_rows = xlsx_meta.get("structuredRows")
+                if isinstance(structured_rows, list):
+                    for row in structured_rows:
+                        if not isinstance(row, dict):
+                            continue
+                        refs = row.get("refs")
+                        if not isinstance(refs, dict):
+                            continue
+                        for key in ("usIds", "storyIds", "userStoryIds"):
+                            values = refs.get(key)
+                            if not isinstance(values, list):
+                                continue
+                            for value in values:
+                                normalized = self._normalize_story_id_token(value)
+                                if normalized and normalized not in detected_story_ids:
+                                    detected_story_ids.append(normalized)
+
+            metadata: Dict[str, Any] = {
+                "filename": filename,
+                "mime_type": content_type,
+                "file_size": len(file_content),
+                "file_hash": file_hash,
+                "uploaded_at": datetime.utcnow().isoformat(),
+                **extraction_metadata,
+            }
+            if detected_story_ids:
+                metadata["detected_user_story_ids"] = detected_story_ids
 
             # Create content item
             item = ContentItem(
                 external_id=f"file:{file_hash[:16]}",
                 title=filename,
                 content=extracted_content,
-                content_type=self._determine_content_type(filename, extracted_content),
-                metadata={
-                    "filename": filename,
-                    "mime_type": content_type,
-                    "file_size": len(file_content),
-                    "file_hash": file_hash,
-                    "uploaded_at": datetime.utcnow().isoformat(),
-                },
+                content_type=resolved_content_type,
+                metadata=metadata,
             )
 
             self.uploaded_files.append(item)
@@ -204,6 +238,9 @@ class FileUploadHandler(BaseConnector):
         elif content_type == "text/html" or suffix in (".html", ".htm"):
             return self._extract_html(file_path)
 
+        elif content_type == "text/csv" or suffix == ".csv":
+            return self._extract_csv(file_path)
+
         elif content_type.startswith("image/") or suffix in (".png", ".jpg", ".jpeg", ".tiff", ".bmp"):
             return self._extract_image_ocr(file_path)
 
@@ -213,6 +250,223 @@ class FileUploadHandler(BaseConnector):
                 return file_path.read_text(encoding="utf-8")
             except Exception:
                 return f"[Binary file: {file_path.name}]"
+
+    async def _extract_content_with_metadata(self, file_path: Path, content_type: str) -> tuple[str, Dict[str, Any]]:
+        """Extract content plus optional structured metadata."""
+        suffix = file_path.suffix.lower()
+        if content_type in ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",) or suffix == ".xlsx":
+            return self._extract_xlsx_structured(file_path)
+        return await self._extract_content(file_path, content_type), {}
+
+    def _split_ref_values(self, value: Any) -> List[str]:
+        if value is None:
+            return []
+        text = str(value).strip()
+        if not text:
+            return []
+        parts = re.split(r"[;,\n|]+", text)
+        return [part.strip() for part in parts if part and part.strip()]
+
+    def _normalize_header_key(self, value: Any) -> str:
+        text = str(value or "").strip().lower()
+        text = re.sub(r"[^a-z0-9]+", "_", text)
+        text = re.sub(r"_+", "_", text).strip("_")
+        return text
+
+    def _first_non_empty(self, *values: Any) -> Optional[str]:
+        for value in values:
+            if value is None:
+                continue
+            text = str(value).strip()
+            if text:
+                return text
+        return None
+
+    def _normalize_story_id_token(self, value: Any) -> Optional[str]:
+        text = str(value or "").strip().upper()
+        if not text:
+            return None
+        match = re.search(r"\b(?:US|STORY)\s*[-_:]?\s*(\d{1,8})\b", text)
+        if not match:
+            return None
+        return f"US-{match.group(1)}"
+
+    def _extract_user_story_ids_from_text(self, text: str) -> List[str]:
+        if not text:
+            return []
+        found = re.findall(r"\b(?:US|STORY)\s*[-_:]?\s*(\d{1,8})\b", text, flags=re.IGNORECASE)
+        ids: List[str] = []
+        seen = set()
+        for digits in found:
+            token = f"US-{digits}"
+            if token in seen:
+                continue
+            seen.add(token)
+            ids.append(token)
+        return ids
+
+    def _extract_xlsx_structured(self, file_path: Path) -> tuple[str, Dict[str, Any]]:
+        """Extract text from Excel and preserve structured rows for deterministic mapping."""
+        wb = load_workbook(file_path, read_only=True, data_only=True)
+        text_parts: List[str] = []
+        structured_rows: List[Dict[str, Any]] = []
+        sheet_summaries: List[Dict[str, Any]] = []
+
+        for sheet_name in wb.sheetnames:
+            sheet = wb[sheet_name]
+            rows: List[List[str]] = []
+            for row in sheet.iter_rows(values_only=True):
+                cells = ["" if cell is None else str(cell).strip() for cell in row]
+                if any(cell for cell in cells):
+                    rows.append(cells)
+
+            if not rows:
+                continue
+
+            header = rows[0]
+            normalized_header = [self._normalize_header_key(cell) for cell in header]
+            data_rows = rows[1:]
+
+            sheet_text = [f"--- Sheet: {sheet_name} ---"]
+            sheet_text.append(" | ".join(header))
+
+            parsed_count = 0
+            for row_offset, values in enumerate(data_rows, start=2):
+                padded = list(values) + [""] * max(0, len(header) - len(values))
+                record = {
+                    header[idx]: padded[idx] if idx < len(padded) else ""
+                    for idx in range(len(header))
+                    if header[idx]
+                }
+                normalized_record = {
+                    normalized_header[idx]: padded[idx] if idx < len(padded) else ""
+                    for idx in range(len(normalized_header))
+                    if normalized_header[idx]
+                }
+
+                # ── Primary entity detection ──────────────────────────────────
+                # Defect / Bug row (DEFECT_ID / BUG_ID / DF_ID columns take priority)
+                defect_id = self._first_non_empty(
+                    normalized_record.get("defect_id"),
+                    normalized_record.get("bug_id"),
+                    normalized_record.get("df_id"),
+                    normalized_record.get("issue_id"),
+                )
+                defect_label = self._first_non_empty(
+                    normalized_record.get("defect"),
+                    normalized_record.get("bug"),
+                    normalized_record.get("defect_name"),
+                    normalized_record.get("bug_name"),
+                    normalized_record.get("title") if defect_id else None,
+                    normalized_record.get("summary") if defect_id else None,
+                    normalized_record.get("name") if defect_id else None,
+                    defect_id,
+                )
+
+                # Test case row (TC_ID / TEST_CASE_ID columns, only when no defect column)
+                tc_id = self._first_non_empty(
+                    normalized_record.get("tc_id"),
+                    normalized_record.get("test_case_id"),
+                    normalized_record.get("testcase_id"),
+                    normalized_record.get("test_id"),
+                ) if not defect_id else None
+                if not tc_id and not defect_id:
+                    tc_id = normalized_record.get("id")
+
+                tc_label = self._first_non_empty(
+                    normalized_record.get("test_case"),
+                    normalized_record.get("testcase"),
+                    normalized_record.get("test_case_name"),
+                    normalized_record.get("title"),
+                    normalized_record.get("summary"),
+                    normalized_record.get("name"),
+                    tc_id,
+                ) if not defect_id else None
+
+                row_type = "defect" if defect_id or defect_label else "test_case"
+
+                # ── Shared cross-reference columns ────────────────────────────
+                us_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("us_id"),
+                        normalized_record.get("user_story_id"),
+                        normalized_record.get("story_id"),
+                        normalized_record.get("user_story"),
+                    )
+                )
+                # ACs and Operations are not applicable to defects
+                ac_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("ac_id"),
+                        normalized_record.get("acceptance_criteria_id"),
+                        normalized_record.get("acceptance_criterion_id"),
+                        normalized_record.get("acceptance_criteria"),
+                    )
+                ) if not defect_id else []
+                br_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("br_id"),
+                        normalized_record.get("business_rule_id"),
+                        normalized_record.get("business_rule"),
+                    )
+                )
+                op_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("op_id"),
+                        normalized_record.get("operation_id"),
+                        normalized_record.get("system_operation_id"),
+                        normalized_record.get("system_operation"),
+                    )
+                ) if not defect_id else []
+
+                # For defect rows, tc_revealed_refs = the REVEALED_BY test case
+                tc_revealed_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("tc_id"),
+                        normalized_record.get("test_case_id"),
+                        normalized_record.get("revealed_by"),
+                        normalized_record.get("found_by_tc"),
+                    )
+                ) if defect_id else []
+
+                primary_label = defect_label if defect_id else tc_label
+                if not primary_label and not us_refs and not ac_refs and not br_refs and not tc_revealed_refs and not op_refs:
+                    continue
+
+                parsed_count += 1
+                structured_rows.append({
+                    "sheetName": sheet_name,
+                    "rowNumber": row_offset,
+                    "rowType": row_type,
+                    "title": primary_label,
+                    "raw": record,
+                    "refs": {
+                        "defectIds": self._split_ref_values(defect_id),
+                        "tcIds": self._split_ref_values(tc_id) if not defect_id else tc_revealed_refs,
+                        "usIds": us_refs,
+                        "acIds": ac_refs,
+                        "brIds": br_refs,
+                        "opIds": op_refs,
+                    },
+                })
+
+                sheet_text.append(" | ".join(values))
+
+            text_parts.append("\n".join(sheet_text))
+            sheet_summaries.append({
+                "sheetName": sheet_name,
+                "parsedRows": parsed_count,
+            })
+
+        wb.close()
+
+        return "\n\n".join(text_parts), {
+            "xlsx": {
+                "sheetCount": len(sheet_summaries),
+                "sheetSummaries": sheet_summaries,
+                "structuredRows": structured_rows,
+            }
+        }
 
     def _extract_pdf(self, file_path: Path) -> str:
         """Extract text and OCR images from PDF using PyMuPDF + pytesseract."""
@@ -444,6 +698,38 @@ class FileUploadHandler(BaseConnector):
 
         return "\n\n".join(slide_parts)
 
+    def _extract_csv(self, file_path: Path) -> str:
+        """Extract CSV content as one labeled block per data row (Column: Value
+        pairs), so downstream chunking can keep each row semantically intact
+        instead of character-splitting across row/column boundaries."""
+        with file_path.open("r", encoding="utf-8-sig", newline="") as f:
+            sample = f.read(4096)
+            f.seek(0)
+            try:
+                dialect = csv.Sniffer().sniff(sample)
+            except csv.Error:
+                dialect = csv.excel
+            reader = csv.reader(f, dialect)
+            rows = [row for row in reader if any(cell.strip() for cell in row)]
+
+        if not rows:
+            return "[Empty CSV file]"
+
+        header, *data_rows = rows
+        row_blocks = []
+        for row_num, row in enumerate(data_rows, start=1):
+            fields = []
+            for col_idx, value in enumerate(row):
+                value = value.strip()
+                if not value:
+                    continue
+                col_name = header[col_idx].strip() if col_idx < len(header) else f"Column {col_idx + 1}"
+                fields.append(f"{col_name}: {value}")
+            if fields:
+                row_blocks.append(f"--- Row {row_num} ---\n" + "\n".join(fields))
+
+        return "\n\n".join(row_blocks) if row_blocks else "[No data rows found in CSV]"
+
     def _extract_html(self, file_path: Path) -> str:
         """Extract text from HTML file."""
         html_content = file_path.read_text(encoding="utf-8")
@@ -473,6 +759,13 @@ class FileUploadHandler(BaseConnector):
 
     def _determine_content_type(self, filename: str, content: str) -> str:
         """Determine content type based on filename and content."""
+        # CSV/tabular uploads always get row-based chunking (one row = one
+        # chunk) regardless of buzzwords in cell text, so records like
+        # per-field validation rules stay intact instead of being
+        # character-split or misrouted to a section/requirement chunker.
+        if Path(filename).suffix.lower() == ".csv":
+            return "structured_data"
+
         stem = Path(filename).stem.lower()
         normalized_name = re.sub(r"[^a-z0-9]+", " ", stem).strip()
         filename_tokens = set(normalized_name.split())

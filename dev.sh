@@ -19,7 +19,10 @@ echo "  ZenseAI.QI — Starting All Services"
 echo "========================================"
 echo ""
 echo "  Frontend                  → http://localhost:3000"
-echo "  Common Backend (API)      → http://localhost:3001"  echo "  OWASP ZAP                 → http://localhost:8080  (Podman container)"echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
+echo "  Common Backend (API)      → http://localhost:3001"
+echo "  OWASP ZAP                 → http://localhost:8080  (Podman container)"
+echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
+echo "  Neo4j Graph DB            → bolt://localhost:7687 (Podman: zenseai-neo4j)"
 echo "  DeepSpeci                 → http://localhost:8000"
 echo "  CaseGeni                  → http://localhost:8001"
 echo "  Auto-PlayPilot            → http://localhost:8002"
@@ -35,6 +38,7 @@ echo "  DataGeni                  → http://localhost:8007"
 echo "  Payments Rail QE          → http://localhost:8012"
 echo "  Visual Detector           → http://localhost:8013"
 echo "  DocuProof (PDF Validator) → http://localhost:8014"
+echo "  Impact Analyzer           → http://localhost:8015"
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo "========================================"
@@ -48,6 +52,14 @@ cleanup() {
   exit 0
 }
 trap cleanup SIGINT SIGTERM
+
+# ── 0b. Neo4j Graph DB (Podman container: zenseai-neo4j) ─────────────────
+if ! command -v podman &>/dev/null; then
+  echo "[neo4j]        ⚠ Podman not found — Neo4j graph persistence may be unavailable."
+  echo "[neo4j]          Install Podman and re-run to enable Neo4j startup."
+else
+  bash "$ROOT/scripts/neo4j-podman-setup.sh" start 2>&1 | sed 's/^/[neo4j]        /'
+fi
 
 # ── 0a. OWASP ZAP — disabled. Secure-Xi zap_scan capability will be unavailable.
 #         To re-enable, restore the block from git history (commit before this change).
@@ -143,6 +155,10 @@ $UVICORN main:app --host 0.0.0.0 --port 8013 --reload 2>&1 | sed 's/^/[visual-de
 # ── 17. DocuProof / PDF Validator (Python FastAPI — port 8014) ────────
 cd "$AGENTS/pdf-validator/backend"
 $UVICORN main:app --host 0.0.0.0 --port 8014 --reload 2>&1 | sed 's/^/[pdf-validator] /' &
+
+# ── 18. Impact Analyzer (Python FastAPI — port 8015) ──────────────────
+cd "$AGENTS/impact-analyzer"
+$UVICORN backend.main:app --host 0.0.0.0 --port 8015 --reload 2>&1 | sed 's/^/[impact-analyzer] /' &
 
 # Wait for all background processes
 wait

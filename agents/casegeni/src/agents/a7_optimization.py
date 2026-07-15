@@ -1,13 +1,109 @@
 from __future__ import annotations
 from collections import defaultdict
+import json
 from src.agents.base import AgentBase
+from src.llm.client import LLMClient
 
 
 class A7Optimization(AgentBase):
     def __init__(self, base_dir):
         super().__init__(base_dir, "A7 Optimization - Offline.updated.json")
 
-    def execute(self, test_cases: list[dict], max_test_count: int, max_per_ac: int = 10) -> dict:
+    def _semantic_key(self, tc: dict) -> tuple[str, str, str]:
+        layer = str(tc.get("test_case_layer", "")).strip().lower()
+        scenario = str(tc.get("scenario_type", "")).strip().lower()
+        title = str(tc.get("title", "")).strip().lower()
+        expected = str(tc.get("expected_result", "")).strip().lower()
+        text = f"{title} {expected}"
+        text = " ".join(text.split())
+        return layer, scenario, text
+
+    def _score_for_group_selection(self, tc: dict) -> tuple[int, int, int, int]:
+        priority_rank = {"P0": 3, "P1": 2, "P2": 1, "P3": 0}.get(str(tc.get("priority", "P2")), 1)
+        steps_count = len(tc.get("steps") or [])
+        data_count = len(tc.get("test_data") or [])
+        expected_len = len(str(tc.get("expected_result", "") or ""))
+        return priority_rank, steps_count, data_count, expected_len
+
+    def _make_llm_client(self, llm_config: dict | None) -> LLMClient | None:
+        cfg = llm_config or {}
+        client = LLMClient(
+            model=cfg.get("model", ""),
+            api_key=cfg.get("api_key", ""),
+            base_url=cfg.get("base_url", ""),
+            temperature=0.0,
+            max_tokens=min(int(cfg.get("max_tokens", 4096)), 4096),
+            use_json_format=cfg.get("use_json_format", True),
+            ssl_verify=cfg.get("ssl_verify", True),
+            provider=cfg.get("provider", "google"),
+            auth_header=cfg.get("auth_header", "Authorization"),
+            auth_value=cfg.get("auth_value", f"Bearer {cfg.get('api_key', '')}"),
+            token_key=cfg.get("token_key", "max_tokens"),
+            api_version=cfg.get("api_version", ""),
+        )
+        if not client.is_configured():
+            return None
+        return client
+
+    def _dedupe_semantic_llm(self, test_cases: list[dict], llm_config: dict | None) -> list[dict]:
+        if len(test_cases) <= 1:
+            return test_cases
+
+        client = self._make_llm_client(llm_config)
+        if client is None:
+            return test_cases
+
+        slim = []
+        by_id = {}
+        for tc in test_cases:
+            tc_id = str(tc.get("test_case_id", ""))
+            if not tc_id:
+                continue
+            by_id[tc_id] = tc
+            slim.append({
+                "test_case_id": tc_id,
+                "story_id": tc.get("story_id", ""),
+                "ac_id": tc.get("ac_id", ""),
+                "layer": tc.get("test_case_layer", ""),
+                "scenario_type": tc.get("scenario_type", ""),
+                "priority": tc.get("priority", "P2"),
+                "title": tc.get("title", ""),
+                "expected_result": tc.get("expected_result", ""),
+            })
+
+        if len(slim) <= 1:
+            return test_cases
+
+        system = (
+            "You are a QA optimizer. Deduplicate semantically similar test cases. "
+            "Return strict JSON only with key keep_ids as an array of test_case_id strings. "
+            "Keep exactly one best test for each duplicate intent cluster, preferring broader coverage and higher priority. "
+            "Do not invent IDs."
+        )
+        user = json.dumps({
+            "task": "semantic_deduplicate",
+            "rules": [
+                "Treat wording variations of same business intent as duplicates.",
+                "If two tests validate same intent, keep one with richer steps/data/expected_result.",
+                "Prefer priority P0>P1>P2>P3 when quality is similar.",
+                "Do not dedupe across different layers unless intent and outcome are materially identical.",
+            ],
+            "test_cases": slim,
+        }, ensure_ascii=False)
+
+        try:
+            payload = client.generate_json(system, user)
+            keep_ids = payload.get("keep_ids") if isinstance(payload, dict) else None
+            if not isinstance(keep_ids, list):
+                return test_cases
+            keep_set = {str(x).strip() for x in keep_ids if str(x).strip() in by_id}
+            if not keep_set:
+                return test_cases
+            return [tc for tc in test_cases if str(tc.get("test_case_id", "")) in keep_set]
+        except Exception:
+            return test_cases
+
+    def execute(self, test_cases: list[dict], max_test_count: int, max_per_ac: int = 10, llm_config: dict | None = None) -> dict:
         before = len(test_cases)
         deduped = []
         seen = set()
@@ -16,6 +112,9 @@ class A7Optimization(AgentBase):
             if key not in seen:
                 deduped.append(tc)
                 seen.add(key)
+
+        # Semantic near-duplicate pass (LLM-based), after fast exact/rule dedupe.
+        deduped = self._dedupe_semantic_llm(deduped, llm_config)
 
         _SCENARIO_ORDER = {"Positive": 0, "Smoke": 0, "Sanity": 1, "Negative": 2, "Edge Case": 3, "Exception Handling": 4}
         _LAYER_ORDER = {"UI": 0, "API": 1, "Database": 2, "ETL": 3}

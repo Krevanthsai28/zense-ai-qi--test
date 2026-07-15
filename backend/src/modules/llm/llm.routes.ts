@@ -6,7 +6,7 @@ import { validate } from "../../middlewares/validate.middleware.js";
 
 const completeLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 20,
+  max: 150, // Increased from 20 to support batch Knowledge Graph extraction
   standardHeaders: true,
   legacyHeaders: false,
 });

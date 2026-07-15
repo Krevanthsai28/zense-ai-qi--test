@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -29,15 +29,9 @@ const APPROX_W = 200;
 const APPROX_H = 56;
 
 interface Position {
-  // 0..1 percentages of viewport — keeps the launcher sensibly
-  // anchored when the user resizes the window
-  px: number;
-  py: number;
+  x: number;
+  y: number;
 }
-
-// Bottom-right; the default and the place we reset to on every
-// page navigation.
-const DEFAULT_POSITION: Position = { px: 1, py: 1 };
 
 function clampToViewport(x: number, y: number, w: number, h: number) {
   const vw = window.innerWidth;
@@ -49,12 +43,17 @@ function clampToViewport(x: number, y: number, w: number, h: number) {
 }
 
 export function RiaFloatingLauncher() {
+  const isClient = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
   const { sector } = useSector();
   const sectorCfg = sector ? SECTORS[sector] : null;
   const { isOpen, setIsOpen, hasSuggestion } = useRia();
-  const pathname = usePathname();
+  usePathname();
 
-  const [position, setPosition] = useState<Position>(DEFAULT_POSITION);
+  const [position, setPosition] = useState<Position | null>(null);
   const [dragging, setDragging] = useState(false);
   // Live pixel offset during drag; resolved back to percentages on release.
   const [dragXY, setDragXY] = useState<{ x: number; y: number } | null>(null);
@@ -65,27 +64,13 @@ export function RiaFloatingLauncher() {
     moved: boolean;
   } | null>(null);
 
-  // Reset to bottom-right on every route change — drag is intentionally
-  // not persisted so a user-dragged location can't overlap a new
-  // screen's primary controls.
-  useEffect(() => {
-    setPosition(DEFAULT_POSITION);
-  }, [pathname]);
-
-  const resolvePx = useCallback((pos: Position) => {
-    if (typeof window === "undefined") return { x: 0, y: 0 };
-    const w = nodeRef.current?.offsetWidth ?? APPROX_W;
-    const h = nodeRef.current?.offsetHeight ?? APPROX_H;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const x = pos.px * (vw - w);
-    const y = pos.py * (vh - h);
-    return clampToViewport(x, y, w, h);
-  }, []);
-
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    const origin = resolvePx(position);
+    const rect = nodeRef.current?.getBoundingClientRect();
+    const origin = position ?? {
+      x: rect?.left ?? EDGE_MARGIN,
+      y: rect?.top ?? EDGE_MARGIN,
+    };
     startRef.current = {
       px: e.clientX,
       py: e.clientY,
@@ -116,7 +101,7 @@ export function RiaFloatingLauncher() {
     }
   };
 
-  const onPointerUp = (_e: React.PointerEvent<HTMLButtonElement>) => {
+  const onPointerUp = () => {
     if (!startRef.current) return;
     const wasDragging = startRef.current.moved;
     const finalXY = dragXY;
@@ -125,19 +110,7 @@ export function RiaFloatingLauncher() {
     setDragXY(null);
 
     if (wasDragging && finalXY) {
-      // Keep the launcher where the user dropped it for this view,
-      // but DO NOT persist; navigation / refresh will reset to the
-      // default bottom-right.
-      const w = nodeRef.current?.offsetWidth ?? APPROX_W;
-      const h = nodeRef.current?.offsetHeight ?? APPROX_H;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const denomX = Math.max(1, vw - w);
-      const denomY = Math.max(1, vh - h);
-      setPosition({
-        px: Math.min(1, Math.max(0, finalXY.x / denomX)),
-        py: Math.min(1, Math.max(0, finalXY.y / denomY)),
-      });
+      setPosition(finalXY);
     } else {
       // Treat as click — open the chat overlay
       setIsOpen(!isOpen);
@@ -145,13 +118,12 @@ export function RiaFloatingLauncher() {
   };
 
   // Hide while open — the slide-in panel becomes the visible affordance.
-  if (!sectorCfg || isOpen) return null;
+  if (!isClient || !sectorCfg || isOpen) return null;
 
-  const xy = dragXY ?? resolvePx(position);
-  const positionStyle: React.CSSProperties = {
-    left: xy.x,
-    top: xy.y,
-  };
+  const xy = dragXY ?? position;
+  const positionStyle: React.CSSProperties = xy
+    ? { left: xy.x, top: xy.y }
+    : { right: EDGE_MARGIN, bottom: EDGE_MARGIN };
 
   return (
     <div

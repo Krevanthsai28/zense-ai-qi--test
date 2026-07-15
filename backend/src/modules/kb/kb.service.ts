@@ -1,4 +1,5 @@
 import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
+import { sourceIntegrationRepository } from "../source-integration/source-integration.repository.js";
 import { llmIntegrationRepository } from "../llm-integration/llm-integration.repository.js";
 import { llmService } from "../llm/llm.service.js";
 import { buildEmbeddingIntegration } from "../../integrations/ai/llm-injection.js";
@@ -117,6 +118,63 @@ function pathBase(path: string): string {
   return q === -1 ? path : path.slice(0, q);
 }
 
+function extractConnectorIdFromSyncPath(path: string): string | null {
+  const match = path.match(/^\/api\/connectors\/([^/]+)\/sync$/);
+  return match?.[1] ?? null;
+}
+
+async function resolveAtlassianCredentials(
+  tenantId: string,
+): Promise<{ server: string; email: string; apiToken: string } | null> {
+  const configs = await sourceIntegrationRepository.listConfigsForTenant(tenantId);
+  const preferred = configs.find(
+    (cfg) => cfg.isEnabled && Boolean(cfg.baseUrl) && Boolean(cfg.email) && Boolean(cfg.apiTokenEncrypted),
+  );
+
+  if (!preferred?.baseUrl || !preferred?.email || !preferred.apiTokenEncrypted) {
+    return null;
+  }
+
+  try {
+    const apiToken = decryptSecret(preferred.apiTokenEncrypted);
+    if (!apiToken) return null;
+    return {
+      server: preferred.baseUrl,
+      email: preferred.email,
+      apiToken,
+    };
+  } catch (error) {
+    logger.warn("[kb] failed to decrypt Atlassian token for sync hydration", { error });
+    return null;
+  }
+}
+
+async function hydrateSyncConnectorCredentials(
+  tenantId: string,
+  upstreamPath: string,
+): Promise<void> {
+  const connectorId = extractConnectorIdFromSyncPath(pathBase(upstreamPath));
+  if (!connectorId) return;
+
+  const creds = await resolveAtlassianCredentials(tenantId);
+  if (!creds) return;
+
+  await callKB(
+    `/api/connectors/${encodeURIComponent(connectorId)}`,
+    "PUT",
+    {
+      credentials: {
+        server: creds.server,
+        baseUrl: creds.server,
+        base_url: creds.server,
+        email: creds.email,
+        apiToken: creds.apiToken,
+        api_token: creds.apiToken,
+      },
+    },
+  );
+}
+
 export const kbService = {
   async listProjects(): Promise<KBProjectDTO[]> {
     const { data } = await callKB<KBProjectDTO[] | { projects: KBProjectDTO[] }>(
@@ -171,7 +229,10 @@ export const kbService = {
    * paths get the tenant's embedding integration injected so the upstream
    * generates embeddings in the same vector space items were stored under.
    *
-   * Returns the upstream JSON body unchanged.
+   * Also enriches connector GET responses with decrypted credentials from
+   * the source integration lookup table.
+   *
+   * Returns the upstream JSON body unchanged (or enriched for connectors).
    */
   async forwardJson(
     tenantId: string,
@@ -201,7 +262,21 @@ export const kbService = {
       }
     }
 
+    if (method === "POST" && /\/api\/connectors\/[^/]+\/sync$/.test(base)) {
+      try {
+        await hydrateSyncConnectorCredentials(tenantId, upstreamPath);
+      } catch (error) {
+        logger.warn("[kb] unable to hydrate connector credentials before sync", { error });
+      }
+    }
+
     const { data } = await callKB<unknown>(upstreamPath, method, outgoing);
+
+    // Enrich connector GET responses with decrypted credentials
+    if (method === "GET" && (base.includes("/connectors") || base === "/api/connectors")) {
+      return enrichConnectorsWithCredentials(tenantId, data);
+    }
+
     return data;
   },
 
@@ -659,3 +734,69 @@ Be specific and factual. Do NOT include generic filler sentences. Output plain t
     }
   },
 };
+
+/**
+ * Enrich connector responses with decrypted credentials from source integrations.
+ * The KB service returns connectors without apiToken. This function fetches the
+ * encrypted credentials from the backend DB and merges them in.
+ */
+async function enrichConnectorsWithCredentials(tenantId: string, data: unknown): Promise<unknown> {
+  if (!data) return data;
+
+  try {
+    const configs = await sourceIntegrationRepository.listConfigsForTenant(tenantId);
+    const configMap = new Map(configs.map((c) => [c.id, c]));
+
+    // Handle array of connectors
+    if (Array.isArray(data)) {
+      return data.map((connector) => {
+        if (
+          connector &&
+          typeof connector === "object" &&
+          "sourceConfigId" in connector &&
+          typeof connector.sourceConfigId === "string"
+        ) {
+          const config = configMap.get(connector.sourceConfigId);
+          if (config) {
+            // Merge decrypted credentials into connector
+            // The config object has email, baseUrl directly (apiToken is encrypted, stored separately)
+            return {
+              ...connector,
+              credentials: {
+                ...connector.credentials,
+                email: config.email,
+                baseUrl: config.baseUrl,
+              },
+            };
+          }
+        }
+        return connector;
+      });
+    }
+
+    // Handle single connector object
+    if (
+      typeof data === "object" &&
+      "sourceConfigId" in data &&
+      typeof (data as Record<string, unknown>).sourceConfigId === "string"
+    ) {
+      const config = configMap.get((data as Record<string, unknown>).sourceConfigId as string);
+      if (config) {
+        const dataRecord = data as Record<string, unknown>;
+        const credentials = (dataRecord.credentials as Record<string, unknown>) || {};
+        return {
+          ...dataRecord,
+          credentials: {
+            ...credentials,
+            email: config.email,
+            baseUrl: config.baseUrl,
+          },
+        };
+      }
+    }
+  } catch (err) {
+    logger.warn("Error enriching connectors with credentials", { error: err });
+  }
+
+  return data;
+}

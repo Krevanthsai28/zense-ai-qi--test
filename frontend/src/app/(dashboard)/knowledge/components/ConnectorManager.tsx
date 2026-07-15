@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import {
   Dialog,
@@ -51,6 +52,7 @@ import {
   Settings2,
   ChevronDown,
 } from 'lucide-react';
+import { getConnectedSources } from '@/modules/integrations/services/integration.service';
 import {
   listConnectors,
   createConnector,
@@ -58,6 +60,10 @@ import {
   syncConnector,
   deleteConnector,
   testConnection,
+  fetchJiraProjects,
+  fetchJiraSprints,
+  fetchConfluenceSpaces,
+  fetchConfluencePages,
   uploadFile,
   crawlUrls,
 } from '../api';
@@ -380,6 +386,171 @@ function ConnectorFormDialog({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  // JIRA specific state
+  const [loadingIntegrations, setLoadingIntegrations] = useState(false);
+  const [jiraIntegrations, setJiraIntegrations] = useState<Array<{ id: string; providerName: string; email: string; baseUrl: string; sourceConfigId: string }>>([]);
+  const [selectedIntegrationId, setSelectedIntegrationId] = useState<string>('');
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [jiraProjects, setJiraProjects] = useState<Array<{ key: string; name: string }>>([]);
+  const [selectedProjectKey, setSelectedProjectKey] = useState<string>('');
+  const [loadingSprints, setLoadingSprints] = useState(false);
+  const [jiraSprints, setJiraSprints] = useState<Array<{ id: string; name: string; state: string }>>([]);
+  const [sprintSelectionMode, setSprintSelectionMode] = useState<'all' | 'selected'>('all');
+  const [selectedSprintIds, setSelectedSprintIds] = useState<string[]>([]);
+  const [loadingConfluenceSpaces, setLoadingConfluenceSpaces] = useState(false);
+  const [confluenceSpaces, setConfluenceSpaces] = useState<Array<{ id: string; key: string; name: string }>>([]);
+  const [selectedConfluenceSpaceId, setSelectedConfluenceSpaceId] = useState<string>('');
+  const [loadingConfluencePages, setLoadingConfluencePages] = useState(false);
+  const [confluencePages, setConfluencePages] = useState<Array<{ id: string; title: string }>>([]);
+  const [selectedConfluencePageIds, setSelectedConfluencePageIds] = useState<string[]>([]);
+  
+  // Load Atlassian integrations on mount
+  useEffect(() => {
+    if ((connectorType === 'jira' || connectorType === 'confluence') && !isEdit) {
+      (async () => {
+        try {
+          setLoadingIntegrations(true);
+          const sources = await getConnectedSources();
+          const jiraIntegs = sources
+            .filter((item) => item.id === 'jira' && Boolean(item.email) && Boolean(item.baseUrl) && Boolean(item.sourceConfigId))
+            .map((item) => ({
+              id: item.sourceConfigId!,
+              providerName: item.name,
+              email: item.email,
+              baseUrl: item.baseUrl || '',
+              sourceConfigId: item.sourceConfigId!,
+            }));
+          setJiraIntegrations(jiraIntegs);
+        } catch (error) {
+          console.error('Failed to load Atlassian integrations:', error);
+          toast.error('Failed to load Atlassian integrations');
+        } finally {
+          setLoadingIntegrations(false);
+        }
+      })();
+    }
+  }, [connectorType, isEdit]);
+
+  // Auto-select the first configured Atlassian integration (UI field removed)
+  useEffect(() => {
+    if ((connectorType !== 'jira' && connectorType !== 'confluence') || isEdit) return;
+    if (!selectedIntegrationId && jiraIntegrations.length > 0) {
+      setSelectedIntegrationId(jiraIntegrations[0].id);
+    }
+  }, [connectorType, isEdit, selectedIntegrationId, jiraIntegrations]);
+
+  // Fetch Confluence spaces when integration is selected
+  useEffect(() => {
+    if (connectorType !== 'confluence' || !selectedIntegrationId) return;
+    (async () => {
+      try {
+        setLoadingConfluenceSpaces(true);
+        const selectedIntegration = jiraIntegrations.find((item) => item.id === selectedIntegrationId);
+        if (!selectedIntegration) {
+          setConfluenceSpaces([]);
+          setSelectedConfluenceSpaceId('');
+          return;
+        }
+        const spaces = await fetchConfluenceSpaces(selectedIntegration.sourceConfigId);
+        setConfluenceSpaces(spaces);
+        setSelectedConfluenceSpaceId(spaces.length > 0 ? spaces[0].id : '');
+      } catch (error) {
+        console.error('Failed to fetch Confluence spaces:', error);
+        toast.error('Failed to fetch Confluence spaces');
+        setConfluenceSpaces([]);
+        setSelectedConfluenceSpaceId('');
+      } finally {
+        setLoadingConfluenceSpaces(false);
+      }
+    })();
+  }, [connectorType, selectedIntegrationId, jiraIntegrations]);
+
+  // Fetch Confluence pages when space changes
+  useEffect(() => {
+    if (connectorType !== 'confluence' || !selectedIntegrationId || !selectedConfluenceSpaceId) return;
+    (async () => {
+      try {
+        setLoadingConfluencePages(true);
+        const selectedIntegration = jiraIntegrations.find((item) => item.id === selectedIntegrationId);
+        const selectedSpace = confluenceSpaces.find((space) => space.id === selectedConfluenceSpaceId);
+        if (!selectedIntegration || !selectedSpace) {
+          setConfluencePages([]);
+          setSelectedConfluencePageIds([]);
+          return;
+        }
+        const pages = await fetchConfluencePages({
+          sourceConfigId: selectedIntegration.sourceConfigId,
+          spaceId: selectedSpace.id,
+          spaceKey: selectedSpace.key,
+        });
+        setConfluencePages(pages);
+        setSelectedConfluencePageIds([]);
+      } catch (error) {
+        console.error('Failed to fetch Confluence pages:', error);
+        toast.error('Failed to fetch Confluence pages');
+        setConfluencePages([]);
+        setSelectedConfluencePageIds([]);
+      } finally {
+        setLoadingConfluencePages(false);
+      }
+    })();
+  }, [connectorType, selectedIntegrationId, selectedConfluenceSpaceId, jiraIntegrations, confluenceSpaces]);
+  
+  // Fetch JIRA spaces when integration is selected
+  useEffect(() => {
+    if (selectedIntegrationId && connectorType === 'jira') {
+      (async () => {
+        try {
+          setLoadingProjects(true);
+          const selectedIntegration = jiraIntegrations.find((item) => item.id === selectedIntegrationId);
+          if (!selectedIntegration) {
+            setJiraProjects([]);
+            return;
+          }
+          const projects = await fetchJiraProjects(selectedIntegration.sourceConfigId);
+          setJiraProjects(projects.map(p => ({ key: p.key, name: `${p.name} (${p.key})` })));
+          setSelectedProjectKey('');
+          setJiraSprints([]);
+          setSelectedSprintIds([]);
+        } catch (error) {
+          console.error('Failed to fetch JIRA spaces:', error);
+          toast.error('Failed to fetch JIRA spaces');
+        } finally {
+          setLoadingProjects(false);
+        }
+      })();
+    }
+  }, [selectedIntegrationId, connectorType, jiraIntegrations]);
+
+  useEffect(() => {
+    if (!selectedIntegrationId || connectorType !== 'jira' || !selectedProjectKey) {
+      return;
+    }
+
+    (async () => {
+      try {
+        setLoadingSprints(true);
+        const selectedIntegration = jiraIntegrations.find((item) => item.id === selectedIntegrationId);
+        if (!selectedIntegration) {
+          setJiraSprints([]);
+          setSelectedSprintIds([]);
+          return;
+        }
+
+        const sprints = await fetchJiraSprints(selectedIntegration.sourceConfigId, selectedProjectKey);
+
+        setJiraSprints(sprints);
+        setSelectedSprintIds([]);
+      } catch (error) {
+        console.error('Failed to fetch JIRA sprints:', error);
+        toast.error('Failed to fetch JIRA sprints');
+        setJiraSprints([]);
+        setSelectedSprintIds([]);
+      } finally {
+        setLoadingSprints(false);
+      }
+    })();
+  }, [selectedIntegrationId, connectorType, selectedProjectKey, jiraIntegrations]);
 
   const credentialFields: Record<ConnectorType, string[]> = {
     jira: ['server', 'email', 'apiToken'],
@@ -392,7 +563,7 @@ function ConnectorFormDialog({
   };
 
   const connectorNamePlaceholders: Record<ConnectorType, string> = {
-    jira: 'My Jira Project',
+    jira: 'My Jira Space',
     confluence: 'Confluence Space',
     github: 'GitHub Repository',
     azure_search: 'Azure AI Search Index',
@@ -434,12 +605,62 @@ function ConnectorFormDialog({
         });
         toast.success('Connector updated', { description: name });
       } else {
-        await createConnector({
-          projectId,
-          connectorType,
-          name,
-          credentials,
-        });
+        // For JIRA/Confluence, use Integration details; for others, use manual credentials
+        if (connectorType === 'jira') {
+          const selectedIntegration = jiraIntegrations.find((item) => item.id === selectedIntegrationId);
+          if (!selectedIntegration) {
+            throw new Error('No JIRA integration configured');
+          }
+          if (!selectedProjectKey) {
+            throw new Error('Please select a JIRA space');
+          }
+          await createConnector({
+            projectId,
+            connectorType,
+            name,
+            credentials: {
+              server: selectedIntegration.baseUrl,
+              email: selectedIntegration.email,
+            },
+            filters: {
+              projectKeys: [selectedProjectKey],
+              sprintIds: sprintSelectionMode === 'all' ? ['all'] : selectedSprintIds,
+            },
+          });
+        } else if (connectorType === 'confluence') {
+          const selectedIntegration = jiraIntegrations.find((item) => item.id === selectedIntegrationId);
+          if (!selectedIntegration) {
+            throw new Error('No Atlassian integration configured');
+          }
+          const selectedSpace = confluenceSpaces.find((space) => space.id === selectedConfluenceSpaceId);
+          if (!selectedSpace) {
+            throw new Error('Please select a Confluence space');
+          }
+          if (selectedConfluencePageIds.length === 0) {
+            throw new Error('Please select one or more Confluence pages');
+          }
+
+          await createConnector({
+            projectId,
+            connectorType,
+            name,
+            credentials: {
+              server: selectedIntegration.baseUrl,
+              email: selectedIntegration.email,
+            },
+            filters: {
+              spaceKeys: [selectedSpace.key],
+              pageIds: selectedConfluencePageIds,
+            },
+          });
+        } else {
+          await createConnector({
+            projectId,
+            connectorType,
+            name,
+            credentials,
+          });
+        }
         toast.success('Connector created', { description: `${name || connectorType} added successfully.` });
       }
       onSaved();
@@ -472,6 +693,14 @@ function ConnectorFormDialog({
             onValueChange={(v) => {
               setConnectorType(v as ConnectorType);
               setCredentials({});
+              setSelectedProjectKey('');
+              setJiraSprints([]);
+              setSelectedSprintIds([]);
+              setSprintSelectionMode('all');
+              setConfluenceSpaces([]);
+              setSelectedConfluenceSpaceId('');
+              setConfluencePages([]);
+              setSelectedConfluencePageIds([]);
               setTestResult(null);
             }}
             disabled={isEdit}
@@ -501,19 +730,197 @@ function ConnectorFormDialog({
           />
         </div>
 
-        {credentialFields[connectorType].map((field) => (
-          <div key={field} className="grid gap-2">
-            <Label className="capitalize">{field.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim()}</Label>
-            <Input
-              type={field.includes('token') || field.includes('Token') || field.toLowerCase().includes('key') ? 'password' : 'text'}
-              placeholder={isEdit ? 'Leave blank to keep existing' : `Enter ${field}`}
-              value={credentials[field] || ''}
-              onChange={(e) =>
-                setCredentials({ ...credentials, [field]: e.target.value })
-              }
-            />
-          </div>
-        ))}
+        {/* JIRA-specific UI: Project Selection */}
+        {connectorType === 'jira' && !isEdit && (
+          <>
+            {loadingIntegrations ? (
+              <div className="flex items-center justify-center p-8">
+                <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+              </div>
+            ) : jiraIntegrations.length === 0 ? (
+              <div className="text-sm text-gray-500 p-2 border border-dashed rounded">
+                No JIRA integrations found. Please configure one in Integration settings.
+              </div>
+            ) : selectedIntegrationId ? (
+              <div className="grid gap-2">
+                <Label>JIRA Space</Label>
+                {loadingProjects ? (
+                  <div className="flex items-center justify-center p-8">
+                    <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                  </div>
+                ) : jiraProjects.length === 0 ? (
+                  <div className="text-sm text-gray-500 p-2 border border-dashed rounded">
+                    No projects available for this integration.
+                  </div>
+                ) : (
+                  <Select value={selectedProjectKey} onValueChange={setSelectedProjectKey}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select a JIRA space..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {jiraProjects.map((project) => (
+                        <SelectItem key={project.key} value={project.key}>
+                          {project.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+            ) : null}
+
+            {selectedIntegrationId && selectedProjectKey ? (
+              <div className="grid gap-2">
+                <Label>Sprint Scope</Label>
+                <Select value={sprintSelectionMode} onValueChange={(v) => setSprintSelectionMode(v as 'all' | 'selected')}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select sprint scope..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Sprints</SelectItem>
+                    <SelectItem value="selected">Choose Specific Sprints</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {sprintSelectionMode === 'selected' && (
+                  <>
+                    {loadingSprints ? (
+                      <div className="flex items-center justify-center p-8">
+                        <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                      </div>
+                    ) : jiraSprints.length === 0 ? (
+                      <div className="text-sm text-gray-500 p-2 border border-dashed rounded">
+                        No sprints available for this project.
+                      </div>
+                    ) : (
+                      <select
+                        multiple
+                        value={selectedSprintIds}
+                        onChange={(e) => {
+                          const values = Array.from(e.target.selectedOptions).map((option) => option.value);
+                          setSelectedSprintIds(values);
+                        }}
+                        className="min-h-[140px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      >
+                        {jiraSprints.map((sprint) => (
+                          <option key={sprint.id} value={sprint.id}>
+                            {sprint.name} ({sprint.state})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <p className="text-xs text-gray-500">Hold Command (⌘) to select multiple sprints.</p>
+                  </>
+                )}
+              </div>
+            ) : null}
+
+            {jiraIntegrations.length > 0 && (
+              <div className="text-xs text-gray-500">
+                Using your configured JIRA integration.
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Confluence-specific UI: Page Selection */}
+        {connectorType === 'confluence' && !isEdit && (
+          <>
+            {loadingIntegrations ? (
+              <div className="flex items-center justify-center p-8">
+                <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+              </div>
+            ) : jiraIntegrations.length === 0 ? (
+              <div className="text-sm text-gray-500 p-2 border border-dashed rounded">
+                No Atlassian integrations found. Please configure one in Integration settings.
+              </div>
+            ) : (
+              <>
+                <div className="grid gap-2">
+                  <Label>Confluence Space</Label>
+                  {loadingConfluenceSpaces ? (
+                    <div className="flex items-center justify-center p-8">
+                      <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                    </div>
+                  ) : confluenceSpaces.length === 0 ? (
+                    <div className="text-sm text-gray-500 p-2 border border-dashed rounded">
+                      No Confluence spaces available for this integration.
+                    </div>
+                  ) : (
+                    <Select value={selectedConfluenceSpaceId} onValueChange={(v) => setSelectedConfluenceSpaceId(v)}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select a Confluence space..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {confluenceSpaces.map((space) => (
+                          <SelectItem key={space.id} value={space.id}>
+                            {space.name} ({space.key})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+
+                {selectedConfluenceSpaceId && (
+                  <div className="grid gap-2">
+                    <Label>Confluence Pages</Label>
+                    {loadingConfluencePages ? (
+                      <div className="flex items-center justify-center p-8">
+                        <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                      </div>
+                    ) : confluencePages.length === 0 ? (
+                      <div className="text-sm text-gray-500 p-2 border border-dashed rounded">
+                        No pages available in this space.
+                      </div>
+                    ) : (
+                      <select
+                        multiple
+                        value={selectedConfluencePageIds}
+                        onChange={(e) => {
+                          const values = Array.from(e.target.selectedOptions).map((option) => option.value);
+                          setSelectedConfluencePageIds(values);
+                        }}
+                        className="min-h-[160px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      >
+                        {confluencePages.map((page) => (
+                          <option key={page.id} value={page.id}>
+                            {page.title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <p className="text-xs text-gray-500">
+                      Hold Command (⌘) to select multiple pages.
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+
+            {jiraIntegrations.length > 0 && (
+              <div className="text-xs text-gray-500">
+                Using your configured Atlassian integration.
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Non-JIRA/Confluence or edit mode: Show credential fields */}
+        {((connectorType !== 'jira' && connectorType !== 'confluence') || isEdit) &&
+          credentialFields[connectorType].map((field) => (
+            <div key={field} className="grid gap-2">
+              <Label className="capitalize">{field.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim()}</Label>
+              <Input
+                type={field.includes('token') || field.includes('Token') || field.toLowerCase().includes('key') ? 'password' : 'text'}
+                placeholder={isEdit ? 'Leave blank to keep existing' : `Enter ${field}`}
+                value={credentials[field] || ''}
+                onChange={(e) =>
+                  setCredentials({ ...credentials, [field]: e.target.value })
+                }
+              />
+            </div>
+          ))}
 
         {testResult && (
           <div
@@ -534,15 +941,18 @@ function ConnectorFormDialog({
       </div>
 
       <DialogFooter>
-        <Button
-          variant="outline"
-          onClick={handleTest}
-          disabled={testing || Object.keys(credentials).length === 0}
-          className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all"
-        >
-          {testing ? 'Testing...' : 'Test Connection'}
-        </Button>
-        <Button onClick={handleSave} disabled={saving || !name} className="bg-violet-600 hover:bg-violet-500 text-white transition-all">
+        {/* Test button only for non-JIRA/Confluence or edit mode */}
+        {((connectorType !== 'jira' && connectorType !== 'confluence') || isEdit) && (
+          <Button
+            variant="outline"
+            onClick={handleTest}
+            disabled={testing || Object.keys(credentials).length === 0}
+            className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all"
+          >
+            {testing ? 'Testing...' : 'Test Connection'}
+          </Button>
+        )}
+        <Button onClick={handleSave} disabled={saving || !name || ((connectorType === 'jira' || connectorType === 'confluence') && !isEdit && !selectedIntegrationId) || (connectorType === 'jira' && !isEdit && !selectedProjectKey) || (connectorType === 'jira' && !isEdit && sprintSelectionMode === 'selected' && selectedSprintIds.length === 0) || (connectorType === 'confluence' && !isEdit && (!selectedConfluenceSpaceId || selectedConfluencePageIds.length === 0))} className="bg-violet-600 hover:bg-violet-500 text-white transition-all">
           {saving ? (isEdit ? 'Saving...' : 'Creating...') : (isEdit ? 'Save' : 'Create')}
         </Button>
       </DialogFooter>
@@ -563,6 +973,7 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
     defaultPicker ?? { providerId: '', model: '', temperature: 1 },
   );
   const [showLlmSettings, setShowLlmSettings] = useState(false);
+  const [isPaymentsDomain, setIsPaymentsDomain] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -584,11 +995,14 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
 
     for (const file of files) {
       try {
-        const result = await uploadFile(projectId, file, useLlm ? {
-          documentLlmProvider: llmPicker.providerId,
-          documentLlmModel: llmPicker.model,
-          extractionMode: 'llm-assisted',
-        } : { extractionMode: 'native' });
+        const result = await uploadFile(projectId, file, {
+          ...(useLlm ? {
+            documentLlmProvider: llmPicker.providerId,
+            documentLlmModel: llmPicker.model,
+            extractionMode: 'llm-assisted' as const,
+          } : { extractionMode: 'native' as const }),
+          documentDomain: isPaymentsDomain ? 'payments' : 'general',
+        });
         let msg = `Indexed ${result.chunksStored} chunk${result.chunksStored !== 1 ? 's' : ''} for search`;
         if (result.chunksSkipped > 0) msg += ` (${result.chunksSkipped} duplicate${result.chunksSkipped !== 1 ? 's' : ''} skipped)`;
         if (result.documentLlmModel) msg += ` · LLM: ${result.documentLlmModel}`;
@@ -624,6 +1038,18 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
             <div className="flex items-center justify-between gap-3">
               <CardTitle>Upload Files</CardTitle>
               <div className="flex items-center gap-2 shrink-0">
+                <label
+                  className="text-xs text-muted-foreground cursor-pointer select-none"
+                  title="Enable for Payments & Banking BRDs (ISO 20022, ACH, DebiCheck). Leave OFF for all other document types."
+                  onClick={() => setIsPaymentsDomain((v) => !v)}
+                >
+                  Payments
+                </label>
+                <Switch
+                  checked={isPaymentsDomain}
+                  onCheckedChange={setIsPaymentsDomain}
+                  aria-label="Enable payments domain chunking"
+                />
                 <label className="text-xs text-muted-foreground cursor-pointer select-none" onClick={() => { setUseLlmExtraction((v) => { if (v) setShowLlmSettings(false); return !v; }); }}>
                   AI Understanding
                 </label>

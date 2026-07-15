@@ -8,6 +8,7 @@ import asyncio
 import base64
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+import re
 
 import httpx
 
@@ -42,6 +43,7 @@ class JiraConnector(BaseConnector):
         filters:
             project_keys: List of project keys to sync (e.g., ["PROJ", "TEST"])
             issue_types: List of issue types to sync (e.g., ["Story", "Bug"])
+            sprint_ids: List of sprint IDs to sync (e.g., ["1", "2"]), or ["all"] to include all sprints
             jql: Custom JQL query for filtering
             include_comments: Whether to include comments (default: True)
             include_attachments: Whether to include attachment metadata (default: False)
@@ -57,11 +59,24 @@ class JiraConnector(BaseConnector):
     def connector_type(self) -> ConnectorType:
         return ConnectorType.JIRA
 
+    def _normalize_server_url(self, server: str) -> str:
+        normalized = (server or "").rstrip("/")
+        if normalized.endswith("/wiki"):
+            normalized = normalized[: -len("/wiki")]
+        return normalized
+
     async def connect(self) -> bool:
         """Establish connection to Jira."""
         try:
             import os
-            server = self.config.credentials.get("server", "").rstrip("/")
+            server = self._normalize_server_url(
+                str(
+                    self.config.credentials.get("server")
+                    or self.config.credentials.get("base_url")
+                    or self.config.credentials.get("baseUrl")
+                    or ""
+                )
+            )
             email = self.config.credentials.get("email", "")
             api_token = self.config.credentials.get("api_token", "")
 
@@ -138,16 +153,42 @@ class JiraConnector(BaseConnector):
         jql = self._build_jql(since)
 
         while True:
-            response = await self.client.get(
-                f"{self.base_url}/search",
-                params={
-                    "jql": jql,
-                    "startAt": start_at,
-                    "maxResults": max_results,
-                    "expand": "renderedFields",
-                    "fields": "summary,description,issuetype,status,priority,created,updated,assignee,reporter,parent,subtasks,comment,attachment,labels,components",
-                },
-            )
+            payload = {
+                "jql": jql,
+                "startAt": start_at,
+                "maxResults": max_results,
+                "expand": ["renderedFields"],
+                "fields": ["*all"],
+            }
+
+            response = await self.client.post(f"{self.base_url}/search", json=payload)
+
+            # Jira Cloud can deprecate /search on some tenants. Try compatible
+            # fallbacks before failing.
+            if response.status_code in (404, 405, 410):
+                response = await self.client.get(
+                    f"{self.base_url}/search",
+                    params={
+                        "jql": jql,
+                        "startAt": start_at,
+                        "maxResults": max_results,
+                        "expand": "renderedFields",
+                        "fields": "*all",
+                    },
+                )
+
+            if response.status_code in (404, 405, 410):
+                response = await self.client.get(
+                    f"{self.base_url}/search/jql",
+                    params={
+                        "jql": jql,
+                        "startAt": start_at,
+                        "maxResults": max_results,
+                        "expand": "renderedFields",
+                        "fields": "*all",
+                    },
+                )
+
             response.raise_for_status()
             data = response.json()
 
@@ -185,7 +226,7 @@ class JiraConnector(BaseConnector):
                 f"{self.base_url}/issue/{external_id}",
                 params={
                     "expand": "renderedFields",
-                    "fields": "summary,description,issuetype,status,priority,created,updated,assignee,reporter,parent,subtasks,comment,attachment,labels,components",
+                    "fields": "*all",
                 },
             )
             response.raise_for_status()
@@ -195,6 +236,43 @@ class JiraConnector(BaseConnector):
             if e.response.status_code == 404:
                 return None
             raise
+
+    async def fetch_sprints(self, project_key: str) -> List[Dict[str, Any]]:
+        """
+        Fetch available sprints for a project.
+        
+        Returns a list of sprints with id, name, state, etc.
+        """
+        if not self.client or not self.is_connected:
+            raise ConnectionError("Not connected to Jira")
+
+        try:
+            # Jira Cloud API for sprints
+            response = await self.client.get(
+                f"{self.base_url}/board",
+                params={"projectKey": project_key},
+            )
+            if response.status_code != 200:
+                return []
+            
+            boards = response.json().get("values", [])
+            if not boards:
+                return []
+            
+            board_id = boards[0]["id"]
+            
+            # Fetch sprints for this board
+            sprints_response = await self.client.get(
+                f"{self.base_url}/board/{board_id}/sprint",
+                params={"state": "active,closed,future"},
+            )
+            
+            if sprints_response.status_code == 200:
+                return sprints_response.json().get("values", [])
+            return []
+        except Exception as e:
+            self.logger.error(f"Error fetching sprints for {project_key}: {e}")
+            return []
 
     def _build_jql(self, since: Optional[datetime] = None) -> str:
         """Build JQL query from filters."""
@@ -212,6 +290,16 @@ class JiraConnector(BaseConnector):
             types = ", ".join(f'"{t}"' for t in issue_types)
             conditions.append(f"issuetype IN ({types})")
 
+        # Sprint filter (sprint_ids list or 'all' for all sprints)
+        sprint_ids = self.config.filters.get("sprint_ids", [])
+        if sprint_ids and sprint_ids != ["all"]:
+            # Filter for specific sprints
+            sprints = ", ".join(str(s) for s in sprint_ids)
+            conditions.append(f"sprint IN ({sprints})")
+        elif sprint_ids == ["all"]:
+            # Include all sprints (no sprint filter condition)
+            pass
+
         # Time filter for incremental sync
         if since:
             conditions.append(f'updated >= "{since.strftime("%Y-%m-%d %H:%M")}"')
@@ -227,7 +315,6 @@ class JiraConnector(BaseConnector):
             jql += " ORDER BY updated DESC"
 
         return jql
-
     def _parse_issue(self, issue: Dict[str, Any]) -> ContentItem:
         """Parse Jira issue into ContentItem."""
         fields = issue.get("fields", {})
@@ -245,12 +332,36 @@ class JiraConnector(BaseConnector):
             "epic": "epic",
             "story": "user_story",
             "user story": "user_story",
+            "test": "test_case",
+            "test case": "test_case",
             "task": "task",
             "sub-task": "task",
             "bug": "bug",
             "requirement": "requirement",
         }
         content_type = content_type_map.get(issue_type, "requirement")
+
+        # Extract relationships
+        parent_id = None
+        if fields.get("parent"):
+            parent_id = fields["parent"]["key"]
+
+        children_ids = []
+        for subtask in fields.get("subtasks", []):
+            children_ids.append(subtask["key"])
+
+        related_ids = []
+        for link in fields.get("issuelinks", []) or []:
+            inward = link.get("inwardIssue")
+            outward = link.get("outwardIssue")
+            if inward and inward.get("key"):
+                related_ids.append(str(inward["key"]))
+            if outward and outward.get("key"):
+                related_ids.append(str(outward["key"]))
+
+        plugin_related_ids = self._extract_plugin_related_issue_keys(fields)
+        related_ids.extend(plugin_related_ids)
+        related_ids = list(dict.fromkeys(related_ids))
 
         # Extract metadata
         metadata = {
@@ -263,19 +374,18 @@ class JiraConnector(BaseConnector):
             "components": [c.get("name") for c in fields.get("components", [])],
             "created": fields.get("created"),
             "updated": fields.get("updated"),
+            "plugin_test_links": plugin_related_ids,
         }
 
-        # Extract relationships
-        parent_id = None
-        if fields.get("parent"):
-            parent_id = fields["parent"]["key"]
-
-        children_ids = []
-        for subtask in fields.get("subtasks", []):
-            children_ids.append(subtask["key"])
-
         # Build external URL
-        server = self.config.credentials.get("server", "").rstrip("/")
+        server = self._normalize_server_url(
+            str(
+                self.config.credentials.get("server")
+                or self.config.credentials.get("base_url")
+                or self.config.credentials.get("baseUrl")
+                or ""
+            )
+        )
         external_url = f"{server}/browse/{issue['key']}"
 
         return ContentItem(
@@ -287,7 +397,43 @@ class JiraConnector(BaseConnector):
             metadata=metadata,
             parent_id=parent_id,
             children_ids=children_ids,
+            related_ids=related_ids,
         )
+
+    def _extract_issue_keys(self, value: Any) -> List[str]:
+        """Recursively collect Jira issue keys from nested values."""
+        keys: List[str] = []
+        issue_key_pattern = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
+
+        if value is None:
+            return keys
+        if isinstance(value, str):
+            return issue_key_pattern.findall(value)
+        if isinstance(value, dict):
+            for nested in value.values():
+                keys.extend(self._extract_issue_keys(nested))
+            return keys
+        if isinstance(value, list):
+            for nested in value:
+                keys.extend(self._extract_issue_keys(nested))
+            return keys
+        return keys
+
+    def _extract_plugin_related_issue_keys(self, fields: Dict[str, Any]) -> List[str]:
+        """Extract XRAY/Zephyr-style test links from plugin/custom fields."""
+        if not fields:
+            return []
+
+        plugin_markers = ("xray", "zephyr", "tm4j", "test", "qase")
+        keys: List[str] = []
+
+        for field_name, field_value in fields.items():
+            lowered = str(field_name or "").lower()
+            if not any(marker in lowered for marker in plugin_markers):
+                continue
+            keys.extend(self._extract_issue_keys(field_value))
+
+        return list(dict.fromkeys(keys))
 
     async def _fetch_comments(self, issue_key: str) -> List[ContentItem]:
         """Fetch comments for an issue."""

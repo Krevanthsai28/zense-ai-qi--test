@@ -72,6 +72,7 @@ export const ModelName = {
   TenantLLMConfig: 'TenantLLMConfig',
   SourceProvider: 'SourceProvider',
   TenantSourceConfig: 'TenantSourceConfig',
+  KBConnector: 'KBConnector',
   VisualDetectorRun: 'VisualDetectorRun',
   VisualDetectorIgnoreRegion: 'VisualDetectorIgnoreRegion',
   VisualDetectorSnapshot: 'VisualDetectorSnapshot'
@@ -430,6 +431,25 @@ export const TenantSourceConfigScalarFieldEnum = {
 } as const
 
 export type TenantSourceConfigScalarFieldEnum = (typeof TenantSourceConfigScalarFieldEnum)[keyof typeof TenantSourceConfigScalarFieldEnum]
+
+
+export const KBConnectorScalarFieldEnum = {
+  id: 'id',
+  tenantId: 'tenantId',
+  sourceConfigId: 'sourceConfigId',
+  name: 'name',
+  connectorType: 'connectorType',
+  isEnabled: 'isEnabled',
+  connectorConfig: 'connectorConfig',
+  lastSyncAt: 'lastSyncAt',
+  lastSyncStatus: 'lastSyncStatus',
+  lastSyncErrorMsg: 'lastSyncErrorMsg',
+  createdBy: 'createdBy',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type KBConnectorScalarFieldEnum = (typeof KBConnectorScalarFieldEnum)[keyof typeof KBConnectorScalarFieldEnum]
 
 
 export const VisualDetectorRunScalarFieldEnum = {
