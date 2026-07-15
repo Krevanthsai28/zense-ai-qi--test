@@ -44,6 +44,11 @@ jobs:
       - uses: dorny/paths-filter@v3
         id: filter
         with:
+          # 'every' = a file matches a filter only if it matches ALL its
+          # patterns. Without this, patterns are OR'd and a negation like
+          # '!agents/other-agents/**' matches every file OUTSIDE that dir —
+          # which made the python filter fire on docs-only PRs.
+          predicate-quantifier: 'every'
           filters: |
             frontend:
               - 'frontend/**'
