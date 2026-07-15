@@ -73,7 +73,7 @@ These are enforced frontend-side in `frontend/src/modules/project/services/pipel
 3. **API calls through `lib/apiClient.ts` or `lib/agentClient.ts`** — they inject auth token and handle envelope/SSE
 4. **Never call agent services directly** — always through Common Backend at `/api/...`
 5. **Module names are singular** — `project` not `projects`, matching backend modules
-6. **BFF layer (`app/api/`) is auth callbacks only** — no business logic, no orchestration
+6. **BFF layer (`app/api/`) is auth callbacks only** — no business logic, and no orchestration
 
 ### Key Libraries (non-obvious choices)
 
