@@ -30,6 +30,17 @@ STATE_DIR="$APP_DIR/.deploy-state"
 export PM2_HOME="${PM2_HOME:-/data/pm2}"
 export PATH="/usr/local/bin:/usr/bin:/usr/lib/node_modules/.bin:$PATH"
 
+# Interpreter used to create agent venvs. Agents are developed and CI-checked
+# on CPython 3.14 (see docs/CI.md); the VM has /usr/local/bin/python3.14 built
+# from source (docs/DEPLOYMENT.md Prerequisites). Fall back to python3 only on
+# boxes that haven't been upgraded yet.
+PYTHON_BIN="${PYTHON_BIN:-$(command -v python3.14 || command -v python3)}"
+
+# pip's default cache lives in ~/.cache — the VM's /home LV is only 960MB and
+# a full home disk fails wheel builds with "No space left on device". Cache on
+# the big /data volume instead.
+export PIP_CACHE_DIR="${PIP_CACHE_DIR:-/data/.pip-cache}"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -427,8 +438,8 @@ for agent in "${PYTHON_AGENTS_CHANGED[@]}"; do
   ensure_agent_env "$agent" "$agent_dir"
 
   if [[ ! -d ".venv" ]]; then
-    log "Creating venv for $agent..."
-    python3 -m venv .venv
+    log "Creating venv for $agent (interpreter: $PYTHON_BIN)..."
+    "$PYTHON_BIN" -m venv .venv
     .venv/bin/pip install --upgrade pip --quiet
     if [[ -f "requirements.txt" ]]; then
       .venv/bin/pip install -r requirements.txt --quiet 2>&1 | tail -3

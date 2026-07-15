@@ -949,6 +949,10 @@ def _get_file_manifest(
     Small planning call: ask the LLM for just the list of files to generate
     (no content). Returns [{"filename": "...", "description": "..."}].
     """
+    # Sanitize outside the f-string: replaces every non-word, non-hyphen char.
+    # (The old inline r'[^\\w\\-]' kept only literal '\', 'w' and '-' — wrong —
+    # and backslashes in f-string expressions need Python 3.12+.)
+    safe_journey = re.sub(r"[^\w\-]", "_", journey_name)[:40]
     user_prompt = (
         f"Tool: {tool.upper()}\n"
         f"Script Type: {script_type}\n"
@@ -961,7 +965,7 @@ def _get_file_manifest(
         "performance test bundle. Do NOT include any file content.\n\n"
         "Filename rules:\n"
         "- Do NOT append '_API', '_Web', '_webapp', '_api', or any script-type suffix to filenames\n"
-        f"- Use the journey name as the base filename (e.g. '{re.sub(r'[^\\w\\-]', '_', journey_name)[:40]}.jmx')\n\n"
+        f"- Use the journey name as the base filename (e.g. '{safe_journey}.jmx')\n\n"
         "Return ONLY a JSON array (no markdown, no extra text):\n"
         '[{"filename": "<name.ext>", "description": "<one line>"}]'
     )

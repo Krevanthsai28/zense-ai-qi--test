@@ -1,0 +1,277 @@
+# CI gate for PRs into development and main.
+#
+# Design notes (do not "simplify" these away):
+# - Runs on GitHub-hosted runners (ubuntu-latest), NEVER on the self-hosted
+#   deploy runner — that runner lives on the production VM and must not
+#   execute unreviewed PR code.
+# - Jobs are skipped via job-level `if:` + the `changes` job, NOT via
+#   workflow-level `paths:` filters. Skipped jobs count as PASSED for
+#   required status checks; workflow-level path filters would leave the
+#   required check stuck "Pending" forever on unrelated PRs.
+# - "CI OK" is the single aggregate job to mark as a required status check
+#   in branch protection. Never rename it without updating the ruleset.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [development, main]
+  push:
+    branches: [development, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+      backend: ${{ steps.filter.outputs.backend }}
+      other-agents: ${{ steps.filter.outputs.other-agents }}
+      autoplaypilot: ${{ steps.filter.outputs.autoplaypilot }}
+      accessibility: ${{ steps.filter.outputs.accessibility }}
+      python: ${{ steps.filter.outputs.python }}
+      prisma: ${{ steps.filter.outputs.prisma }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          # 'every' = a file matches a filter only if it matches ALL its
+          # patterns. Without this, patterns are OR'd and a negation like
+          # '!agents/other-agents/**' matches every file OUTSIDE that dir —
+          # which made the python filter fire on docs-only PRs.
+          predicate-quantifier: 'every'
+          filters: |
+            frontend:
+              - 'frontend/**'
+            backend:
+              - 'backend/**'
+            other-agents:
+              - 'agents/other-agents/**'
+            autoplaypilot:
+              - 'agents/auto-playpilot/autopilot-ui/**'
+            accessibility:
+              - 'agents/Accessibility/**'
+            python:
+              - 'agents/**'
+              - '!agents/other-agents/**'
+              - '!agents/auto-playpilot/**'
+              - '!agents/Accessibility/**'
+            prisma:
+              - 'backend/prisma/**'
+
+  frontend-build:
+    name: Frontend build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # npm ci fails if package-lock.json is missing or out of sync with
+      # package.json — this is the lockfile gate, same command the VM runs.
+      - run: npm ci
+      - run: npm run build
+
+  backend-build:
+    name: Backend build
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # prisma generate (postinstall) parses prisma.config.ts which reads
+      # DATABASE_URL; generation never connects, any well-formed URL works.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_placeholder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  other-agents-build:
+    name: Other-agents build
+    needs: changes
+    if: needs.changes.outputs.other-agents == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agents/other-agents
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: agents/other-agents/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  node-agents-install:
+    name: Node agents lockfile check
+    needs: changes
+    if: needs.changes.outputs.autoplaypilot == 'true' || needs.changes.outputs.accessibility == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # These agents have no build step; deploy.sh still runs `npm ci` for
+      # them, so a desynced lockfile would break the production deploy.
+      - name: auto-playpilot npm ci
+        if: needs.changes.outputs.autoplaypilot == 'true'
+        working-directory: agents/auto-playpilot/autopilot-ui
+        run: npm ci
+      - name: Accessibility npm ci
+        if: needs.changes.outputs.accessibility == 'true'
+        working-directory: agents/Accessibility
+        run: npm ci
+
+  python-agents:
+    name: Python agents syntax check
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # Matches the production VM: CPython 3.14 built from source at
+          # /usr/local/bin/python3.14 (docs/DEPLOYMENT.md Prerequisites) and
+          # local dev. Keep this in sync with the VM interpreter.
+          python-version: '3.14'
+      - name: Compile all Python agent sources
+        run: |
+          python -m compileall -q agents -x '(\.venv|node_modules)' || {
+            echo "::error::Python syntax error in agents/ — see log above."
+            exit 1
+          }
+      - name: Every Python agent must have requirements.txt
+        run: |
+          missing=0
+          # An agent is "Python" if ecosystem.config.js runs it via uvicorn.
+          # cwd paths are absolute (built from __dirname), valid on the runner.
+          for dir in $(node -e "
+            const cfg = require('./ecosystem.config.js');
+            for (const a of cfg.apps) {
+              const isPy = a.interpreter === 'none' || (a.script||'').endsWith('uvicorn');
+              if (isPy && a.cwd) console.log(a.cwd);
+            }")
+          do
+            if [ ! -f "$dir/requirements.txt" ]; then
+              echo "::error::$dir is registered in ecosystem.config.js but has no requirements.txt — deploy bootstrap will fail."
+              missing=1
+            fi
+          done
+          exit $missing
+
+  prisma-migrations:
+    name: Prisma migration gate
+    needs: changes
+    if: needs.changes.outputs.prisma == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_migrate
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci_migrate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+
+      - name: Applied migrations must not be edited
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        run: |
+          EDITED=$(git diff --name-status "origin/${{ github.base_ref }}...HEAD" -- backend/prisma/migrations/ | grep -E '^[MD]' || true)
+          if [ -n "$EDITED" ]; then
+            echo "$EDITED"
+            echo "::error::This PR edits or deletes migration files that already exist on ${{ github.base_ref }}. Migrations are immutable once merged — add a NEW migration instead."
+            exit 1
+          fi
+
+      # Applying the full chain to an empty DB catches broken SQL.
+      - name: prisma migrate deploy (fresh database)
+        run: npx prisma migrate deploy
+
+      # THE missing-migration gate: after applying every committed migration,
+      # the database must exactly match schema.prisma. If someone changed the
+      # schema (new model/column) without committing a migration, this fails.
+      - name: schema.prisma must match migration history
+        run: |
+          npx prisma migrate diff \
+            --from-config-datasource \
+            --to-schema prisma/schema.prisma \
+            --exit-code || {
+            echo "::error::schema.prisma contains changes with no corresponding migration. Run 'npx prisma migrate dev --name <change>' in backend/ and commit the new folder under backend/prisma/migrations/."
+            exit 1
+          }
+
+  # Single aggregate check — mark THIS as the required status check in the
+  # branch ruleset. Skipped component jobs count as success; failures and
+  # cancellations fail the gate.
+  ci-ok:
+    name: CI OK
+    needs:
+      - changes
+      - frontend-build
+      - backend-build
+      - other-agents-build
+      - node-agents-install
+      - python-agents
+      - prisma-migrations
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify no job failed
+        run: |
+          results='${{ toJSON(needs.*.result) }}'
+          echo "Job results: $results"
+          if echo "$results" | grep -qE 'failure|cancelled'; then
+            echo "::error::One or more CI jobs failed."
+            exit 1
+          fi
+          echo "All checks passed (skipped = not affected by this change)."

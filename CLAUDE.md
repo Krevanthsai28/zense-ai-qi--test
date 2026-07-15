@@ -6,6 +6,8 @@ ZensaAI.QI is an **AI-Powered QA Workflow Platform** — 10+ independent AI agen
 
 Pushing to `main` triggers an auto-deploy on the production VM via the self-hosted GitHub Actions runner (see `docs/DEPLOYMENT.md`). If the build breaks on the runner, production goes down.
 
+PRs into `development`/`main` are also gated by CI (`.github/workflows/ci.yml` — builds, lockfile sync, Prisma migration drift; see `docs/CI.md`). The local checks below remain the pre-push safety net and the fallback when CI is unavailable.
+
 **Before** the user merges `development` → `main`, pushes to `main`, or publishes to the VM, you MUST run local production builds and confirm zero errors:
 
 ```bash
@@ -71,7 +73,7 @@ These are enforced frontend-side in `frontend/src/modules/project/services/pipel
 3. **API calls through `lib/apiClient.ts` or `lib/agentClient.ts`** — they inject auth token and handle envelope/SSE
 4. **Never call agent services directly** — always through Common Backend at `/api/...`
 5. **Module names are singular** — `project` not `projects`, matching backend modules
-6. **BFF layer (`app/api/`) is auth callbacks only** — no business logic, no orchestration
+6. **BFF layer (`app/api/`) is auth callbacks only** — no business logic, and no orchestration
 
 ### Key Libraries (non-obvious choices)
 
