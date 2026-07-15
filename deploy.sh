@@ -36,6 +36,11 @@ export PATH="/usr/local/bin:/usr/bin:/usr/lib/node_modules/.bin:$PATH"
 # boxes that haven't been upgraded yet.
 PYTHON_BIN="${PYTHON_BIN:-$(command -v python3.14 || command -v python3)}"
 
+# pip's default cache lives in ~/.cache — the VM's /home LV is only 960MB and
+# a full home disk fails wheel builds with "No space left on device". Cache on
+# the big /data volume instead.
+export PIP_CACHE_DIR="${PIP_CACHE_DIR:-/data/.pip-cache}"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
