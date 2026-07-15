@@ -6,6 +6,8 @@ ZensaAI.QI is an **AI-Powered QA Workflow Platform** — 10+ independent AI agen
 
 Pushing to `main` triggers an auto-deploy on the production VM via the self-hosted GitHub Actions runner (see `docs/DEPLOYMENT.md`). If the build breaks on the runner, production goes down.
 
+PRs into `development`/`main` are also gated by CI (`.github/workflows/ci.yml` — builds, lockfile sync, Prisma migration drift; see `docs/CI.md`). The local checks below remain the pre-push safety net and the fallback when CI is unavailable.
+
 **Before** the user merges `development` → `main`, pushes to `main`, or publishes to the VM, you MUST run local production builds and confirm zero errors:
 
 ```bash
