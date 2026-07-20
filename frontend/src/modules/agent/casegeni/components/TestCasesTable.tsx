@@ -468,7 +468,8 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                     <div className="px-4 py-1.5 bg-muted/20 border-b border-border text-xs font-medium text-muted-foreground">
                       {area} ({tcs.length})
                     </div>
-                    <table className="w-full text-sm">
+                    <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] table-fixed text-sm">
                       <tbody className="divide-y divide-border">
                         {tcs.map((tc) => (
                           <React.Fragment key={tc.test_case_id}>
@@ -517,6 +518,7 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                         ))}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -525,7 +527,8 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
         </div>
       ) : (
       <div className="rounded-xl border border-border overflow-hidden">
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[920px] table-fixed text-sm">
           <thead>
             <tr className="bg-muted/50 border-b border-border">
               {editable && (
@@ -591,25 +594,25 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                       />
                     </td>
                   )}
-                  <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
+                  <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground whitespace-nowrap w-[100px] align-top">
                     {tc.test_case_id}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2.5 whitespace-nowrap w-[92px] align-top">
                     <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium", PRIORITY_COLORS[tc.priority as Priority] ?? "bg-gray-100 text-gray-600")}>
                       {tc.priority}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2.5 whitespace-nowrap w-[90px] align-top">
                     <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium", LAYER_COLORS[tc.test_case_layer as Layer] ?? "bg-gray-100 text-gray-600")}>
                       {tc.test_case_layer}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5 w-36">
+                  <td className="px-3 py-2.5 w-[130px] align-top">
                     <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap", SCENARIO_COLORS[tc.scenario_type as ScenarioType] ?? "bg-gray-100 text-gray-600")}>
                       {tc.scenario_type}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5 text-center">
+                  <td className="px-3 py-2.5 text-center whitespace-nowrap w-[100px] align-top">
                     {tc.automation_hint ? (
                       <span className={cn(
                         "px-2 py-0.5 rounded-full text-xs font-medium",
@@ -621,7 +624,7 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                     ) : <span className="text-muted-foreground">—</span>}
                   </td>
                   {editable && (
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5 whitespace-nowrap w-[180px] align-top">
                       <div className="flex items-center gap-1">
                         <span
                           className={cn(
@@ -642,9 +645,9 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                       </div>
                     </td>
                   )}
-                  <td className="px-3 py-2.5 min-w-0">{tc.title}</td>
+                  <td className="px-3 py-2.5 min-w-0 break-words align-top">{tc.title}</td>
                   {editable && (
-                    <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
+                    <td className="px-2 py-2.5 whitespace-nowrap w-[180px] align-top" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-0.5">
                         <button
                           onClick={() => setEditingId(tc.test_case_id)}
@@ -847,6 +850,7 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
 
       )} {/* end groupByProduct ternary */}

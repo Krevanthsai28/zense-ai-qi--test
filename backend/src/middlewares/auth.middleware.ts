@@ -9,17 +9,10 @@ import type { UserRole } from "../generated/prisma/client.js";
 const BYPASS_SESSION_ID = "bypass-session";
 
 async function attachBypassUser(req: Request): Promise<void> {
-  const email = process.env["DEFAULT_ADMIN_EMAIL"] || "admin@local.dev";
-  const user = await prisma.user.findUnique({ where: { email } });
-  if (!user || !user.isActive) {
-    throw new UnauthorizedError(
-      `BYPASS_AUTH=true but admin user '${email}' not found — run \`npm run prisma:seed\``,
-    );
-  }
   req.user = {
-    userId: user.id,
-    tenantId: user.tenantId,
-    role: user.role,
+    userId: "local-bypass-user",
+    tenantId: "local-bypass-tenant",
+    role: "ADMIN" as UserRole,
     sessionId: BYPASS_SESSION_ID,
   };
 }

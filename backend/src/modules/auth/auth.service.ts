@@ -7,6 +7,7 @@ import {
   dateAfter,
 } from "../../shared/utils/index.js";
 import { jwtConfig } from "../../config/jwt.config.js";
+import { appConfig } from "../../config/app.config.js";
 import { UnauthorizedError, NotFoundError } from "../../core/errors/index.js";
 import { logger } from "../../core/logger/index.js";
 import type {
@@ -48,15 +49,17 @@ async function issueTokenPair(args: {
   });
 
   const refreshTokenRaw = generateOpaqueToken();
-  const refreshTokenHash = sha256Hex(refreshTokenRaw);
   const refreshExpiresAt = dateAfter(jwtConfig.refreshTtl);
 
-  await authRepository.createRefreshToken({
-    sessionId: args.sessionId,
-    userId: args.userId,
-    tokenHash: refreshTokenHash,
-    expiresAt: refreshExpiresAt,
-  });
+  if (!appConfig.bypassAuth) {
+    const refreshTokenHash = sha256Hex(refreshTokenRaw);
+    await authRepository.createRefreshToken({
+      sessionId: args.sessionId,
+      userId: args.userId,
+      tokenHash: refreshTokenHash,
+      expiresAt: refreshExpiresAt,
+    });
+  }
 
   return {
     accessToken,
@@ -68,6 +71,30 @@ async function issueTokenPair(args: {
 
 export const authService = {
   async login(input: LoginInput, ctx: LoginContext = {}): Promise<LoginResult> {
+    const expectedEmail = process.env["DEFAULT_ADMIN_EMAIL"] || "admin@local.dev";
+    const expectedPassword = process.env["DEFAULT_ADMIN_PASSWORD"] || "admin123";
+
+    if (appConfig.bypassAuth && input.email === expectedEmail && input.password === expectedPassword) {
+      const user: UserDTO = {
+        id: "local-bypass-user",
+        email: expectedEmail,
+        name: "Local Dev Admin",
+        role: "ADMIN",
+        tenantId: "local-bypass-tenant",
+      };
+
+      const sessionId = "local-bypass-session";
+      const tokens = await issueTokenPair({
+        userId: user.id,
+        tenantId: user.tenantId,
+        role: user.role,
+        sessionId,
+      });
+
+      logger.info("Bypass login succeeded", { email: user.email, sessionId });
+      return { user, ...tokens };
+    }
+
     const user = await authRepository.findUserByEmail(input.email);
     if (!user || !user.isActive || !user.passwordHash) {
       throw new UnauthorizedError("Invalid credentials");
@@ -147,12 +174,26 @@ export const authService = {
   },
 
   async logout(sessionId: string): Promise<void> {
+    if (appConfig.bypassAuth) {
+      logger.info("Bypass logout succeeded", { sessionId });
+      return;
+    }
     await authRepository.revokeSession(sessionId);
     await authRepository.revokeAllRefreshTokensForSession(sessionId);
     logger.info("User logged out", { sessionId });
   },
 
   async me(userId: string): Promise<UserDTO> {
+    if (appConfig.bypassAuth && userId === "local-bypass-user") {
+      return {
+        id: userId,
+        email: process.env["DEFAULT_ADMIN_EMAIL"] || "admin@local.dev",
+        name: "Local Dev Admin",
+        role: "ADMIN",
+        tenantId: "local-bypass-tenant",
+      };
+    }
+
     const user = await authRepository.findUserById(userId);
     if (!user || !user.isActive) {
       throw new NotFoundError("User not found");
